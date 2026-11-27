@@ -206,7 +206,7 @@ class ModelicaRunner:
     def run(self, signals, mode, cases, execution=None):
         if self._uses_runtime_damper_tables():
             data = load_yaml(vehicle_yaml_path())
-            vehicle_damper_provenance(data)  # Reject unsupported settings before queueing cases.
+            self._require_runtime_damper_support(vehicle_damper_provenance(data))
             self.simulation = {**self.simulation, "_runtime_damper_data": data}
         execution = execution or {}
 
@@ -239,6 +239,15 @@ class ModelicaRunner:
             "BobLib.Experiments.Standards.VehicleSim",
         }
         return bool(self.simulation.get("runtime_damper_tables", default))
+
+    def _require_runtime_damper_support(self, curves: dict[str, Any]) -> None:
+        defaults = self.init_variables()
+        if not {"useRuntimeDamperTables", "damperTableFile"} <= defaults.keys():
+            raise RuntimeError(
+                "This executable predates runtime damper tables. Rebuild it once with the updated BobLib."
+            )
+        if "frontLeft" in curves and "useCornerDamperTables" not in defaults:
+            raise RuntimeError("This executable predates corner damper tables. Rebuild it with updated BobLib.")
 
     def run_cases(self, signals, mode, cases, cleanup=False, stream_logs=False, fail_fast=False):
         plans = self.plan_cases(cases)
@@ -400,23 +409,16 @@ class ModelicaRunner:
         overrides = dict(case)
         damper_provenance = None
         if self._uses_runtime_damper_tables():
-            defaults = self.init_variables()
-            if not {"useRuntimeDamperTables", "damperTableFile"} <= defaults.keys():
-                raise RuntimeError(
-                    "This executable predates runtime damper tables. Rebuild it once with the updated BobLib."
-                )
             data = self.simulation.get("_runtime_damper_data") or load_yaml(vehicle_yaml_path())
             damper_provenance = vehicle_damper_provenance(data)
-            corners = "frontLeft" in damper_provenance
-            if corners and "useCornerDamperTables" not in defaults:
-                raise RuntimeError("This executable predates corner damper tables. Rebuild it with updated BobLib.")
+            self._require_runtime_damper_support(damper_provenance)
             table_file = write_runtime_damper_file(data, run_dir)
             (run_dir / "damper_curves.json").write_text(
                 json.dumps(damper_provenance, indent=2) + "\n", encoding="utf-8"
             )
             overrides.update(useRuntimeDamperTables=True, damperTableFile=table_file.as_posix())
-            if "useCornerDamperTables" in defaults:
-                overrides["useCornerDamperTables"] = corners
+            if "useCornerDamperTables" in self.init_variables():
+                overrides["useCornerDamperTables"] = "frontLeft" in damper_provenance
         if self._uses_runtime_damper_tables():
             plan = plan_overrides(overrides, self.init_variables())
         override_sha256 = self._write_override_file(override_file, plan)
