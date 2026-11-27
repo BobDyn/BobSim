@@ -97,8 +97,8 @@ BobLib simulations retain their record-based defaults; BobSim explicitly enables
 runtime tables and passes each case's file path. Unsupported settings fail
 before cases are queued. Geometry and other compiled vehicle changes still
 require the normal Modelica generation/build workflow.
-Automatic table loading owns `useRuntimeDamperTables` and `damperTableFile`;
-conflicting per-case overrides fail before dispatch. Set
+Automatic table loading owns `useRuntimeDamperTables`, `damperTableFile`, and
+`useCornerDamperTables`. Conflicting per-case overrides fail before dispatch. Set
 `simulation.runtime_damper_tables: false` to supply those overrides manually.
 The resolved JSON records dataset SHA-256, settings, contributing curves,
 interpolation weights, and limitations. Result archives include
