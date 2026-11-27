@@ -12,10 +12,15 @@ from pathlib import Path
 import uuid
 from typing import Any, Mapping, Sequence
 
+import numpy as np
+from scipy.spatial import Delaunay
+
 from common.vehicle_io import repo_root
 
 
 DAMPER_CORNERS = {"fl": "frontLeft", "fr": "frontRight", "rl": "rearLeft", "rr": "rearRight"}
+_PDF_DATASET = "ttx25_mkii_c12_r12_pdf_v1"
+_SPA_DATASET = "ttx25_spa_2026_05_27_experimental"
 
 
 @dataclass(frozen=True)
@@ -76,7 +81,7 @@ def _keys(config: Mapping[str, Any], allowed: set[str], label: str) -> None:
         raise ValueError(f"Unknown {label} fields: {', '.join(sorted(extra))}")
 
 
-def _branch(dataset: Mapping[str, Any], settings: Any, direction: str) -> tuple[list[float], dict[str, Any]]:
+def _adjusters(settings: Any, direction: str) -> tuple[Any, float, float]:
     if not isinstance(settings, Mapping):
         raise ValueError(f"damper.{direction} must specify valve and adjuster settings")
     _keys(settings, {"valve", "low_speed_clicks_from_closed", "high_speed_turns_from_open"}, direction)
@@ -85,6 +90,11 @@ def _branch(dataset: Mapping[str, Any], settings: Any, direction: str) -> tuple[
     hs = _number(settings.get("high_speed_turns_from_open"), f"{direction} high-speed turns")
     if not ls.is_integer():
         raise ValueError("Low-speed clicks must be integers")
+    return valve, ls, hs
+
+
+def _branch(dataset: Mapping[str, Any], settings: Any, direction: str) -> tuple[list[float], dict[str, Any]]:
+    valve, ls, hs = _adjusters(settings, direction)
     candidates = [c for c in dataset["curves"] if c["direction"] == direction and c["valve"] == valve]
     if not candidates:
         raise ValueError(f"Unsupported {direction} valve {valve!r} in {dataset['id']}")
@@ -113,6 +123,60 @@ def _branch(dataset: Mapping[str, Any], settings: Any, direction: str) -> tuple[
     }
 
 
+def _spa_table(
+    dataset: Mapping[str, Any], config: Mapping[str, Any],
+) -> tuple[list[list[float]], dict[str, Any]]:
+    """Resolve an experimental table from the named tested shock."""
+    specimen = config.get("specimen")
+    specimens = dataset["specimens"]
+    if not isinstance(specimen, str) or specimen not in specimens:
+        raise ValueError(f"TTX25 SPA specimen must be one of {', '.join(specimens)}")
+    samples = specimens[specimen]
+    settings_grid = np.asarray([sample["setting"] for sample in samples], dtype=float)
+    # Clicks and turns have different scales. Give both axes unit span.
+    span = np.ptp(settings_grid, axis=0)
+    mesh = Delaunay(settings_grid / span)
+    speeds = dataset["velocity_mps"]
+    table = [[0.0, 0.0]]
+    details: dict[str, Any] = {"experimental": True, "specimen": specimen, "archive_sha256": dataset["archive_sha256"]}
+    for direction, valve, sign in (("compression", "C12", 1), ("rebound", "R12", -1)):
+        settings = config.get(direction)
+        selected_valve, ls, hs = _adjusters(settings, direction)
+        if selected_valve != valve:
+            raise ValueError(f"Unsupported {direction} valve {selected_valve!r} in {dataset['id']}")
+        point = np.array([ls, hs]) / span
+        triangle = int(mesh.find_simplex(point).item())
+        if triangle < 0:
+            raise ValueError(f"TTX25 SPA {specimen} {direction} LS={ls:g}/HS={hs:g} is outside measured settings")
+        transform = mesh.transform[triangle]
+        first_weights = transform[:2] @ (point - transform[2])
+        weights = np.append(first_weights, 1 - first_weights.sum())
+        active = weights > 1e-12
+        weights = weights[active]
+        weights /= weights.sum()
+        sources = [samples[int(i)] for i in mesh.simplices[triangle][active]]
+        forces = weights @ np.asarray([s[f"{direction}_force_n"] for s in sources], dtype=float)
+
+        # These raw sweeps can retain preload near zero. Keep the passive tail
+        # and connect it to the origin without changing any retained force.
+        first = max((i + 1 for i, force in enumerate(forces) if force < 0), default=0)
+        if len(speeds) - first < 2:
+            raise ValueError(f"TTX25 SPA {specimen} {direction} has insufficient passive force samples")
+        table.extend(
+            [sign * speed, sign * float(force)] for speed, force in zip(speeds[first:], forces[first:], strict=True)
+        )
+        details[direction] = {
+            "settings": dict(settings),
+            "interpolated": len(sources) > 1,
+            "source_curves": [
+                {"setting": s["setting"], "runs": s["runs"], "weight": float(weight)}
+                for s, weight in zip(sources, weights, strict=True)
+            ],
+            "first_supported_speed_mps": speeds[first],
+        }
+    return sorted(table), details
+
+
 def resolve_damper_curve(shock: Mapping[str, Any]) -> ResolvedDamperCurve:
     """Resolve exactly one legacy table or named TTX25 configuration."""
     if ("damper" in shock) == ("damper_table" in shock):
@@ -131,36 +195,44 @@ def resolve_damper_curve(shock: Mapping[str, Any]) -> ResolvedDamperCurve:
     config = shock["damper"]
     if not isinstance(config, Mapping):
         raise ValueError("shock.damper must be a mapping")
-    _keys(config, {"model", "dataset", "compression", "rebound"}, "damper")
+    dataset_id = config.get("dataset")
+    spa = dataset_id == _SPA_DATASET
+    allowed = {"model", "dataset", "compression", "rebound"}
+    if spa:
+        allowed.add("specimen")
+    _keys(config, allowed, "damper")
     if config.get("model") != "ohlins_ttx25_mkii":
         raise ValueError(f"Unsupported damper model {config.get('model')!r}")
-    if config.get("dataset") != "ttx25_mkii_c12_r12_pdf_v1":
-        raise ValueError("Supported dataset: ttx25_mkii_c12_r12_pdf_v1")
-    path = repo_root() / "common/damper_data/ttx25_mkii_c12_r12_pdf_v1.json"
+    if dataset_id not in (_PDF_DATASET, _SPA_DATASET):
+        raise ValueError(f"Supported datasets: {_PDF_DATASET}, {_SPA_DATASET}")
+    path = repo_root() / "common" / "damper_data" / f"{dataset_id}.json"
     raw = path.read_bytes()
     dataset = json.loads(raw)
     grid = dataset["velocity_mps"]
-    if (dataset.get("id") != config["dataset"] or len(grid) < 2 or grid[0] != 0
+    if (dataset.get("id") != dataset_id or len(grid) < 2 or (grid[0] <= 0 if spa else grid[0] != 0)
             or any(not math.isfinite(v) for v in grid)
             or any(b <= a for a, b in zip(grid, grid[1:]))):
         raise ValueError("Invalid TTX25 dataset velocity grid or identity")
-    for item in dataset["curves"]:
-        values = item["force_n"]
-        if (len(values) != len(grid) or values[0] != 0
-                or any(not math.isfinite(f) or f < 0 for f in values)
-                or any(b < a for a, b in zip(values, values[1:]))):
-            raise ValueError(f"Invalid TTX25 dataset force samples: {item['id']}")
-    compression, cp = _branch(dataset, config.get("compression"), "compression")
-    rebound, rp = _branch(dataset, config.get("rebound"), "rebound")
-    velocities = dataset["velocity_mps"]
-    table = [[-v, -f] for v, f in reversed(list(zip(velocities[1:], rebound[1:])))]
-    table += list(map(list, zip(velocities, compression)))
+    if spa:
+        table, details = _spa_table(dataset, config)
+    else:
+        for item in dataset["curves"]:
+            values = item["force_n"]
+            if (len(values) != len(grid) or values[0] != 0
+                    or any(not math.isfinite(f) or f < 0 for f in values)
+                    or any(b < a for a, b in zip(values, values[1:]))):
+                raise ValueError(f"Invalid TTX25 dataset force samples: {item['id']}")
+        compression, cp = _branch(dataset, config.get("compression"), "compression")
+        rebound, rp = _branch(dataset, config.get("rebound"), "rebound")
+        table = [[-v, -f] for v, f in reversed(list(zip(grid[1:], rebound[1:])))]
+        table += list(map(list, zip(grid, compression)))
+        details = {"compression": cp, "rebound": rp}
     return ResolvedDamperCurve(_validate_table(table), {
         "model": config["model"], "dataset": dataset["id"],
         "dataset_sha256": hashlib.sha256(raw).hexdigest(),
         "source": dataset["source"], "limitations": dataset["limitations"],
-        "compression": cp, "rebound": rp,
-        "measured_max_speed_mps": velocities[-1],
+        **details,
+        "measured_max_speed_mps": grid[-1],
         "extrapolation": "last_two_points",
     })
 
