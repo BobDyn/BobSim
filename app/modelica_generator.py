@@ -1266,6 +1266,7 @@ def _vehicle_entry_text(vehicle_template_name: str, initialization: str | None =
     chassis = [
         "useRuntimeDamperTable = useRuntimeDamperTables",
         "runtimeDamperTableFile = damperTableFile",
+        "useCornerDamperTables = useCornerDamperTables",
     ]
     if initialization:
         chassis.extend([
@@ -1297,6 +1298,8 @@ def _vehicle_entry_text(vehicle_template_name: str, initialization: str | None =
             ' annotation(Evaluate = false, choices(checkBox = true));',
             '  parameter String damperTableFile = "damper_tables.txt" "Named force-velocity table file"'
             ' annotation(Evaluate = false);',
+            '  parameter Boolean useCornerDamperTables = false "Load independent corner curves at startup"'
+            ' annotation(Evaluate = false, choices(checkBox = true));',
             f"  extends {TEMPLATE_PACKAGE}.{vehicle_template_name}{modifier};",
             "  extends BobLib.Icons.SimulationIcon;",
             "",

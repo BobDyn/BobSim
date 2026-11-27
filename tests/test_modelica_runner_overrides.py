@@ -135,7 +135,9 @@ def _manifests(build_dir: Path) -> list[dict[str, Any]]:
     return [json.loads(path.read_text(encoding="utf-8")) for path in build_dir.glob("results/run_*/manifest.json")]
 
 
-@pytest.mark.parametrize("case", [{"useRuntimeDamperTables": False}, {"damperTableFile": "manual.txt"}])
+@pytest.mark.parametrize(
+    "case", [{"useRuntimeDamperTables": False}, {"damperTableFile": "manual.txt"}, {"useCornerDamperTables": True}],
+)
 def test_automatic_tables_reject_manual_overrides_before_dispatch(
     runner: ModelicaRunner, build_dir: Path, monkeypatch: pytest.MonkeyPatch, case: dict[str, Any],
 ) -> None:

@@ -69,7 +69,14 @@ make standard-eval-transient
 Standard VehicleSim studies resolve the active `vehicle.yml`
 damper settings at launch. Each simulation case receives its own
 `damper_tables.txt` and `damper_curves.json` under its ignored run directory.
-BobLib reads the named front and rear tables during simulation initialization.
+BobLib reads the named tables during simulation initialization. To use
+independent curves, add `damper_by_side` under an axle's `actuation.shock`
+with both `left` and `right` entries. Each entry contains one `damper_table`
+or named `damper` in the same format as the axle curve. The axle curve
+remains the embedded fallback and remains active for runs with runtime table
+loading disabled. DynPy and dynamic BobLib runs with runtime tables use the
+corner curves. Each explicit table may include a `source` string alongside
+`table`, which is captured in the run's curve provenance.
 After one initial build with runtime-table support, changing supported damper
 settings reuses the same executable. No record write, submodule commit, or
 rebuild is needed for a damper-only change. Changes apply to the next study;

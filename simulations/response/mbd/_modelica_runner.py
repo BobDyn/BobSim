@@ -188,7 +188,7 @@ class ModelicaRunner:
                             "Automatic vehicle.yml damper tables own this parameter. Set "
                             "simulation.runtime_damper_tables=false to supply manual table overrides.",
                         )
-                        for key in ("useRuntimeDamperTables", "damperTableFile") if key in case
+                        for key in ("useRuntimeDamperTables", "damperTableFile", "useCornerDamperTables") if key in case
                     ]
                     if conflicts:
                         raise OverrideError(conflicts)
@@ -406,12 +406,17 @@ class ModelicaRunner:
                     "This executable predates runtime damper tables. Rebuild it once with the updated BobLib."
                 )
             data = self.simulation.get("_runtime_damper_data") or load_yaml(vehicle_yaml_path())
-            table_file = write_runtime_damper_file(data, run_dir)
             damper_provenance = vehicle_damper_provenance(data)
+            corners = "frontLeft" in damper_provenance
+            if corners and "useCornerDamperTables" not in defaults:
+                raise RuntimeError("This executable predates corner damper tables. Rebuild it with updated BobLib.")
+            table_file = write_runtime_damper_file(data, run_dir)
             (run_dir / "damper_curves.json").write_text(
                 json.dumps(damper_provenance, indent=2) + "\n", encoding="utf-8"
             )
             overrides.update(useRuntimeDamperTables=True, damperTableFile=table_file.as_posix())
+            if "useCornerDamperTables" in defaults:
+                overrides["useCornerDamperTables"] = corners
         if self._uses_runtime_damper_tables():
             plan = plan_overrides(overrides, self.init_variables())
         override_sha256 = self._write_override_file(override_file, plan)
