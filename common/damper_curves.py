@@ -15,6 +15,9 @@ from typing import Any, Mapping, Sequence
 from common.vehicle_io import repo_root
 
 
+DAMPER_CORNERS = {"fl": "frontLeft", "fr": "frontRight", "rl": "rearLeft", "rr": "rearRight"}
+
+
 @dataclass(frozen=True)
 class ResolvedDamperCurve:
     """Positive input is shaft shortening; positive output resists shortening.
@@ -118,7 +121,13 @@ def resolve_damper_curve(shock: Mapping[str, Any]) -> ResolvedDamperCurve:
         table = shock["damper_table"]
         if not isinstance(table, Mapping):
             raise ValueError("damper_table must contain a table mapping")
-        return ResolvedDamperCurve(_validate_table(table.get("table")), {"model": "table"})
+        provenance = {"model": "table"}
+        if "source" in table:
+            source = table["source"]
+            if not isinstance(source, str) or not source.strip():
+                raise ValueError("damper_table.source must be a nonempty description")
+            provenance["source"] = source
+        return ResolvedDamperCurve(_validate_table(table.get("table")), provenance)
     config = shock["damper"]
     if not isinstance(config, Mapping):
         raise ValueError("shock.damper must be a mapping")
@@ -156,21 +165,39 @@ def resolve_damper_curve(shock: Mapping[str, Any]) -> ResolvedDamperCurve:
     })
 
 
+def resolve_axle_damper_curves(shock: Mapping[str, Any]) -> tuple[ResolvedDamperCurve, ResolvedDamperCurve]:
+    """Return the left and right curves, using the axle curve when no sides are set."""
+    shared = resolve_damper_curve(shock)
+    if "damper_by_side" not in shock:
+        return shared, shared
+    sides = shock["damper_by_side"]
+    if not isinstance(sides, Mapping) or set(sides) != {"left", "right"}:
+        raise ValueError("shock.damper_by_side must specify left and right curves")
+    if any(not isinstance(sides[side], Mapping) for side in ("left", "right")):
+        raise ValueError("Each shock.damper_by_side entry must be a mapping")
+    for side in ("left", "right"):
+        _keys(sides[side], {"damper", "damper_table"}, f"damper_by_side.{side}")
+    return resolve_damper_curve(sides["left"]), resolve_damper_curve(sides["right"])
+
+
 def vehicle_damper_provenance(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Serializable resolved tables and provenance for generated records/results."""
+    """Serializable active tables and provenance, keyed by axle or corner."""
+    shocks = {axle: data[axle]["actuation"]["shock"] for axle in ("front", "rear")}
+    corners = any("damper_by_side" in shock for shock in shocks.values())
     result = {}
-    for axle in ("front", "rear"):
-        curve = resolve_damper_curve(data[axle]["actuation"]["shock"])
-        result[axle] = {**curve.provenance, "table": curve.table}
+    for axle, shock in shocks.items():
+        left, right = resolve_axle_damper_curves(shock)
+        curves = {axle + "Left": left, axle + "Right": right} if corners else {axle: left}
+        result.update({key: {**curve.provenance, "table": curve.table} for key, curve in curves.items()})
     return result
 
 
 def write_runtime_damper_file(data: Mapping[str, Any], build_dir: Path) -> Path:
     """Write MSL named tables loaded by the dynamic VehicleSim at startup."""
     sections = ["#1"]
-    for axle in ("front", "rear"):
-        table = resolve_damper_curve(data[axle]["actuation"]["shock"]).table
-        sections.append(f"double {axle}({len(table)},2)")
+    for name, curve in vehicle_damper_provenance(data).items():
+        table = curve["table"]
+        sections.append(f"double {name}({len(table)},2)")
         sections.extend(f"{speed:.15g} {force:.15g}" for speed, force in table)
     destination = build_dir / "damper_tables.txt"
     build_dir.mkdir(parents=True, exist_ok=True)

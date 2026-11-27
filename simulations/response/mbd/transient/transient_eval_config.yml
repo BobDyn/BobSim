@@ -71,8 +71,8 @@ plots:
     title: "Damper check: simulated force versus captured curve"
     subplots:
       - title: "Front left"
-        x: { key: damper_reference_speed_front, label: "Compression-positive shaft speed [m/s]" }
-        y: { key: damper_reference_force_front, label: "Damper force [N]" }
+        x: { key: damper_reference_speed_fl, label: "Compression-positive shaft speed [m/s]" }
+        y: { key: damper_reference_force_fl, label: "Damper force [N]" }
         label: "Captured damper curve"
         color: black
         linewidth: 2
@@ -84,8 +84,8 @@ plots:
           alpha: 0.6
           markersize: 3
       - title: "Front right"
-        x: { key: damper_reference_speed_front, label: "Compression-positive shaft speed [m/s]" }
-        y: { key: damper_reference_force_front, label: "Damper force [N]" }
+        x: { key: damper_reference_speed_fr, label: "Compression-positive shaft speed [m/s]" }
+        y: { key: damper_reference_force_fr, label: "Damper force [N]" }
         label: "Captured damper curve"
         color: black
         linewidth: 2
@@ -97,8 +97,8 @@ plots:
           alpha: 0.6
           markersize: 3
       - title: "Rear left"
-        x: { key: damper_reference_speed_rear, label: "Compression-positive shaft speed [m/s]" }
-        y: { key: damper_reference_force_rear, label: "Damper force [N]" }
+        x: { key: damper_reference_speed_rl, label: "Compression-positive shaft speed [m/s]" }
+        y: { key: damper_reference_force_rl, label: "Damper force [N]" }
         label: "Captured damper curve"
         color: black
         linewidth: 2
@@ -110,8 +110,8 @@ plots:
           alpha: 0.6
           markersize: 3
       - title: "Rear right"
-        x: { key: damper_reference_speed_rear, label: "Compression-positive shaft speed [m/s]" }
-        y: { key: damper_reference_force_rear, label: "Damper force [N]" }
+        x: { key: damper_reference_speed_rr, label: "Compression-positive shaft speed [m/s]" }
+        y: { key: damper_reference_force_rr, label: "Damper force [N]" }
         label: "Captured damper curve"
         color: black
         linewidth: 2
