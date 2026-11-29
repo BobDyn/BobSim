@@ -12375,7 +12375,10 @@ function drawSuspensionPreview(ctx, width, height, data) {
   drawPreviewGrid(ctx, width, height);
   const axle = state.suspensionAxle;
   const component = state.suspensionComponent;
-  const title = `${humanizeToken(axle)} ${component === "stabar" ? "anti-roll bar" : component}`;
+  const componentName = component === "stabar" ? "anti-roll bar" : component;
+  const hasCornerDampers = component === "damper"
+    && Boolean(nestedValue(data, [axle, "actuation", "shock", "damper_by_side"]));
+  const title = `${humanizeToken(axle)} ${componentName}${hasCornerDampers ? " (shared fallback)" : ""}`;
   drawCanvasText(ctx, title, 28, 30, { size: 18, weight: 780 });
   let table = component === "damper"
     ? resolvedDamperTable(data, axle)
