@@ -15,8 +15,7 @@ from typing import Any, Iterable, Mapping, cast
 import pytest
 import yaml
 
-from common import config_io
-from common.damper_curves import resolve_damper_curve
+from common import config_io, damper_curves
 from common.metrics_csv import read_metric_status
 from simulations.response.mbd.four_post.four_post_eval_sim import FOUR_POST_SIMULATION, FourPostEvalSim
 
@@ -110,11 +109,11 @@ def simulation_inputs_digest() -> str:
             if section in config
         }
     payload["vehicle"] = yaml.safe_load((ROOT / "vehicle.yml").read_text(encoding="utf-8"))
-    # Named settings reference external data. Hash their numeric result so a
-    # dataset edit is detected, while platform line endings remain irrelevant.
+    # Hash the active numeric tables so edits to dyno data invalidate the
+    # baseline even when the vehicle settings are the same.
     payload["damper_tables"] = {
-        axle: resolve_damper_curve(payload["vehicle"][axle]["actuation"]["shock"]).table
-        for axle in ("front", "rear")
+        name: curve["table"]
+        for name, curve in damper_curves.vehicle_damper_provenance(payload["vehicle"]).items()
     }
     blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
@@ -651,3 +650,49 @@ def test_provenance_tracks_resolved_damper_data(monkeypatch: pytest.MonkeyPatch)
     curve["force_n"][1] += 1
     replacement = json.dumps(dataset).encode("utf-8")
     assert simulation_inputs_digest() != original
+
+
+def test_provenance_tracks_per_corner_dyno_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    dataset_id = "ttx25_spa_2026_05_27_experimental"
+    vehicle = yaml.safe_load((ROOT / "vehicle.yml").read_text(encoding="utf-8"))
+    shock = vehicle["front"]["actuation"]["shock"]
+    shared = shock["damper"]
+    experimental = {
+        **shared,
+        "dataset": dataset_id,
+        "specimen": "FL",
+        "compression": {
+            **shared["compression"],
+            "low_speed_clicks_from_closed": 14,
+            "high_speed_turns_from_open": 2,
+        },
+        "rebound": {
+            **shared["rebound"],
+            "low_speed_clicks_from_closed": 15,
+            "high_speed_turns_from_open": 2.5,
+        },
+    }
+    shock["damper_by_side"] = {"left": {"damper": experimental}, "right": {"damper": shared}}
+    vehicle_file = tmp_path / "vehicle.yml"
+    vehicle_bytes = yaml.safe_dump(vehicle).encode("utf-8")
+    vehicle_file.write_bytes(vehicle_bytes)
+    dataset_path = f"common/damper_data/{dataset_id}.json"
+    shared_path = f"common/damper_data/{shared['dataset']}.json"
+    for relative in (*STUDY_CONFIGS.values(), shared_path, dataset_path):
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / relative).read_bytes())
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    monkeypatch.setattr(damper_curves, "repo_root", lambda: tmp_path)
+
+    original_digest = simulation_inputs_digest()
+    original_table = damper_curves.vehicle_damper_provenance(vehicle)["frontLeft"]["table"]
+    dyno_file = tmp_path / dataset_path
+    dataset = json.loads(dyno_file.read_bytes())
+    measured = next(row for row in dataset["specimens"]["FL"] if row["setting"] == [10, 2])
+    measured["compression_force_n"][dataset["velocity_mps"].index(0.1)] += 5
+    dyno_file.write_bytes(json.dumps(dataset).encode("utf-8"))
+
+    assert vehicle_file.read_bytes() == vehicle_bytes
+    assert damper_curves.vehicle_damper_provenance(vehicle)["frontLeft"]["table"] != original_table
+    assert simulation_inputs_digest() != original_digest

@@ -54,8 +54,27 @@ independently for compression and rebound:
   0, 2, 4, 6, 10, 15, 25. Other integer clicks interpolate force at common speeds.
 - LS=0 clicks, HS=0..4.3 turns. Measured turns: 0, 1, 2, 3, 4.3.
 
-Other valve specifications and combinations such as LS=6/HS=2 fail explicitly.
-No extrapolation in adjuster setting or interpolation between valve specs occurs.
+The PDF dataset rejects other valve specifications and combinations such as
+LS=6/HS=2.
+
+#### Experimental team dyno dataset
+
+Set `dataset: ttx25_spa_2026_05_27_experimental` and add a `specimen` of `FL`,
+`FR`, `RL`, or `RR` to the same `damper` block. The specimen identifies the
+tested shock and can be assigned to any corner. Keep the C12/R12 valve labels
+and enter the separate compression and rebound settings as above. This dataset
+opts into combined LS/HS interpolation over the tested setting envelope (0–25
+whole clicks and 0–4.3 turns). Settings outside the envelope are rejected.
+
+Each branch blends nearby measured curves on a common 12.5–250 mm/s grid. The
+archive changed compression and rebound adjusters together. The estimator
+assumes they can be resolved independently and assumes the raw force units and
+direction. It excludes the inconsistent RR 10/2 repeats and averages the other
+repeats. Each branch connects its first retained point to zero. Points through
+the last nonresisting force sample are omitted, leaving an assumed low-speed
+slope. Check the recorded source runs, weights and first supported speed in
+`damper_curves.json` before interpreting results. Use this dataset for
+exploratory runs until the dyno conventions and setting predictions are validated.
 
 #### Inspect, generate, and run
 
@@ -69,7 +88,14 @@ make standard-eval-transient
 Standard VehicleSim studies resolve the active `vehicle.yml`
 damper settings at launch. Each simulation case receives its own
 `damper_tables.txt` and `damper_curves.json` under its ignored run directory.
-BobLib reads the named front and rear tables during simulation initialization.
+BobLib reads the named tables during simulation initialization. To use
+independent curves, add `damper_by_side` under an axle's `actuation.shock`
+with both `left` and `right` entries. Each entry contains one `damper_table`
+or named `damper` in the same format as the axle curve. The axle curve
+remains the embedded fallback and remains active for runs with runtime table
+loading disabled. DynPy and dynamic BobLib runs with runtime tables use the
+corner curves. Each explicit table may include a `source` string alongside
+`table`, which is captured in the run's curve provenance.
 After one initial build with runtime-table support, changing supported damper
 settings reuses the same executable. No record write, submodule commit, or
 rebuild is needed for a damper-only change. Changes apply to the next study;
@@ -90,12 +116,12 @@ BobLib simulations retain their record-based defaults; BobSim explicitly enables
 runtime tables and passes each case's file path. Unsupported settings fail
 before cases are queued. Geometry and other compiled vehicle changes still
 require the normal Modelica generation/build workflow.
-Automatic table loading owns `useRuntimeDamperTables` and `damperTableFile`;
-conflicting per-case overrides fail before dispatch. Set
+Automatic table loading owns `useRuntimeDamperTables`, `damperTableFile`, and
+`useCornerDamperTables`. Conflicting per-case overrides fail before dispatch. Set
 `simulation.runtime_damper_tables: false` to supply those overrides manually.
 The resolved JSON records dataset SHA-256, settings, contributing curves,
 interpolation weights, and limitations. Result archives include
-`damper_curves.json`; packaged builds include only the runtime TTX25 dataset JSON.
+`damper_curves.json`; packaged builds include the two runtime TTX25 dataset files.
 The existing full-stack `make sync-vehicle-write` and app **Write to MBD** actions
 rewrite other Modelica files, so do not use them for a damper-only settings change.
 For a standalone BobLib fallback, use the normal record generator with an explicitly

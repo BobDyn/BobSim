@@ -46,6 +46,35 @@ def test_setting_interpolation_stays_between_measured_neighbors():
     assert middle.provenance["compression"]["interpolated"]
 
 
+def test_spa_combined_orion_settings_resolve_to_passive_table():
+    shock = ttx(ls=14, hs=2, rebound_ls=15)
+    settings = shock["damper"]
+    settings.update(dataset="ttx25_spa_2026_05_27_experimental", specimen="FL")
+    settings["rebound"]["high_speed_turns_from_open"] = 2.5
+
+    curve = resolve_damper_curve(shock)
+    assert curve.provenance["experimental"]
+    assert curve.force(0.1) == pytest.approx(153.2, abs=0.1)
+    assert curve.force(-0.1) == pytest.approx(-54.9, abs=0.1)
+    assert curve.provenance["rebound"]["first_supported_speed_mps"] == 0.025
+    assert {
+        tuple(source["setting"]): source["weight"] for source in curve.provenance["compression"]["source_curves"]
+    } == pytest.approx({(10, 2): 11 / 15, (25, 2): 4 / 15})
+    assert all(speed * curve.force(speed) >= 0 for speed in np.linspace(-0.4, 0.4, 81))
+
+
+def test_spa_exact_hit_and_unmeasured_setting():
+    shock = ttx(ls=0, hs=2)
+    settings = shock["damper"]
+    settings.update(dataset="ttx25_spa_2026_05_27_experimental", specimen="FR")
+    curve = resolve_damper_curve(shock)
+    assert not curve.provenance["compression"]["interpolated"]
+    assert curve.provenance["compression"]["source_curves"] == [{"setting": [0, 2], "runs": [9], "weight": 1}]
+    settings["compression"]["high_speed_turns_from_open"] = 4.4
+    with pytest.raises(ValueError, match="outside measured settings"):
+        resolve_damper_curve(shock)
+
+
 @pytest.mark.parametrize("ls,hs", [
     (6, 2), (-1, 4.3), (26, 4.3), (0, 5), (0, -1), (2.5, 4.3), (True, 4.3), (0, float('nan')),
 ])

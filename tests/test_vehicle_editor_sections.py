@@ -94,6 +94,48 @@ assert(driveline.includes('<summary>Halfshafts</summary>'));
     )
 
 
+def test_suspension_preview_labels_shared_damper_fallback() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is required for editor checks")
+    source = (Path(__file__).parents[1] / "app/static/app.js").read_text(encoding="utf-8")
+    helpers = []
+    for name in ("nestedValue", "humanizeToken", "resolvedDamperTable", "drawSuspensionPreview"):
+        start = source.index(f"function {name}(")
+        helpers.append(source[start:source.index("\nfunction ", start + 1)])
+    script = "\n".join(helpers) + r'''
+const assert = require('node:assert/strict');
+const state = {suspensionAxle: 'front', suspensionComponent: 'damper'};
+const headings = [];
+const charts = [];
+const drawPreviewGrid = () => {};
+const drawCanvasText = (_ctx, title) => headings.push(title);
+const drawLinePanel = (_ctx, _x, _y, _w, _h, title, table) => {
+  charts.push({title, table});
+  return {title};
+};
+const shared = [[-1, -100], [0, 0], [1, 100]];
+const corner = {damper_table: {table: [[-1, -200], [0, 0], [1, 200]]}};
+const data = {
+  front: {actuation: {shock: {
+    damper_table: {table: shared},
+    damper_by_side: {left: corner, right: corner},
+  }}},
+  rear: {actuation: {shock: {damper_table: {table: shared}}}},
+};
+drawSuspensionPreview({}, 800, 600, data);
+state.suspensionAxle = 'rear';
+drawSuspensionPreview({}, 800, 600, data);
+state.suspensionAxle = 'front';
+state.suspensionComponent = 'spring';
+drawSuspensionPreview({}, 800, 600, data);
+assert.deepEqual(headings, ['Front damper (shared fallback)', 'Rear damper', 'Front spring']);
+assert.deepEqual(charts.slice(0, 2), headings.slice(0, 2).map(title => ({title, table: shared})));
+'''
+    result = subprocess.run([node, "-"], input=script, encoding="utf-8", capture_output=True)
+    assert result.returncode == 0, result.stderr
+
+
 def test_vehicle_patch_updates_aero_cells_without_replacing_arrays(tmp_path, monkeypatch) -> None:
     from copy import deepcopy
     from app import data_services

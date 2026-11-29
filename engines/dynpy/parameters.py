@@ -10,7 +10,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 import numpy as np
 from numpy.typing import NDArray
-from common.damper_curves import ResolvedDamperCurve, resolve_damper_curve
+from common.damper_curves import ResolvedDamperCurve, resolve_axle_damper_curves
 
 from common.vehicle_io import (
     load_yaml,
@@ -199,10 +199,8 @@ def load_reduced_vehicle_parameters(
     )
     front_spring_rate = _wheel_rate(data, "front", metrics, track=2.0 * abs(front_wc[1]))
     rear_spring_rate = _wheel_rate(data, "rear", metrics, track=2.0 * abs(rear_wc[1]))
-    front_damping = _wheel_damping(data, "front", metrics)
-    rear_damping = _wheel_damping(data, "rear", metrics)
-    front_curve = resolve_damper_curve(data["front"]["actuation"]["shock"])
-    rear_curve = resolve_damper_curve(data["rear"]["actuation"]["shock"])
+    front_curves = resolve_axle_damper_curves(data["front"]["actuation"]["shock"])
+    rear_curves = resolve_axle_damper_curves(data["rear"]["actuation"]["shock"])
     front_ratio = _damper_motion_ratio(metrics, "front")
     rear_ratio = _damper_motion_ratio(metrics, "rear")
 
@@ -251,12 +249,12 @@ def load_reduced_vehicle_parameters(
             rear_spring_rate,
         ),
         suspension_damping_n_s_per_m=(
-            front_damping,
-            front_damping,
-            rear_damping,
-            rear_damping,
+            _table_slope(front_curves[0].table) / front_ratio**2,
+            _table_slope(front_curves[1].table) / front_ratio**2,
+            _table_slope(rear_curves[0].table) / rear_ratio**2,
+            _table_slope(rear_curves[1].table) / rear_ratio**2,
         ),
-        damper_curves=(front_curve, front_curve, rear_curve, rear_curve),
+        damper_curves=front_curves + rear_curves,
         damper_motion_ratios=(front_ratio, front_ratio, rear_ratio, rear_ratio),
         antiroll_stiffness_nm_per_rad=(
             metrics.get("arb_roll_stiffness_front_Nm_per_rad", 0.0),
@@ -427,17 +425,6 @@ def _wheel_rate(
     shock_rate = _table_slope(data[axle]["actuation"]["shock"]["spring_table"]["table"])
     motion_ratio = metrics.get(f"static_motion_ratio_{axle}", 1.0)
     return shock_rate / max(motion_ratio**2, 1e-9)
-
-
-def _wheel_damping(
-    data: Mapping[str, Any],
-    axle: str,
-    metrics: Mapping[str, float],
-) -> float:
-    # Retained as an endpoint-equivalent diagnostic; transient forces use the full curve.
-    shock_damping = _table_slope(resolve_damper_curve(data[axle]["actuation"]["shock"]).table)
-    motion_ratio = _damper_motion_ratio(metrics, axle)
-    return shock_damping / motion_ratio**2
 
 
 def _damper_motion_ratio(metrics: Mapping[str, float], axle: str) -> float:
