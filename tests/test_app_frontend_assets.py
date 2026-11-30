@@ -23,3 +23,13 @@ def test_homepage_requires_both_frontend_assets(tmp_path, monkeypatch, assets):
         assert responses == [(200, "index.html")]
     else:
         assert responses == [(503, "Frontend assets are missing. Run make frontend-build, then reload.")]
+
+
+def test_packaging_rejects_missing_frontend_before_installing_dependencies(tmp_path, monkeypatch):
+    from common.deploy import deploy
+
+    monkeypatch.setattr(deploy, "ROOT", tmp_path)
+    monkeypatch.setattr(deploy, "preflight", lambda **kwargs: None)
+    monkeypatch.setattr(deploy, "_ensure_build_dependencies", lambda *_: pytest.fail("Packaging started without assets"))
+    with pytest.raises(SystemExit, match="make frontend-build"):
+        deploy.build_pyinstaller("onefile", install_deps=False, skip_conflict_check=True)
