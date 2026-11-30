@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 import math
 import shutil
 import tempfile
@@ -28,8 +29,9 @@ def entries() -> list[dict]:
                              "front_brakes": "Outboard", "rear_brakes": "Outboard", "rotor_effects": False}
                 selection[side] = axle
                 selection[side + "_brakes"] = brake
-                result.append({"name": f"{side}-{axle}-{brake}", "kind": "knc-" + side,
-                               "selection": selection})
+                for rod in ("lower", "upper"):
+                    result.append({"name": f"{side}-{axle}-{brake}-{rod}", "kind": "knc-" + side,
+                                   "selection": {**selection, side + "_rod_to": rod}})
     return result
 
 
@@ -83,7 +85,7 @@ def generate(entry: dict, output: Path) -> dict:
     started = time.monotonic()
     log = output / (entry["name"] + ".log")
     command = [sys.executable, "-m", "common.native_artifacts", "--selection",
-               json.dumps(entry["selection"]), "--kind", entry["kind"]]
+               json.dumps(entry["selection"]), "--kind", entry["kind"], "--formats", "native"]
     with log.open("w") as stream:
         completed = subprocess.run(command, cwd=native.ROOT, stdout=stream, stderr=subprocess.STDOUT)
     result = {**entry, "seconds": round(time.monotonic() - started, 2), "log": log.name}
@@ -93,18 +95,41 @@ def generate(entry: dict, output: Path) -> dict:
     manifest = native.checked_manifest(directory)
     if manifest["identity"] != native.identity(entry["selection"], entry["kind"]):
         raise ValueError("Source changed during catalog generation")
-    calibration = verify_calibration(directory, manifest)
+    selected = manifest["identity"]["architecture"]
+    for side in ("front", "rear"):
+        if side + "_rod_to" not in selected:
+            continue
+        name = f"pVehicle.chassis.{side}Axle.actuation.rodToLower"
+        metadata: dict = next((manifest[group][name] for group in ("parameters", "derived", "structural")
+                         if name in manifest[group]), {})
+        expected = str(selected[side + "_rod_to"] == "lower").lower()
+        if str(metadata.get("start", "")).lower() != expected:
+            raise ValueError(f"Compiled rod attachment does not match catalog: {side}")
+    calibration = (verify_calibration(directory, manifest) if entry["kind"].startswith("knc-")
+                   else {"initialization": "passed", "transient_protocol": "not_verified"})
     files = sorted([*manifest["runtime_file_sha256"], "manifest.json"])
-    archive = output / (directory.name + ".tar.gz")
-    temporary = archive.with_suffix(".tmp")
-    with tarfile.open(temporary, "w:gz", compresslevel=6) as bundle:
-        for name in files:
-            bundle.add(directory / name, arcname=f"{directory.name}/{name}")
-    temporary.replace(archive)
+    archive = archive_bundle(directory, files, output)
     return {**result, "status": "ready", "cache_key": directory.name, "identity": manifest["identity"],
             "archive": archive.name, "calibration_check": calibration,
             "runtime_bytes": sum((directory / name).stat().st_size for name in files),
             "compressed_bytes": archive.stat().st_size, "editable_parameters": len(manifest["parameters"])}
+
+
+def archive_bundle(directory: Path, files: list[str], output: Path) -> Path:
+    """Package verified native or DAE files with deterministic archive metadata."""
+    archive = output / (directory.name + ".tar.gz")
+    temporary = archive.with_suffix(".tmp")
+    with temporary.open("wb") as stream, gzip.GzipFile(
+            filename="", fileobj=stream, mode="wb", compresslevel=6, mtime=0) as compressed:
+        with tarfile.open(fileobj=compressed, mode="w") as bundle:
+            for name in files:
+                info = bundle.gettarinfo(directory / name, arcname=f"{directory.name}/{name}")
+                info.uid = info.gid = info.mtime = 0
+                info.uname = info.gname = ""
+                with (directory / name).open("rb") as content:
+                    bundle.addfile(info, content)
+    temporary.replace(archive)
+    return archive
 
 
 def main() -> int:

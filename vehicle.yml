@@ -7,6 +7,10 @@ vehicle:
 architecture:
   front: bellcrank_stabar
   rear: bellcrank_stabar
+  differential: ClutchLSD
+  front_brakes: Outboard
+  rear_brakes: Outboard
+  rotor_effects: false
 
 paths:
   boblib: engines/boblib/BobLib
@@ -111,9 +115,9 @@ front:
       mass_kg: 0.13459415
       cg_m: [0.05709287, 0.34616483, 0.1281302]
       inertia_kg_m2:
-        - [0.00178949, -8.3e-07, -1e-07]
+        - [0.00178949, -8.3e-07, -1.0e-07]
         - [-8.3e-07, 2.994e-05, 0.00021109]
-        - [-1e-07, 0.000211, 0.001764]
+        - [-1.0e-07, 0.000211, 0.001764]
 
 rear:
   wheel:
@@ -286,3 +290,6 @@ powertrain:
     halfshaftRightC: 15000
     halfshaftRightJEquivalent: 0.02
     halfshaftRightD: 34.64101615137755
+
+native:
+  halfshaft_inertia_kg_m2: 0.02

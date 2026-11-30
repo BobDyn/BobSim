@@ -178,6 +178,41 @@ def _four_post_fbrc_roll_plot_config() -> dict[str, Any]:
     }
 
 
+def lltd_plot_config() -> dict[str, Any]:
+    """Compare nominal elastic prediction with derived cornering equilibrium."""
+    x = {"key": "lltd_vs_roll_x", "scale": 57.2958, "label": "Roll (deg)"}
+    return {"layout": "single", "title": "Front LLTD vs Roll: Nominal and Cornering Equilibrium",
+            "x": x, "y": {"key": "lltd_cornering_equilibrium_vs_roll",
+                           "scale": 100.0, "label": "Front load-transfer share (%)"},
+            "label": "MBD-derived equilibrium: elastic + geometric",
+            "overlay": [{"x": copy.deepcopy(x),
+                         "y": {"key": "lltd_nominal_elastic_vs_roll", "scale": 100.0},
+                         "label": "Nominal: front/rear elastic roll stiffness",
+                         "color": "black", "linestyle": "--", "linewidth": 2}]}
+
+
+def refresh_lltd_plot(plots: dict) -> None:
+    """Upgrade the old default page while preserving custom axes and selections."""
+    page = plots.get("lltd_roll", {})
+    if page.get("title") != "Load-Transfer LLTD vs Roll: Measured vs Roll-Rate Distribution":
+        return
+    if page.get("y", {}).get("key") != "lltd_contact_force_vs_roll":
+        return
+    replacement = lltd_plot_config()
+    # Only migrate known default curves/reference lines, not a custom layout.
+    overlays = page.get("overlay", [])
+    if not isinstance(overlays, list) or len(overlays) != 1 or (
+            overlays[0].get("y", {}).get("key") != "lltd_stiffness_vs_roll"):
+        return
+    references = page.get("reference", [])
+    if any(ref.get("label") not in {"Neutral (50/50)", "Front Biased", "Rear Biased"} for ref in references):
+        return
+    for key in ("enabled", "xlim", "ylim", "legend"):
+        if key in page:
+            replacement[key] = copy.deepcopy(page[key])
+    plots["lltd_roll"] = replacement
+
+
 def _normalize_four_post_report_config(config: dict[str, Any]) -> dict[str, Any]:
     """Keep older app-data report configs aligned with current FourPost semantics."""
     report_cfg = config.setdefault("report", {})
@@ -193,6 +228,7 @@ def _normalize_four_post_report_config(config: dict[str, Any]) -> dict[str, Any]
             procedure_cfg["rollMagnitude"] = FOUR_POST_DEFAULT_ROLL_MAGNITUDE_RAD
     plots_cfg = config.setdefault("plots", {})
     if isinstance(plots_cfg, dict) and not report_cfg.get("custom_plots"):
+        refresh_lltd_plot(plots_cfg)
         for name, plot in (("jacking_roll", _four_post_jacking_roll_plot_config()),
                            ("fbrc_roll", _four_post_fbrc_roll_plot_config())):
             if "enabled" in plots_cfg.get(name, {}):
@@ -1513,7 +1549,7 @@ class FourPostEvalSim:
         )
 
         vehicle = _load_active_vehicle_yaml() if vehicle is None else vehicle
-        _, sprung_cg_m = _combine_sprung_mass(vehicle)
+        sprung_mass_kg, sprung_cg_m = _combine_sprung_mass(vehicle)
         suspension_setup = _configured_suspension_setup(self.config, vehicle)
         front_side = suspension_setup["front_side"]
         rear_side = suspension_setup["rear_side"]
@@ -1766,6 +1802,15 @@ class FourPostEvalSim:
         )
         lltd_stiffness_roll = _plausible_array(lltd_stiffness_roll, FOUR_POST_FRACTION_ABS_LIMIT)
 
+        # A roll-moment fraction equals a load-transfer fraction only for equal tracks.
+        nominal_front = kphi_el_f_roll / track_front
+        nominal_rear = kphi_el_r_roll / track_rear
+        lltd_nominal_elastic = np.divide(
+            nominal_front, nominal_front + nominal_rear,
+            out=np.full_like(nominal_front, np.nan),
+            where=np.abs(nominal_front + nominal_rear) > 1e-9,
+        )
+
         fr_l_fz_roll = roll_series["fr_l_fz_vs_roll"]
         fr_r_fz_roll = roll_series["fr_r_fz_vs_roll"]
         rr_l_fz_roll = roll_series["rr_l_fz_vs_roll"]
@@ -1774,6 +1819,42 @@ class FourPostEvalSim:
         fr_r_fz_ref = _interp_with_extrap(0.0, roll_vals, fr_r_fz_roll)
         rr_l_fz_ref = _interp_with_extrap(0.0, roll_vals, rr_l_fz_roll)
         rr_r_fz_ref = _interp_with_extrap(0.0, roll_vals, rr_r_fz_roll)
+        # Include the lateral-force pulse, referenced to the unloaded neutral pose.
+        # Keep the signed axle transfers: opposing axle responses must not be
+        # turned into an apparently valid split by taking absolute values.
+        loaded = roll_contact_fz[:, roll_mask][:, roll_idx]
+        loaded_front = (loaded[0] - loaded[1]) - (fr_l_fz_ref - fr_r_fz_ref)
+        loaded_rear = (loaded[2] - loaded[3]) - (rr_l_fz_ref - rr_r_fz_ref)
+        loaded_total = loaded_front + loaded_rear
+        loaded_valid = roll_contact_loaded[roll_mask][roll_idx] & (np.abs(loaded_total) > 1e-6)
+        lltd_loaded_rig = np.divide(loaded_front, loaded_total,
+                                   out=np.full_like(loaded_total, np.nan), where=loaded_valid)
+        # Do not fill a zero denominator or an unloaded contact patch. The old
+        # unloaded-response signals/metrics remain available for archived layouts.
+        from simulations.response.mbd.four_post.load_transfer import axle_mass_properties, cornering_equilibrium
+        track = np.array([track_front, track_rear])
+        unloaded = np.array([fr_l_fz_roll, fr_r_fz_roll, rr_l_fz_roll, rr_r_fz_roll])
+        baseline = np.array([fr_r_fz_ref - fr_l_fz_ref, rr_r_fz_ref - rr_l_fz_ref])
+        difference = unloaded[[1, 3]] - unloaded[[0, 2]]
+        elastic_moments = .5 * track[:, None] * (difference - baseline[:, None])
+        force = np.array([fr_roll_fy, rr_roll_fy])[:, roll_mask][:, roll_idx]
+        pulse_moments = .5 * track[:, None] * (loaded[[1, 3]] - loaded[[0, 2]] - difference)
+        response_heights = np.divide(pulse_moments, force, out=np.full_like(force, np.nan),
+                                     where=np.abs(force) > 1e-6)
+        response_heights[:, ~roll_contact_loaded[roll_mask][roll_idx]] = np.nan
+        axle_properties = np.array([axle_mass_properties(side) for side in (front_side, rear_side)])
+        try:
+            equilibrium = cornering_equilibrium(
+                roll_vals, elastic_moments, response_heights, track, sprung_mass_kg, sprung_cg_m,
+                (sprung_cg_m[0] - rear_wc[0]) / (front_wc[0] - rear_wc[0]),
+                axle_properties[:, 0], axle_properties[:, 1], min_contact=min_contact_fz_n)
+        except ValueError:
+            # Older incomplete vehicle snapshots still support the other report pages.
+            equilibrium = {key: np.full_like(roll_vals, np.nan) for key in (
+                "lltd_cornering_equilibrium_vs_roll", "lltd_equilibrium_ay_mps2",
+                "lltd_equilibrium_front_transfer_n", "lltd_equilibrium_rear_transfer_n",
+                "lltd_equilibrium_moment_residual_nm")}
+
         front_load_transfer_roll = np.abs((fr_l_fz_roll - fr_l_fz_ref) - (fr_r_fz_roll - fr_r_fz_ref))
         rear_load_transfer_roll = np.abs((rr_l_fz_roll - rr_l_fz_ref) - (rr_r_fz_roll - rr_r_fz_ref))
         front_load_transfer_roll = _plausible_array(front_load_transfer_roll)
@@ -1822,6 +1903,8 @@ class FourPostEvalSim:
             "roll_contact_valid_points": int(np.count_nonzero(roll_contact_loaded)),
             "roll_contact_rejected_points": int(np.count_nonzero(~roll_contact_loaded)),
             "minimum_roll_pulse_contact_fz_n": float(np.nanmin(roll_contact_fz)),
+            "avg_equilibrium_lltd_front_pct": float(100 * _nanmean_plausible(
+                equilibrium["lltd_cornering_equilibrium_vs_roll"], FOUR_POST_FRACTION_ABS_LIMIT)),
             "avg_lltd_front_frac": _nanmean_plausible(lltd_roll, FOUR_POST_FRACTION_ABS_LIMIT),
             "avg_lltd_front_pct": float(100.0 * _nanmean_plausible(lltd_roll, FOUR_POST_FRACTION_ABS_LIMIT)),
             "avg_roll_rate_distribution_front_pct": float(
@@ -1887,6 +1970,9 @@ class FourPostEvalSim:
             "lltd_vs_roll": lltd_roll,
             "lltd_contact_force_vs_roll": lltd_contact_roll,
             "lltd_stiffness_vs_roll": lltd_stiffness_roll,
+            **equilibrium,
+            "lltd_nominal_elastic_vs_roll": lltd_nominal_elastic,
+            "lltd_loaded_rig_vs_roll": lltd_loaded_rig,
             "lltd_antiroll_geometry_delta_vs_roll": lltd_geometry_delta_roll,
             "front_load_transfer_vs_roll": front_load_transfer_roll,
             "rear_load_transfer_vs_roll": rear_load_transfer_roll,

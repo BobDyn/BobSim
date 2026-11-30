@@ -362,6 +362,8 @@ def _module_name_from_path(path: Path) -> str | None:
         return None
     if "__pycache__" in path.parts or "external" in path.parts:
         return None
+    if path.is_relative_to(ROOT / "app" / "user_data"):
+        return None
     if path.is_relative_to(ROOT / "common" / "deploy"):
         return None
 
