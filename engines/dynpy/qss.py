@@ -359,6 +359,7 @@ def solve_moment_state(
     initial_unknowns: Mapping[str, float] | None = None,
     max_nfev: int = 300,
     tolerance: float = 1e-8,
+    neutral_cache: dict[tuple, QSSResult] | None = None,
 ) -> QSSResult:
     """Solve a moment state with bounded, independent starting points.
 
@@ -375,6 +376,9 @@ def solve_moment_state(
         Evaluation limit per solve.
     tolerance : float
         Initial optimizer tolerance; retries use at most 1e-8.
+    neutral_cache : dict or None
+        Optional sweep-local cache for identical cold neutral retries. Discard
+        when vehicle parameters change. Cached retries do not count as solves.
 
     Returns
     -------
@@ -401,8 +405,13 @@ def solve_moment_state(
         if result.success:
             return replace(result, solver_attempts=attempts)
     if beta_rad != 0.0 or steering_rad != 0.0:
-        neutral = attempt(0.0, 0.0, None, tighter)
-        attempts += 1
+        key = (id(model), speed_mps, yaw_rate_radps, max_nfev, tighter)
+        neutral = neutral_cache.get(key) if neutral_cache is not None else None
+        if neutral is None:
+            neutral = attempt(0.0, 0.0, None, tighter)
+            attempts += 1
+            if neutral_cache is not None:
+                neutral_cache[key] = neutral
         if neutral.success:
             result = attempt(beta_rad, steering_rad, neutral.unknowns, tighter)
             candidates.append(result)

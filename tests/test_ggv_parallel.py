@@ -88,11 +88,13 @@ def test_file_workflow_ignores_saved_speed_grid(monkeypatch):
     assert all(config["speeds"] == (5., 10., 15., 20., 25., 30., 35., 40., 45.) for config in captured)
 
 
-def test_app_envelope_settings_only_expose_model_choice():
+def test_app_envelope_settings_expose_model_and_reference_metric_condition():
     from app.registry import BASE_CONFIG_SPECS
 
     ggv = BASE_CONFIG_SPECS["ggv"]
-    assert [field.path for field in ggv.fields] == [("generation", "model_dof")]
+    assert [field.path for field in ggv.fields] == [
+        ("generation", "model_dof"), ("report", "reference_speed_mps"),
+    ]
     assert BASE_CONFIG_SPECS["lap-qss"].fields == ()
     assert [field.path for field in BASE_CONFIG_SPECS["lap-transient"].fields if field.path[0] == "qss"] == [
         ("qss", "regenerate"),

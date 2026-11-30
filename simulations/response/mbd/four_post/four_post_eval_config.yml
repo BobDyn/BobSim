@@ -53,6 +53,9 @@ report:
     avg_fbrc_equivalent_height_rear_m:
       unit: "mm"
       scale: 1000.0
+    avg_equilibrium_lltd_front_pct:
+      unit: "%"
+      scale: 1.0
     avg_lltd_front_pct:
       unit: "%"
       scale: 1.0
@@ -283,19 +286,14 @@ plots:
 
   lltd_roll:
     layout: single
-    title: "Load-Transfer LLTD vs Roll: Measured vs Roll-Rate Distribution"
-    xlim: [-1.0, 1.0]
+    title: "Front LLTD vs Roll: Nominal and Cornering Equilibrium"
     x: { key: lltd_vs_roll_x, scale: 57.2958, label: "Roll (deg)" }
-    y: { key: lltd_contact_force_vs_roll, scale: 100.0, label: "LLTD Front (%)" }
-    label: "Measured baseline-delta load transfer"
+    y: { key: lltd_cornering_equilibrium_vs_roll, scale: 100.0, label: "Front load-transfer share (%)" }
+    label: "MBD-derived equilibrium: elastic + geometric"
     overlay:
       - x: { key: lltd_vs_roll_x, scale: 57.2958, label: "Roll (deg)" }
-        y: { key: lltd_stiffness_vs_roll, scale: 100.0, label: "LLTD Front (%)" }
-        label: "Hand calc roll-rate distribution"
+        y: { key: lltd_nominal_elastic_vs_roll, scale: 100.0 }
+        label: "Nominal: front/rear elastic roll stiffness"
         color: "black"
         linestyle: "--"
         linewidth: 2
-    reference:
-      - { type: horizontal, y: 50.0, label: "Neutral (50/50)" }
-      - { type: horizontal, y: 60.0, color: "red", label: "Front Biased" }
-      - { type: horizontal, y: 40.0, color: "green", label: "Rear Biased" }

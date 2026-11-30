@@ -1196,7 +1196,9 @@ class VehicleModel14DOF(VehicleModel10DOF):
         "wheel_speed_rr",
     )
     added_physics: ClassVar[str] = "unsprung vertical motion, tire compliance, and road input"
-    _force_path_iterations: ClassVar[int] = 1
+    # Contact load comes directly from tire compression in 14DOF. The algebraic
+    # closure is the identity here; the final wrench evaluation below suffices.
+    _force_path_iterations: ClassVar[int] = 0
 
     def _initialize_added_velocities(
         self,
