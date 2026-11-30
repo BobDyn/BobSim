@@ -97,19 +97,21 @@ COMPOSE ?= docker compose
 else
 COMPOSE ?= $(shell if docker compose version >/dev/null 2>&1; then printf "docker compose"; elif command -v docker-compose >/dev/null 2>&1; then printf "docker-compose"; else printf "docker compose"; fi)
 endif
-RUN := $(COMPOSE) run --rm -T bobsim
-DOCKER_BUILD_CMD := $(COMPOSE) build
-DOCKER_REBUILD_CMD := $(COMPOSE) build --no-cache
-SHELL_BOBSIM_CMD := $(COMPOSE) run --rm bobsim bash
-SHELL_STANDARD_CMD := $(COMPOSE) run --rm standard bash
-SHELL_ENVELOPE_CMD := $(COMPOSE) run --rm envelope bash
-SHELL_OPT_CMD := $(COMPOSE) run --rm opt bash
+COMPOSE_FILE ?= common/deploy/docker/compose.yml
+COMPOSE_RUN = $(COMPOSE) -f $(COMPOSE_FILE) -p bobsim
+RUN := $(COMPOSE_RUN) run --rm -T bobsim
+DOCKER_BUILD_CMD := $(COMPOSE_RUN) build
+DOCKER_REBUILD_CMD := $(COMPOSE_RUN) build --no-cache
+SHELL_BOBSIM_CMD := $(COMPOSE_RUN) run --rm bobsim bash
+SHELL_STANDARD_CMD := $(COMPOSE_RUN) run --rm standard bash
+SHELL_ENVELOPE_CMD := $(COMPOSE_RUN) run --rm envelope bash
+SHELL_OPT_CMD := $(COMPOSE_RUN) run --rm opt bash
 endif
 
 # The app needs a network to publish its port, so it uses the app service, not
 # bobsim. Recursive so that `make app RUN=` also runs the app on the host.
 APP_PORT ?= 8765
-APP_RUN = $(if $(RUN),$(COMPOSE) run --rm -p 127.0.0.1:$(APP_PORT):8765 app,)
+APP_RUN = $(if $(RUN),$(COMPOSE_RUN) run --rm -p 127.0.0.1:$(APP_PORT):8765 app,)
 
 WORKSPACE ?= $(if $(RUN),/workspace,$(CURDIR))
 CLEAN_WORKSPACE ?= $(CURDIR)
@@ -141,7 +143,10 @@ help:
 	  'Fidelity: REDUCED_DOF for transients, generation.model_dof for envelopes, LAP_DOF for laps.' \
 		'BobSim targets:' \
 		'' \
-		'  knc-catalog               Build/reuse and package all 15 axle KnC variants (KNC_JOBS=2)' \
+		'  knc-catalog               Build/reuse and package all 30 axle KnC variants (KNC_JOBS=2)' \
+		'  binaries-release          Build all native variants and publish to S3 (host toolchain)' \
+		'  binaries-plan             List all native structural combinations' \
+		'  binaries-publish-plan     Validate completed catalog and preview S3 uploads' \
 		'  knc-catalog-plan          List KnC variants without compiling' \
 		'  init                      Initialize submodules' \
 		'  docker-build              Build the Docker development image' \
@@ -327,7 +332,7 @@ typecheck:
 		--ignore-missing-imports \
 		--no-strict-optional \
 		--cache-dir $(MYPY_CACHE_DIR) \
-		--exclude '(^|/)($(BOBLIB_PATH)|common/deploy/(build|dist))/'
+		--exclude '(^|/)($(BOBLIB_PATH)|app/user_data|common/deploy/(build|dist))/'
 
 test:
 	$(RUN) $(PYTHON) -m pytest tests
@@ -595,3 +600,23 @@ clean-owned:
 	fi
 
 clean-all: clean clean-app clean-visual clean-standard clean-lap clean-envelope clean-opt clean-owned
+
+# Native catalog runs on the host: its compiler ABI and AWS credentials are used.
+BINARY_JOBS ?= 2
+BINARY_BUCKET ?= bobdyn-binaries-prod
+BINARY_PROFILE ?= rhorvath02
+BINARY_PREFIX ?= native/v1
+BINARY_OUTPUT ?= app/user_data/cache/binary_catalog
+BINARY_FORMATS ?= native dae
+BINARY_ARGS = --output "$(BINARY_OUTPUT)" --bucket "$(BINARY_BUCKET)" --prefix "$(BINARY_PREFIX)" --formats $(BINARY_FORMATS)
+.PHONY: binaries-plan binaries-build binaries-publish binaries-publish-plan binaries-release
+binaries-plan:
+	$(PYTHON) -m common.binary_catalog plan --formats $(BINARY_FORMATS)
+binaries-build:
+	$(PYTHON) -m common.binary_catalog build $(BINARY_ARGS) --jobs $(BINARY_JOBS)
+binaries-publish:
+	AWS_PROFILE="$(BINARY_PROFILE)" $(PYTHON) -m common.binary_catalog publish $(BINARY_ARGS)
+binaries-publish-plan:
+	$(PYTHON) -m common.binary_catalog publish $(BINARY_ARGS) --dry-run
+binaries-release: binaries-build
+	$(MAKE) binaries-publish
