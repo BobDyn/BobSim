@@ -3,6 +3,11 @@
 The browser app configures vehicles, runs simulations, and displays results.
 User documentation: [bobdyn.com/bobsim/app](https://bobdyn.com/bobsim/app).
 
+The frontend is migrating incrementally to React and TypeScript, beginning with
+Run Study. See [frontend development](../frontend/README.md) for component
+ownership, build requirements and Playwright visual regression checks. Run
+`make frontend-build` before launching Python directly; `make app` builds it.
+
 ```bash
 make app                  # Docker
 python -m app.app         # host Python and local simulation tools
@@ -523,7 +528,7 @@ the shared result viewer. Empty selections and invalid dependency plans cannot r
 Pending edits are saved before review, and changes detected at submission require
 reviewing the refreshed plan. A submission guard prevents duplicate clicks.
 
-`ui/study_run.js` is the pure shared review component; `studies.js` owns navigation,
+`frontend/src/study/RunReview.tsx` is the pure shared review component; `studies.js` owns navigation,
 selection and requests. Native sweep registration happens before the vehicle batch
 reserves the shared workspace; both retain their existing execution budgets and
 archives. If one launch succeeds and the next fails, the error identifies which

@@ -1,5 +1,7 @@
 // Uses real saved setup for navigation; every execution request is intercepted.
 const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright-core');
 const base=process.env.BOBSIM_URL||'http://127.0.0.1:8768';
 (async()=>{
@@ -7,6 +9,14 @@ const base=process.env.BOBSIM_URL||'http://127.0.0.1:8768';
  try{
   const page=await browser.newPage({viewport:{width:1500,height:1100}}),errors=[],starts=[];
   page.on('pageerror',error=>errors.push(error.message));
+  if(process.env.BOBSIM_STATIC_ROOT)await page.route('**/*',async route=>{
+    const url=new URL(route.request().url());
+    const relative=url.pathname==='/'?'index.html':url.pathname.startsWith('/static/')?url.pathname.slice(8):null;
+    if(relative===null||route.request().method()!=='GET')return route.continue();
+    const root=path.resolve(process.env.BOBSIM_STATIC_ROOT),file=path.resolve(root,relative);
+    if(!file.startsWith(root+path.sep)||!fs.existsSync(file))throw Error('Missing migration asset: '+relative);
+    return route.fulfill({path:file});
+  });
   const catalog=await (await page.request.get(base+'/api/studies')).json();
   const study=await (await page.request.get(base+'/api/studies?id='+catalog.studies[0].id)).json();
   assert(study.run_plan.cases.length,'A configured fixture study is required');
@@ -50,11 +60,11 @@ const base=process.env.BOBSIM_URL||'http://127.0.0.1:8768';
   await page.locator('[data-study-tab="vehicles"]').first().click();
   await page.locator('.study-dashboard').waitFor();await page.locator('#study-run').click();
   await page.locator('.study-run-review').waitFor();
-  await page.locator('[data-run-scope="vehicles"]').uncheck();
-  if(study.operating_points)await page.locator('[data-run-scope="native"]').uncheck();
+  await page.getByText('Vehicle simulations',{exact:true}).click();
+  if(study.operating_points)await page.getByText('YMD',{exact:true}).filter({has:page.locator('input[type="checkbox"]')}).click();
   assert(await page.locator('[data-study-action="launch-study"]').isDisabled());
-  await page.locator('[data-run-scope="vehicles"]').check();
-  if(study.operating_points)await page.locator('[data-run-scope="native"]').check();
+  await page.getByText('Vehicle simulations',{exact:true}).click();
+  if(study.operating_points)await page.getByText('YMD',{exact:true}).filter({has:page.locator('input[type="checkbox"]')}).click();
   for(const dark of [false,true]){
     await page.evaluate(dark=>{if(state.dark!==dark)toggleTheme();},dark);
     await page.screenshot({path:`/tmp/bobsim-run-review-${dark?'dark':'light'}.png`});
@@ -69,7 +79,7 @@ const base=process.env.BOBSIM_URL||'http://127.0.0.1:8768';
   if(study.operating_points)assert.equal(starts[0].path,'/api/operating-points/start');
   assert.match(await page.locator('#study-execution-progress').innerText(),/Running/);
   await page.locator('[data-study-action="cancel-study"]').click();
-  await page.waitForFunction(()=>!document.querySelector('[data-study-action="launch-study"]')?.hidden);
+  await page.locator('[data-study-action="launch-study"]').waitFor({state:'visible'});
   assert(!/ · Running/.test(await page.locator('#study-execution-progress').innerText()));
   // A changed setup must return to review without sending any launch request.
   const before=starts.length;
@@ -78,7 +88,7 @@ const base=process.env.BOBSIM_URL||'http://127.0.0.1:8768';
   await page.waitForFunction(()=>document.querySelector('#study-message')?.textContent.includes('Study setup changed'));
   assert.equal(starts.length,before);
   await page.goto(base+'/static/ui/workbench.html');
-  await page.locator('#run-preview [data-run-scope="vehicles"]').uncheck();
+  await page.locator('#run-preview').getByText('Vehicle simulations',{exact:true}).click();
   assert(await page.locator('#run-preview [data-study-action="launch-study"]').isDisabled());
   assert.deepEqual(errors,[]);
   console.log('PASS: review-only navigation, exact scope, empty selection, themes, layout, duplicate launch guard and cancellation; no simulations executed.');
