@@ -59,8 +59,9 @@ replacement is integrated. Do not combine that migration with physics changes.
 Playwright runs fixed fixtures at 1280 px and 800 px in light and dark themes,
 plus active/error states and keyboard/lifecycle checks. Fonts are local, the
 browser version is locked, and CI runs on Ubuntu 24.04. Reference images were
-reviewed locally with Playwright's Ubuntu 24.04 Chromium fallback on Linux;
-the first CI pass must confirm cross-host rendering agreement.
+reviewed locally with Playwright's Ubuntu 24.04 Chromium fallback on Linux.
+The initial GitHub Actions run also passed all eight checks on Ubuntu 24.04,
+confirming cross-host agreement for these reference images.
 
 CI never updates references and uploads expected/actual/difference images and
 traces on failure. To change an intended visual result, inspect it in both themes,
