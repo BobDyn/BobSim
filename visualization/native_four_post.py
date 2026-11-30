@@ -186,7 +186,7 @@ def capture(run_directory: Path, *, root: Path | None = None) -> Path:
         tire["width"] = wheel["radius_m"] * wheel["rim_radius_ratio"] * wheel["rim_width_ratio"]
     config["representation"] = "BobLib · native Four Post · archived calibration"
     config["source"] = {"label": saved["label"] + " · Suspension animation",
-                        "simulation_id": saved["simulation"]["id"], "vehicle_key": saved["vehicle_key"],
+                        "simulation_id": (saved.get("simulation") or {}).get("id"), "vehicle_key": saved["vehicle_key"],
                         "result_id": saved["id"],
                         "manifest": (run_directory / "manifest.json").relative_to(root).as_posix()}
     config["render"]["speed"] = 4.0

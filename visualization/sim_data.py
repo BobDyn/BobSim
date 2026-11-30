@@ -65,9 +65,10 @@ class SimData:
         )
 
         self.time: np.ndarray = np.asarray(self.signals["time"], dtype=float)
-        if self.time.size < 2:
+        minimum_frames = 1 if self.render_cfg.get("static", False) else 2
+        if self.time.size < minimum_frames:
             raise VisualConfigError(
-                f"{self.data_path} has {self.time.size} sample(s); need at least 2"
+                f"{self.data_path} has {self.time.size} sample(s); need at least {minimum_frames}"
             )
         self.n_frames: int = int(self.time.size)
         self.signal_names: list[str] = sorted(k for k in self.signals if k != "time")

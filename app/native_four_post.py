@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import json
 import math
@@ -10,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from app import native_runs
+from common.compute_budget import worker_budget
 from common import config_io, native_artifacts
 from common.vehicle_io import load_yaml, repo_root
 
@@ -34,6 +36,8 @@ def report_plots(config: dict) -> dict:
     plots = copy.deepcopy(config.get("plots", {}))
     if config.get("report", {}).get("custom_plots"):
         return plots
+    from simulations.response.mbd.four_post.four_post_eval_sim import refresh_lltd_plot
+    refresh_lltd_plot(plots)
     for name, (title, metric, label) in GEOMETRY_REPORT_METRICS.items():
         definition = {"enabled": False, "layout": "dual", "title": title,
             "subplots": [{"title": side.title(),
@@ -96,12 +100,15 @@ class AxleRunner:
                     vehicle[side]["actuation"]["stabar"]["rate_n_m_per_rad"] = case[bar_prefix + ".barRate"]
             settings = {key: case[key] for key in ("heaveMagnitude", "rollMagnitude", "forceMagnitude")}
             results, frames = {}, {}
-            for kind in KINDS:
+            def run_kind(kind):
                 print(f"{case.get('_case_label', 'Four Post')}: cached {kind}", flush=True)
-                result = native_runs.run(vehicle, kind, {**settings, "include_stabilizer": True,
+                return native_runs.run(vehicle, kind, {**settings, "include_stabilizer": True,
                     "lateralLeftShare": self.force_based[kind.split("-")[1] + "_left_lateral_share"],
                     "steerMagnitude": case["steerMagnitude"] if kind == "knc-front" else 0.0})
-                results[kind] = result
+            count = worker_budget(len(KINDS), memory_per_worker=512 * 1024**2)['workers']
+            with ThreadPoolExecutor(max_workers=count) as pool:
+                results = dict(zip(KINDS, pool.map(run_kind, KINDS)))
+            for kind, result in results.items():
                 with (self.root / result["csv"]).open() as stream:
                     rows = list(csv.DictReader(stream))
                 frames[kind] = {key: np.array([float(row[key]) for row in rows]) for key in rows[0]}
@@ -181,9 +188,21 @@ def run(vehicle: dict, config: dict, root: Path) -> dict:
     """Preserve Four Post balancing, metrics, plots and layouts using native rigs."""
     from common.reporting.report_engine import ReportEngine
     from simulations.response.mbd.four_post.four_post_eval_sim import (
-        FourPostEvalSim, _normalize_four_post_report_config, write_metrics_csv,
+        FourPostEvalSim, _configured_suspension_setup, _normalize_four_post_report_config, write_metrics_csv,
     )
     config = copy.deepcopy(config)
+    vehicle = copy.deepcopy(vehicle)
+    setup = _configured_suspension_setup(config, vehicle)
+    for side in ("front", "rear"):
+        vehicle[side]["actuation"]["shock"]["spring_table"]["table"] = setup[side + "_spring_table"].tolist()
+        if "stabar" in vehicle[side]["actuation"]:
+            vehicle[side]["actuation"]["stabar"]["rate_n_m_per_rad"] = setup[side + "_stabar_rate"]
+    from app.native_balance import calibrate
+    vehicle, neutral_setup = calibrate(vehicle, root)
+    suspension = config.setdefault("model_overrides", {}).setdefault("suspension", {})
+    for side in ("front", "rear"):
+        suspension.setdefault(side, {})["spring_free_length_m"] = vehicle[side]["actuation"]["shock"]["free_length_m"]
+    config.setdefault("simulation", {})["neutral_setup"] = neutral_setup
     _normalize_four_post_report_config(config)
     config["plots"] = report_plots(config)
     shares = force_settings(vehicle, config)
@@ -193,7 +212,8 @@ def run(vehicle: dict, config: dict, root: Path) -> dict:
     apply_force_results(result, runner.runs[-1], shares)
     write_metrics_csv(result["summary"], result["metrics_csv_path"])
     provenance = root / "app/user_data/results/four-post/provenance.json"
-    provenance.write_text(json.dumps({"force_based": shares, "iterations": runner.runs}, indent=2))
+    provenance.write_text(json.dumps({"force_based": shares, "iterations": runner.runs,
+                                      "neutral_setup": neutral_setup}, indent=2))
     plots = simulation.config.get("plots", {})
     if "jacking_roll" in plots and not config.get("report", {}).get("custom_plots"):
         plots["jacking_roll"]["title"] = "Force-Based Anti-Roll vs Roll"
