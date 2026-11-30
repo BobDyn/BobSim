@@ -194,3 +194,21 @@ negative margins and speeds outside the map are retained and flagged; the solver
 endpoint-clamped speed interpolation is unchanged. Occupancy is not a tire-force
 utilization percentage. The usage report consumes no YMD surface: the current lap
 solver uses GGV alone and does not constrain yaw-moment demand against YMD.
+
+### QSS laps in a Study
+
+A Study uses the same simulation Setup editors and connection picker as the
+simulation library. Adding a QSS lap connects the sole dedicated GGV and racing-line
+simulation when available. Otherwise it creates the missing inputs beneath the lap
+in the Study outline. Each input remains editable through its ordinary Setup editor.
+Use **Change connection** in the lap Setup to select another dedicated simulation,
+or create one using **Simulations +**. Multiple laps may share the same sources.
+
+Run Study schedules sources before their consumers for each vehicle, once per
+source and vehicle in that batch. Selecting a lap also includes its dependencies.
+The lap consumes only that vehicle's successful, archived inputs from the current
+batch, with the same configuration, vehicle, tire, track and file-integrity checks
+as ordinary linked laps. A failed source blocks its dependent lap without stopping
+unrelated cases. Reconnecting an automatically created input leaves the old input
+available as a dedicated simulation. Study exports preserve these connections and
+nested ownership.
