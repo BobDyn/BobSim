@@ -111,7 +111,11 @@ class BobSimHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         try:
             if parsed.path == "/":
-                self._send_static(STATIC_ROOT / "index.html")
+                if not all((STATIC_ROOT / "dist" / name).is_file() for name in ("study.js", "study.css")):
+                    self.send_error(HTTPStatus.SERVICE_UNAVAILABLE,
+                                    "Frontend assets are missing. Run make frontend-build, then reload.")
+                else:
+                    self._send_static(STATIC_ROOT / "index.html")
             elif parsed.path.startswith("/static/"):
                 rel = parsed.path.removeprefix("/static/")
                 self._send_static(_safe_static_path(rel))

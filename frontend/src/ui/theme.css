@@ -1,0 +1,67 @@
+/* Both themes resolve through the existing application palette. */
+.bs-ui {
+  --bp-typography-font-family: Inter, system-ui, sans-serif;
+  --bp-typography-color-default: var(--ink);
+  --bp-typography-color-default-rest: var(--ink);
+  --bp-typography-color-muted: var(--muted);
+  --bp-intent-default-rest: var(--surface-2);
+  --bp-intent-default-hover: var(--line);
+  --bp-intent-default-active: var(--line-hover);
+  --bp-intent-default-foreground: var(--ink);
+  --bp-intent-primary-rest: var(--blue);
+  --bp-intent-primary-hover: color-mix(in srgb, var(--blue) 88%, var(--ink));
+  --bp-intent-primary-active: var(--blue);
+  --bp-intent-primary-foreground: var(--on-blue);
+  --bp-intent-danger-rest: var(--red);
+  --bp-intent-danger-hover: color-mix(in srgb, var(--red) 88%, var(--ink));
+  --bp-intent-danger-foreground: var(--bg);
+  --bp-surface-border-color-default: var(--line);
+  --bp-surface-border-color-strong: var(--line-hover);
+  --bp-surface-border-radius: var(--radius-sm);
+  --bp-surface-background-color-default: var(--surface);
+  --bp-surface-background-color-default-hover: var(--surface-2);
+  --bp-surface-background-color-default-active: var(--line);
+  --bp-control-height: 32px;
+  color: var(--ink);
+  background: var(--surface);
+  font: 13px/1.5 Inter, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.bs-ui .bp6-button { font: inherit; min-height: 32px; box-shadow: none; border: 1px solid var(--line); }
+.bs-ui .bp6-button:not([class*=bp6-intent-]) { background: var(--surface-2); color: var(--ink); }
+.bs-ui .bp6-button:not([class*=bp6-intent-]):hover { background: var(--line); }
+.bs-ui .bp6-button:not([class*=bp6-intent-]).bp6-minimal { background: transparent; }
+.bs-ui .bp6-button.bp6-minimal { border-color: transparent; color: var(--blue); padding-inline: 4px; }
+.bs-ui .bp6-button:disabled { color: var(--muted); background: var(--surface-2); opacity: .7; }
+.bs-ui .bp6-control { margin-bottom: 0; font: inherit; color: var(--ink); }
+.bs-ui :focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.bs-ui h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.4; }
+.bs-ui p { margin: 6px 0 12px; }
+.bs-ui .bs-section-heading p, .bs-ui small { color: var(--muted); }
+.bs-ui small { display: block; font-size: 12px; }
+.bs-section-heading, .bs-run-section > header, .bs-run-launch { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.bs-section-heading { margin-bottom: 20px; }
+.bs-run-section { padding: 16px 0; border-top: 1px solid var(--line); }
+.bs-run-section > header { margin-bottom: 12px; }
+.bs-run-section > header > span { color: var(--muted); white-space: nowrap; }
+.bs-table-scroll { overflow-x: auto; margin-bottom: 12px; }
+.bs-table { border-collapse: collapse; width: 100%; text-align: left; }
+.bs-table th { color: var(--muted); font-size: 12px; font-weight: 500; }
+.bs-table th, .bs-table td { padding: 12px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.bs-table th:first-child, .bs-table td:first-child { padding-left: 0; }
+.bs-table th:last-child, .bs-table td:last-child { text-align: right; padding-right: 0; }
+.bs-variant-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.bs-ui .bs-specification { margin: 6px 0 0; }
+.bs-specification > div { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.bs-specification dt { color: var(--muted); }
+.bs-specification dd { margin: 0; }
+.bs-number { white-space: nowrap; }
+.bs-run-launch { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 8px; }
+.bs-run-launch p { margin-bottom: 0; color: var(--muted); }
+.bs-ui .bs-error { color: var(--red); }
+.bs-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 760px) {
+  .bs-section-heading, .bs-run-section > header, .bs-run-launch { flex-wrap: wrap; }
+  .bs-table { min-width: 520px; }
+}

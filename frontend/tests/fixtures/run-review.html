@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BobSim Run Study component</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/study_workspace.css">
+  <link rel="stylesheet" href="/static/dist/study.css">
+  <style>body{display:block;padding:32px} main{max-width:1050px;margin:auto;padding:24px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md)} .fixture-control{margin-top:20px}</style>
+</head>
+<body><main id="study-body"><div id="preview"></div></main><button class="fixture-control" id="outside">Outside component</button>
+<script type="module">
+  import {mount} from '/static/dist/study.js';
+  const fixture={name:'Vehicle response comparison',vehicles:[{id:'base',name:'Baseline'},{id:'v1',name:'Variant 1'},{id:'v2',name:'Variant 2'}],
+    analyses:[{id:'step',name:'Step steer',model:{fidelity:'MBD'},specification:[['Speed','15, 20, 25 m/s'],['Steering input','30°']]},
+      {id:'sine',name:'Sine steer',model:{fidelity:'MBD'},specification:[['Frequency','0.5, 1, 2 Hz'],['Cycles',4]]}],
+    run_plan:{cases:[{vehicle_id:'base',analysis_id:'step'},{vehicle_id:'v1',analysis_id:'step'},{vehicle_id:'v2',analysis_id:'step'},
+      {vehicle_id:'base',analysis_id:'sine'},{vehicle_id:'v1',analysis_id:'sine'}]},
+    operating_points:{source_id:'compiled',speeds:[10,15,20,25],workers:2}};
+  const sources=[{id:'compiled',label:'Baseline · compiled MBD'}];
+  let handle;
+  window.fixture={mount(patch={},available=sources){handle?.dispose();handle=mount(document.getElementById('preview'),{
+    study:{...structuredClone(fixture),...patch},selection:{vehicles:true,native:true},sources:available});},
+    update(status){handle.update(status)},dispose(){handle.dispose()}};
+  window.fixture.mount();
+</script></body></html>

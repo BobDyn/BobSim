@@ -1,0 +1,73 @@
+# BobSim frontend
+
+React and TypeScript own migrated component subtrees. The Python API, model
+exports and simulation workers retain their existing contracts. Run Study is
+the first migrated view; Setup, the Study outline, results and the other screens
+still use the existing controllers and shared vanilla components.
+
+## Development
+
+Node 22.12 or newer and Python 3 are needed to build and check the frontend:
+
+```sh
+make frontend-build
+make app RUN=
+```
+
+`make app` and `make deploy` build the frontend. For a direct Python launch,
+run `make frontend-build` once first. Built assets live under `app/static/dist`
+and are included by desktop packaging; users of a packaged app do not need Node.
+The Python server returns an actionable 503 for the homepage if assets are missing.
+The existing component workbench remains `/static/ui/workbench.html`.
+
+```sh
+cd frontend
+npx playwright install chromium
+npm test -- --update-snapshots=none
+npm run preview
+```
+
+The fixture preview is at http://127.0.0.1:8779. It serves fixed data without
+loading the application, mutating settings or invoking OpenModelica.
+
+## Ownership and design
+
+- `src/ui/controls.tsx` wraps Blueprint controls. Add common engineering
+  controls here before using them across views. React 18 is pinned because
+  Blueprint's current transitive react-popper dependency declares support through
+  React 18; do not suppress incompatible peer dependencies.
+- `src/ui/theme.css` maps the application's existing semantic palette onto
+  shared controls. Vendor CSS is scoped to `.bs-ui` by the build so it cannot
+  restyle unmigrated screens. Use Inter, tabular numerals, 32 px controls and the
+  shared spacing/layout rules. Both themes use the same component structure.
+- `src/study/types.ts` defines the resolved run-plan presentation contract.
+  The backend continues to validate execution requests; TypeScript is not
+  runtime JSON validation.
+- `src/study/RunReview.tsx` renders configuration, selection, readiness and
+  execution state without network access. The existing controller handles
+  navigation and run/cancel requests through its existing event delegation.
+- `src/legacy.tsx` is the temporary mount/update/dispose bridge. Selection stays
+  controller-owned, and roots are disposed before legacy DOM replacement.
+
+New shared interactions need one implementation, typed inputs, an isolated
+fixture and real workflow coverage. Continue the migration through common
+forms, the Study outline/progress and results; delete each old renderer when its
+replacement is integrated. Do not combine that migration with physics changes.
+
+## Visual regression
+
+Playwright runs fixed fixtures at 1280 px and 800 px in light and dark themes,
+plus active/error states and keyboard/lifecycle checks. Fonts are local, the
+browser version is locked, and CI runs on Ubuntu 24.04. Reference images were
+reviewed locally with Playwright's Ubuntu 24.04 Chromium fallback on Linux;
+the first CI pass must confirm cross-host rendering agreement.
+
+CI never updates references and uploads expected/actual/difference images and
+traces on failure. To change an intended visual result, inspect it in both themes,
+run `npm run test:update -- -g '<specific test>'`, review the changed PNGs, then
+run the normal comparison again. Baseline edits belong in the PR diff with their
+reason. A screenshot comparison does not assess scientific validity or whether
+the original design was appropriate.
+
+The new GitHub job is `Frontend visual and behavior checks`. It fails the workflow
+on regressions; requiring it in branch protection is a separate repository setting.

@@ -2,6 +2,10 @@
 
 Read `app/README.md` for module ownership before changing the UI.
 
+- Migrated React controls live in `frontend/`; follow `frontend/AGENTS.md` and
+  extend those components instead of restoring their removed vanilla renderers.
+  Run Study owns a React subtree with explicit mount/update/dispose lifecycle.
+
 - Use `ui/forms.js` for scalar inputs, editable numeric lists, value collection,
   field sections, and analysis setup forms. Extend this shared implementation
   when another screen needs the same behavior; do not copy its markup or parser.
