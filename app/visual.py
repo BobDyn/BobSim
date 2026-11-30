@@ -23,10 +23,14 @@ so drawing a frame reads one contiguous span.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 import tempfile
 
 import yaml
+
+from common.yaml_io import safe_load
+from common.file_cache import FileStamp, file_stamp
 from typing import Any
 
 import numpy as np
@@ -341,6 +345,16 @@ def _metrics_rows(data: SimData) -> list[dict[str, str]]:
     return rows
 
 
+@lru_cache(maxsize=128)
+def _capture_source(config: Path, stamp: FileStamp) -> dict:
+    """Read small capture metadata once per unchanged scene definition."""
+    scene_config = safe_load(config.read_text()) or {}
+    source = scene_config.get('source') or {}
+    if file_stamp(config) != stamp:
+        raise OSError('Scene definition changed while reading metadata')
+    return source if isinstance(source, dict) else {}
+
+
 def available_runs(root: str | Path | None = None) -> list[dict[str, str]]:
     """Captured simulation geometry on disk, newest first.
 
@@ -359,10 +373,7 @@ def available_runs(root: str | Path | None = None) -> list[dict[str, str]]:
         if not data.is_file():
             continue
         try:
-            scene_config = yaml.safe_load(config.read_text()) or {}
-            source = scene_config.get("source") or {}
-            if not isinstance(source, dict):
-                source = {}
+            source = _capture_source(config, file_stamp(config))
         except (OSError, ValueError, yaml.YAMLError, AttributeError):
             source = {}
         runs.append(
@@ -402,7 +413,7 @@ def reduced_scene_payload(vehicle_path: Path, data_path: Path, dof: int) -> Scen
     from visualization.sim_data import _load_signal_file
 
     raw = _load_signal_file(data_path)
-    config, signals = build_scene(raw, yaml.safe_load(vehicle_path.read_text()), dof)
+    config, signals = build_scene(raw, safe_load(vehicle_path.read_text()), dof)
     from visualization.from_results import axle_friction
 
     corners = {}

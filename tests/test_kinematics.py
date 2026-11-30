@@ -1146,3 +1146,36 @@ def test_four_post_preserves_vehicle_spring_curves_without_rate_overrides(
     })
     np.testing.assert_array_equal(overridden["front_spring_table"][:, 1], np.asarray(tables["front"])[:, 0] * 10000.0)
     np.testing.assert_array_equal(overridden["rear_spring_table"], tables["rear"])
+
+
+def test_lltd_loaded_rig_keeps_geometric_response_and_signed_transfer(tmp_path):
+    vehicle = _four_post_unit_vehicle()
+    recorded = _four_post_result_from_kinematics(vehicle, np.linspace(-.03, .03, 11), np.linspace(-.75, .75, 11))
+    # Known elastic axle splits plus an independently imposed geometric response.
+    expected = []
+    for index, (pulse, tail) in enumerate(zip(_jack_times(63, 11), _pose_sample_times(63, 11), strict=True)):
+        pi = int(np.argmin(abs(recorded['time'] - pulse)))
+        ti = int(np.argmin(abs(recorded['time'] - tail)))
+        roll = recorded['frKnC.roll'][ti]
+        transfers = []
+        for prefix, stiffness, geometry in [('frKnC', 2000, 40), ('rrKnC', 1000, 10)]:
+            elastic = stiffness * roll
+            loaded = elastic + geometry
+            if index == 5:
+                loaded = 20 if prefix == 'frKnC' else -20
+            for side, sign in [('left', 1), ('right', -1)]:
+                recorded[f'{prefix}.{side}Fz'][ti] = 1000 + sign * elastic / 2
+                recorded[f'{prefix}.{side}Fz'][pi] = 1000 + sign * loaded / 2
+            transfers.append(loaded)
+        expected.append(transfers[0] / sum(transfers) if abs(sum(transfers)) > 1e-6 else np.nan)
+    summary, series = four_post_eval.FourPostEvalSim(_four_post_unit_config(tmp_path)).summarize(
+        recorded, vehicle=vehicle)
+    order = np.argsort([recorded['frKnC.roll'][int(np.argmin(abs(recorded['time'] - t)))]
+                        for t in _pose_sample_times(63, 11)])
+    np.testing.assert_allclose(series['lltd_loaded_rig_vs_roll'], np.array(expected)[order], equal_nan=True)
+    assert np.isnan(series['lltd_loaded_rig_vs_roll'][5])
+    assert np.nanmax(series['lltd_loaded_rig_vs_roll']) > 1  # Do not hide opposing axle transfer.
+    front = summary['elastic_roll_stiffness_front_Nm_per_rad'] / (
+        2 * vehicle['front']['suspension']['wheel_center_m'][1])
+    rear = summary['elastic_roll_stiffness_rear_Nm_per_rad'] / (2 * vehicle['rear']['suspension']['wheel_center_m'][1])
+    np.testing.assert_allclose(series['lltd_nominal_elastic_vs_roll'], front / (front + rear))

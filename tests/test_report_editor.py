@@ -222,3 +222,57 @@ def test_fit_equation_uses_displayed_units_and_skips_constant_x():
         assert len(ax.texts) == 1
     finally:
         plt.close(fig)
+
+
+def test_comparison_input_cache_keeps_twelve_vehicles_and_detects_rewrites(tmp_path, monkeypatch):
+    """Multi-vehicle reports reuse inputs while preserving file-change detection."""
+    import importlib
+    import os
+    from collections import OrderedDict
+    from types import SimpleNamespace
+    editor = importlib.import_module('app.report_editor')
+    monkeypatch.setattr(editor, '_INPUT_CACHE', OrderedDict())
+    source = SimpleNamespace(ROOT=tmp_path, _safe_repo_path=lambda name: tmp_path / name)
+    reads = []
+    read = editor._read_inputs
+    monkeypatch.setattr(editor, '_read_inputs', lambda *args: reads.append(args[1]['id']) or read(*args))
+    runs = []
+    for index in range(12):
+        name = f'{index}.json'
+        (tmp_path / name).write_text(json.dumps({'config': {'name': 'First'}, 'result': {'series': {}}}))
+        runs.append({'id': str(index), 'files': [{'path': name, 'label': 'Report Data', 'kind': 'json'}]})
+    for _ in range(2):
+        for run in runs:
+            config, _, _ = editor._inputs(source, run, None)
+            assert config['name'] == 'First'
+            config['name'] = 'Local edit'
+    assert len(reads) == 12
+    path = tmp_path / '0.json'
+    before = path.stat()
+    path.write_text(path.read_text().replace('First', 'Other'))
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert editor._inputs(source, runs[0], None)[0]['name'] == 'Other'
+    assert len(reads) == 13
+    # Inputs larger than the budget still render, but do not remain resident.
+    monkeypatch.setattr(editor, '_INPUT_CACHE_BYTES', 1)
+    editor._INPUT_CACHE.clear()
+    editor._inputs(source, runs[0], None)
+    assert not editor._INPUT_CACHE
+
+
+def test_lltd_default_has_only_nominal_and_cornering_equilibrium_curves():
+    from simulations.response.mbd.four_post.four_post_eval_sim import lltd_plot_config, refresh_lltd_plot
+    default = lltd_plot_config()
+    assert 'reference' not in default
+    assert len(default['overlay']) == 1
+    assert default['y']['key'] == 'lltd_cornering_equilibrium_vs_roll'
+    old = {'lltd_roll': {'title': 'Load-Transfer LLTD vs Roll: Measured vs Roll-Rate Distribution',
+                        'y': {'key': 'lltd_contact_force_vs_roll'}, 'enabled': False,
+                        'overlay': [{'y': {'key': 'lltd_stiffness_vs_roll'}}],
+                        'reference': [{'label': 'Neutral (50/50)', 'y': 50}]}}
+    refresh_lltd_plot(old)
+    assert old['lltd_roll'] == {**default, 'enabled': False}
+    custom = {'lltd_roll': {'title': 'My custom plot', 'y': {'key': 'my_signal'}}}
+    before = copy.deepcopy(custom)
+    refresh_lltd_plot(custom)
+    assert custom == before

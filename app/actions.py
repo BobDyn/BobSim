@@ -156,6 +156,10 @@ def _run_action_process(action: ActionSpec, job_id: str) -> int:
         reason = unavailable_action_reason(action)
         JOBS.append_log(job_id, f"{action.label} unavailable: {reason}\n")
         return 2
+    from app import native_preparation
+    if native_preparation.required_kinds(action.id):
+        from common.vehicle_io import load_yaml
+        native_preparation.prepare(load_yaml(ROOT / "vehicle.yml"), action.id, job_id)
     target = MODELICA_BUILD_TARGETS_BY_ACTION.get(action.id)
     if target:
         return _run_modelica_build_action(action, target, job_id)
