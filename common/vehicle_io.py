@@ -12,6 +12,8 @@ import sys
 
 import yaml
 
+from common.yaml_io import safe_load
+
 
 PROJECT_NAME = "BobDyn"
 APP_NAME = "BobSim"
@@ -49,6 +51,8 @@ def repo_root() -> Path:
     Path
         Desktop runtime directory when bundled, otherwise the source checkout.
     """
+    if os.environ.get("BOBSIM_RUN_ROOT"):
+        return Path(os.environ["BOBSIM_RUN_ROOT"]).resolve()
     if getattr(sys, "frozen", False):
         return default_runtime_root()
     return Path(__file__).resolve().parents[1]
@@ -61,7 +65,7 @@ def vehicle_yaml_path() -> Path:
 def load_yaml(path: str | Path) -> dict[str, Any]:
     yaml_path = Path(path)
     with yaml_path.open("r", encoding="utf-8") as handle:
-        data = yaml.safe_load(handle)
+        data = safe_load(handle)
     if not isinstance(data, dict):
         raise TypeError(f"Expected YAML mapping at {yaml_path}")
     return data

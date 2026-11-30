@@ -2536,6 +2536,14 @@ def build_ggv_report_pdf(
         _add_ggv_track_page(pdf, track_rows, summary)
 
     print(f"Saved GGV PDF report: {output}")
+    from common.reporting.editable import save_report_data
+    from common.reporting.envelope_results import ggv
+    rows = [dict(speed_mps=float(env.speed), ay_mps2=float(ay),
+                 ax_accel_mps2=float(accel), ax_brake_mps2=float(brake))
+            for env in envelopes for ay, accel, brake in zip(env.ay, env.ax_accel, env.ax_brake)]
+    plots, result = ggv(rows)
+    result['summary'] = summary
+    save_report_data(output, {**config, 'plots': plots}, result)
 
 
 def _add_title_page(pdf: PdfPages, report_cfg: dict[str, Any]) -> None:

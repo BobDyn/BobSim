@@ -523,6 +523,7 @@ def generate_ymd(
         print("=" * 72, flush=True)
 
     column_seeds: list[Mapping[str, float] | None] = [None] * len(hwa_vals)
+    neutral_cache: dict = {}
     for i, beta in enumerate(beta_vals):
         if config.verbose:
             print(
@@ -551,6 +552,7 @@ def generate_ymd(
                         initial_unknowns=(row_seed or column_seeds[j]),
                         max_nfev=max(50, config.max_iter * 6),
                         tolerance=config.tol_ay,
+                        neutral_cache=neutral_cache,
                     )
                 except (ValueError, RuntimeError):
                     diagnostics["equilibrium_converged"][i, j] = 0.0
@@ -1085,6 +1087,14 @@ def load_ymd_config(path: str | Path = DEFAULT_YMD_CONFIG) -> dict[str, Any]:
 
 def config_to_ymd_config(config: dict[str, Any]) -> YMDConfig:
     generation = config.get("generation") or {}
+    resolution = generation.get("resolution", "standard")
+    samples = {"quick": 21, "standard": 31, "fine": 61}
+    if resolution not in (*samples, "custom"):
+        raise ValueError("YMD resolution must be quick, standard, fine, or custom.")
+    beta_points = samples.get(resolution, int(generation.get("beta_points", YMDConfig.beta_points)))
+    hwa_points = samples.get(resolution, int(generation.get("hwa_points", YMDConfig.hwa_points)))
+    if min(beta_points, hwa_points) < 3:
+        raise ValueError("YMD requires at least three samples per angular axis.")
     model_dof = int(generation.get("model_dof", YMDConfig.model_dof))
     if model_dof != 14:
         raise ValueError("YMD supports only 14DOF; set generation.model_dof to 14.")
@@ -1093,10 +1103,10 @@ def config_to_ymd_config(config: dict[str, Any]) -> YMDConfig:
         model_dof=cast(DOFModel, model_dof),
         beta_min_deg=float(generation.get("beta_min_deg", YMDConfig.beta_min_deg)),
         beta_max_deg=float(generation.get("beta_max_deg", YMDConfig.beta_max_deg)),
-        beta_points=int(generation.get("beta_points", YMDConfig.beta_points)),
+        beta_points=beta_points,
         hwa_min_deg=float(generation.get("hwa_min_deg", YMDConfig.hwa_min_deg)),
         hwa_max_deg=float(generation.get("hwa_max_deg", YMDConfig.hwa_max_deg)),
-        hwa_points=int(generation.get("hwa_points", YMDConfig.hwa_points)),
+        hwa_points=hwa_points,
         yaw_rate=float(generation.get("yaw_rate_radps", YMDConfig.yaw_rate)),
         max_iter=int(generation.get("max_iter", YMDConfig.max_iter)),
         tol_ay=float(generation.get("tol_ay", YMDConfig.tol_ay)),
@@ -2903,7 +2913,8 @@ def main() -> None:
     config = config_to_ymd_config(ymd_report_config)
 
     from simulations.envelope.ymd.parallel import generate_ymd_from_vehicle
-    sweep_result = generate_ymd_from_vehicle(vehicle_path, config)
+    sweep_result = generate_ymd_from_vehicle(
+        vehicle_path, config, cache_directory=REPO_ROOT / "app/user_data/cache/ymd")
     valid_results = [item for item in sweep_result.results if np.any(item.converged)]
     result = min(valid_results or sweep_result.results, key=lambda item: abs(item.speed - config.speed))
     print(f"  Report reference slice: {result.speed:.2f} m/s", flush=True)
