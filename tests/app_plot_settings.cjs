@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const source = fs.readFileSync('app/static/app.js', 'utf8').split('\nwireEvents();')[0];
-const ctx = vm.createContext({localStorage:{getItem:()=>null}, console, assert,
+const ctx = vm.createContext({window:{},localStorage:{getItem:()=>null}, console, assert,
   document:{body:{classList:{toggle(){}}}}});
 vm.runInContext(source, ctx);
 vm.runInContext(`

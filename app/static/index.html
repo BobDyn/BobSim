@@ -4,10 +4,23 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>BobSim App</title>
+    <script src="/static/theme.js"></script>
     <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
     <link rel="stylesheet" href="/static/styles.css">
+    <link rel="stylesheet" href="/static/study_workspace.css">
+    <link rel="stylesheet" href="/static/ui/forms.css">
+    <link rel="stylesheet" href="/static/ui/tabs.css">
+    <link rel="stylesheet" href="/static/ui/result_header.css">
+    <link rel="stylesheet" href="/static/ui/result_plot.css">
+    <link rel="stylesheet" href="/static/ui/result_chart.css">
+    <link rel="stylesheet" href="/static/ui/result_summary.css">
+    <link rel="stylesheet" href="/static/ui/study_progress.css">
   </head>
   <body class="vehicle-start-open">
+    <div id="app-activity" class="app-activity" role="status" aria-live="polite" hidden>
+      <span class="simulation-setup-spinner" aria-hidden="true"></span>
+      <div><strong data-activity-label>Loading…</strong><span data-activity-detail></span></div>
+    </div>
     <div class="app-shell" inert>
       <header class="topbar">
         <div class="brand">
@@ -19,7 +32,7 @@
         <nav class="rail-stack" aria-label="Main navigation">
           <button class="rail-item active" data-view="architecture" type="button">Architecture</button>
           <button class="rail-item" data-view="setup" type="button">Setup</button>
-          <button class="rail-item" data-view="standard" type="button">Simulation</button>
+          <button class="rail-item" data-view="study" type="button">Study</button>
         </nav>
         <details class="model-menu settings-menu">
           <summary>Settings</summary>
@@ -27,7 +40,7 @@
             <a href="https://bobdyn.com/bobsim/section-reference#settings-and-files" target="_blank" rel="noopener noreferrer">Settings reference ↗</a><p>Simulation binaries are built and checked in Architecture.</p>
             <div class="settings-actions">
               <button id="toolchain-settings-btn" class="ghost-button" type="button">OpenModelica</button>
-              <button id="theme-toggle-btn" class="ghost-button" type="button">Light theme</button>
+              <button id="theme-toggle-btn" class="ghost-button" type="button">Switch to light theme</button>
               <button id="refresh-btn" class="ghost-button" type="button">Refresh</button>
             </div>
           </div>
@@ -41,7 +54,7 @@
               <h2 id="setup-title"><input id="vehicle-name-input" aria-label="Vehicle name" placeholder="Vehicle name" type="text"></h2>
               <p id="setup-focus" class="setup-focus">Vehicle setup</p>
             </div>
-            <div class="setup-head-actions">
+            <div class="setup-head-actions"><button id="study-setup-return" type="button" hidden>Save & return to Study</button>
               <div class="rail-actions">
                 <button id="rail-primary-btn" class="run-button" type="button">Save Vehicle</button>
               </div>
@@ -75,7 +88,6 @@
           </div>
 
           <div id="parameter-tabs" class="parameter-tabs"></div>
-          <section id="native-artifacts" aria-label="Architecture binaries" hidden></section>
 
           <div class="setup-workspace">
             <aside class="editor-pane">
@@ -226,7 +238,7 @@
         <section id="standard-view" class="screen">
           <div class="screen-head">
             <div>
-              <h2>Simulation</h2>
+              <h2>Simulations</h2>
               <p id="standard-context"></p>
               <div class="simulation-next-step">
                 <p id="simulation-notice" class="simulation-notice" role="status" hidden></p>
@@ -234,6 +246,9 @@
               </div>
             </div>
             <div class="simulation-header-actions">
+            <button id="back-to-study" class="ghost-button" type="button">Back to Study</button>
+            <button id="export-simulation-package" class="ghost-button" type="button">Export workspace</button>
+            <button id="import-simulation-package" class="ghost-button" type="button">Import package</button>
             <details id="run-log-menu" class="model-menu run-log-menu">
               <summary><span id="run-status" role="status"></span><span>Run log</span></summary>
               <div class="model-menu-body run-log-body">
@@ -255,6 +270,7 @@
                 <button type="button" role="menuitem" data-action="move-up">Move up</button>
                 <button type="button" role="menuitem" data-action="move-down">Move down</button>
                 <button type="button" role="menuitem" data-action="duplicate">Duplicate analysis</button>
+                <button type="button" role="menuitem" data-action="rename">Rename analysis</button>
                 <button type="button" role="menuitem" data-action="replay">Add animation</button>
                 <button type="button" role="menuitem" data-action="signals">Signal Explorer</button>
                 <button type="button" role="menuitem" data-action="delete">Delete simulation</button>
@@ -270,6 +286,11 @@
               aria-orientation="vertical" aria-valuemin="180" aria-valuemax="560" aria-valuenow="230"
               tabindex="0" title="Drag to resize"></div>
             <div id="simulation-detail" class="simulation-detail">
+            <div id="simulation-setup-loading" class="simulation-setup-loading" role="status" aria-live="polite" hidden>
+              <span class="simulation-setup-spinner" aria-hidden="true"></span>
+              <strong data-setup-loading-label>Opening setup…</strong>
+              <span>Loading your saved configuration.</span>
+            </div>
             <section id="simulation-overview" hidden></section>
             <section id="simulation-empty" class="simulation-home" aria-label="Analysis guide">
               <div class="simulation-goals">
@@ -427,8 +448,32 @@
             </section>
           </div>
         </section>
+    <section id="study-view" class="screen"><div id="vehicle-studies" aria-labelledby="study-title">
+      <div class="study-shell">
+        <header class="study-head">
+          <div class="study-toolbar study-command-bar">
+            <div class="study-identity">
+              <h2 id="study-title" class="visually-hidden">Study</h2>
+              <label class="study-switcher"><span>Study</span><select id="study-picker" aria-label="Current study"></select></label>
+              <p id="study-subtitle">Vehicle analysis workspace</p>
+            </div>
+            <button id="study-run" class="study-primary" type="button" data-study-tab="run" disabled>Review study</button>
+            <details class="study-menu"><summary>Study options</summary><div><button type="button" data-study-action="new">New study</button><button type="button" data-study-action="rename">Rename study</button><button id="export-study-package" type="button">Export study</button><button id="import-study-package" type="button">Import study</button></div></details>
           </div>
-        </section>
+          <div id="study-execution-progress" hidden></div>
+        </header>
+
+        <div class="study-docked-workspace"><aside id="study-outline" aria-label="Study outline"></aside><div id="study-splitter" class="splitter" role="separator" tabindex="0" aria-label="Resize study outline" aria-orientation="vertical" aria-controls="study-outline" aria-valuemin="180" aria-valuemax="640" aria-valuenow="250"></div><div id="study-editor"><div id="study-body" data-results-scroll></div>    <section hidden id="operating-points-panel" data-results-scroll aria-labelledby="op-title">
+      <header class="op-head analysis-header"><div><h2 id="op-title">YMD</h2><p id="op-status" role="status" aria-live="polite">No saved results.</p></div></header>
+      <div class="result-workspace op-result-workspace"><div class="result-main"><div id="op-plot-navigation-host"></div><div class="op-controls op-results-toolbar"><div class="op-view-toggle" role="group" aria-label="Plot view"><button id="op-view-2d" type="button" aria-pressed="true">2D</button><button id="op-view-3d" type="button" aria-pressed="false">3D</button></div><button id="op-plot-home" type="button" hidden>Reset view</button></div>
+      <div class="op-workspace"><section class="op-chart-panel"><div id="op-plot"></div><p id="op-plot-hint" class="op-note"></p></section>
+      <aside class="op-inspector" hidden><div class="op-head"><h3 id="op-point-title">Vehicle state</h3><button id="op-inspector-close" type="button" aria-label="Close vehicle state">×</button></div><canvas id="op-canvas" aria-label="Vehicle geometry at the selected operating point"></canvas><div class="op-camera"><button data-op-camera="iso" type="button">Home</button><button data-op-camera="top" type="button">Top</button><button data-op-camera="front" type="button">Front</button><button data-op-camera="side" type="button">Side</button></div><div id="op-metrics"></div><details><summary>Full state &amp; diagnostics</summary><p id="op-geometry-note"></p><label>Filter variables<input id="op-filter" type="search" placeholder="Wheel, suspension, drivetrain…"></label><div id="op-state" class="op-state"></div><button id="op-download" type="button" disabled>Download point JSON</button></details></aside></div>
+      </div><aside id="op-result-summary" role="region" aria-label="Vehicle results"></aside></div><div id="op-result-details"></div><details id="op-progress"><summary>Run progress</summary><p class="op-note">Red: queued or solving · Green: accepted · ×: unresolved. Percentages measure residual convergence, not elapsed time; retries may lower them.</p><div id="op-grid" class="op-grid-wrap"></div></details>
+      <button id="op-results-link" type="button" data-study-action="analysis-results">View results</button><section id="op-generation" class="analysis-setup"><form id="op-settings-form" class="sim-config-form" aria-label="Yaw-moment analysis settings"></form><p id="op-settings-status" class="field-help" role="status" aria-live="polite"></p><p class="field-help">Uses the registered compiled calibration, independently of the vehicle open in Setup.</p></section>
+      <details class="op-provenance"><summary>Model &amp; validation</summary><p id="op-validation" class="op-note"></p></details>
+    </section></div></div><p id="study-message" role="status" aria-live="polite"></p>
+      </div>
+    </div></section>
       </main>
     </div>
 
@@ -488,11 +533,10 @@
       </div>
     </div>
 
-    <div id="simulation-config-modal" class="simulation-modal" role="dialog" aria-modal="true" aria-labelledby="simulation-modal-title" hidden>
+    <div id="simulation-config-modal" class="simulation-modal analysis-shell" role="dialog" aria-modal="true" aria-labelledby="simulation-modal-title" hidden>
       <div class="simulation-modal-card">
-        <div class="simulation-modal-head">
+        <div class="simulation-modal-head analysis-header">
           <div>
-            <span class="context-label">Simulation</span>
             <h2 id="simulation-modal-title">Setup</h2>
             <p id="simulation-modal-subtitle"></p>
           </div>
@@ -586,12 +630,37 @@
       </div>
     </div>
 
+
+
     <script src="/static/vendor/katex/katex.min.js"></script>
     <script src="/static/simulation_diagrams.js"></script>
+    <script src="/static/activity.js"></script>
+    <script src="/static/ui/forms.js"></script>
+    <script src="/static/ui/tabs.js"></script>
+    <script src="/static/ui/result_header.js"></script>
+    <script src="/static/ui/result_plot.js"></script>
+    <script src="/static/result_assets.js"></script>
+    <script src="/static/ui/plot_camera.js"></script>
+    <script src="/static/ui/envelope_plot.js"></script>
+    <script src="/static/ui/envelope_surface.js"></script>
+    <script src="/static/ui/result_chart.js"></script>
+    <script src="/static/ui/result_metrics.js"></script>
+    <script src="/static/ui/result_catalog.js"></script>
+    <script src="/static/ui/result_summary.js"></script>
+    <script src="/static/ui/study_progress.js"></script>
+    <script src="/static/ui/study_run.js"></script>
+    <script src="/static/ui/variant_summary.js"></script>
     <script src="/static/app.js"></script>
+    <script src="/static/study_insights.js"></script>
+    <script src="/static/study_runs.js"></script>
+    <script src="/static/studies.js"></script>
+    <script src="/static/packages.js"></script>
     <script src="/static/report_metrics.js"></script>
     <script src="/static/report_editor.js"></script>
     <script src="/static/visual.js"></script>
     <script src="/static/visual_panel.js"></script>
+    <script src="/static/operating_plot.js"></script>
+    <script src="/static/analyses/native_ymd.js"></script>
+    <script src="/static/operating_points.js"></script>
   </body>
 </html>

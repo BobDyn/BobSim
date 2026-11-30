@@ -3,13 +3,14 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const source = fs.readFileSync('app/static/app.js', 'utf8').split('\nwireEvents();')[0];
 const ctx = vm.createContext({localStorage:{getItem:()=>null}, console, assert,
-  clearTimeout:()=>{}, performance:{now:()=>0}, requestAnimationFrame:()=>1, cancelAnimationFrame:()=>{},
+  setTimeout:()=>1, clearTimeout:()=>{}, performance:{now:()=>0}, requestAnimationFrame:()=>1, cancelAnimationFrame:()=>{},
   document:{compatMode:'CSS1Compat',body:{classList:{toggle(){}}},getElementById:()=>null}});
 vm.runInContext(source, ctx);
 vm.runInContext(`
 (async () => {
   activeParameterArea = () => ({id:'hardpoints'});
   drawVehicleFromForm = () => {};
+  const preparePaths = prepareTravelPaths;
   prepareTravelPaths = async () => {};
   const midpoint=interpolateTravelPoints({a:[0,0,0]},{a:[2,4,6]},.5);
   assert.equal(JSON.stringify(midpoint.a),JSON.stringify([1,2,3]));
@@ -70,6 +71,37 @@ vm.runInContext(`
   assert.equal(requests.length,count,"cached dragging must not wait on network");
   assert.equal(JSON.stringify(state.travelDisplayPoints),JSON.stringify({a:[1,2,3]}));
   assert.equal(state.travelPending.pose.heave_mm,0,"release retains the exact solve request");
+  prepareTravelPaths = preparePaths;
+  state.travelPaths.clear();
+  state.travelDesiredKey=key(pose);
+  state.travelAxis='heave_mm';
+  state.travelDragging=true;
+  let paints=0;
+  drawVehicleFromForm=()=>paints++;
+  const warming=prepareTravelPaths(vehicle,pose);
+  assert.equal(requests.length,count+1,'only one background path starts at a time');
+  assert.equal(requests.at(-1).body.axis,'heave_mm');
+  requests.at(-1).resolve(path);
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(paints,1,'ready samples repaint a stationary thumb without another input event');
+  assert.equal(state.travelPreviewKey,key(pose));
+  assert.equal(requests.length,count+2,'the next path starts after the first finishes');
+  state.travelActive=false;
+  requests.at(-1).resolve(path);
+  await warming;
+  assert.equal(requests.length,count+2,'closing travel discards queued prefetches');
+  assert.equal(paints,1,'late path responses cannot repaint closed travel');
+  state.travelActive=true;
+  state.travelPaths.clear();
+  state.travelDragging=false;
+  state.travelDesiredKey=key(pose);
+  state.travelPending={key:key(pose),vehicle,pose,generation:0};
+  const previousSession=refreshTravelPose();
+  state.travelGeneration=1;
+  state.travelResult=null;
+  requests.at(-1).resolve({pose,points:{a:[99,99,99]}});
+  await previousSession;
+  assert.equal(state.travelResult,null,'reopening travel rejects the previous session response');
   console.log('Travel request coalescing and immutable geometry checks passed');
 })().catch(error=>{ console.error(error); throw error; });
 `,ctx);
