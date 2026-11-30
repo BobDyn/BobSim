@@ -30,6 +30,7 @@ def test_packaging_rejects_missing_frontend_before_installing_dependencies(tmp_p
 
     monkeypatch.setattr(deploy, "ROOT", tmp_path)
     monkeypatch.setattr(deploy, "preflight", lambda **kwargs: None)
-    monkeypatch.setattr(deploy, "_ensure_build_dependencies", lambda *_: pytest.fail("Packaging started without assets"))
+    monkeypatch.setattr(deploy, "_ensure_build_dependencies",
+                        lambda *_: pytest.fail("Packaging started without assets"))
     with pytest.raises(SystemExit, match="make frontend-build"):
         deploy.build_pyinstaller("onefile", install_deps=False, skip_conflict_check=True)
