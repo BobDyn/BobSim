@@ -40,6 +40,7 @@ class SignalPlot:
         x_raw = s[x_cfg["key"]]
         y_raw = s[y_cfg["key"]]
         default_style = cfg.get("style", "line")
+        topology = result.get('envelope_topology', {}).get(x_cfg['key'], cfg.get('envelope'))
 
         if isinstance(x_raw, dict) or isinstance(y_raw, dict):
             if not isinstance(x_raw, dict) or not isinstance(y_raw, dict):
@@ -62,7 +63,7 @@ class SignalPlot:
                     except (TypeError, ValueError):
                         label = str(key)
                 else:
-                    label = None
+                    label = cfg.get("label")
 
                 x, y = self._clean_xy(
                     self._apply_scale_offset(x_raw[key], x_cfg),
@@ -79,10 +80,13 @@ class SignalPlot:
                     "fit": cfg.get("fit", False),
                     "alpha": cfg.get("alpha"),
                     "markersize": cfg.get("markersize"),
+                    "marker": cfg.get("marker"),
                     "color": cfg.get("color"),
                     "linewidth": cfg.get("linewidth"),
                     "linestyle": cfg.get("linestyle"),
                     "match_color": cfg.get("match_color", False),
+                    "speed_mps": cfg.get("speed_mps"), "vehicle_label": cfg.get("vehicle_label"),
+                    "envelope": topology,
                 })
             return grouped
 
@@ -101,10 +105,13 @@ class SignalPlot:
             "fit": cfg.get("fit", False),
             "alpha": cfg.get("alpha"),
             "markersize": cfg.get("markersize"),
+            "marker": cfg.get("marker"),
             "color": cfg.get("color"),
             "linewidth": cfg.get("linewidth"),
             "linestyle": cfg.get("linestyle"),
             "match_color": cfg.get("match_color", False),
+            "speed_mps": cfg.get("speed_mps"), "vehicle_label": cfg.get("vehicle_label"),
+            "envelope": topology,
         }]
 
     def get_xy(self, result, p_cfg):
