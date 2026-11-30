@@ -267,7 +267,7 @@ docker-build:
 docker-rebuild:
 	$(DOCKER_REBUILD_CMD)
 
-app:
+app: frontend-build
 	$(if $(APP_RUN),@echo BobSim app in Docker. Open http://127.0.0.1:$(APP_PORT),)
 	$(APP_RUN) $(PYTHON) -m app.app $(if $(APP_RUN),--host 0.0.0.0 --port 8765,--port $(APP_PORT))
 
@@ -303,7 +303,7 @@ $(VISUAL_DEMO_CONFIG) $(VISUAL_DEMO_DATA):
 visual-demo: $(VISUAL_DEMO_CONFIG) $(VISUAL_DEMO_DATA)
 	@printf '%s\n' 'Synthetic scene written. Open it with: make app, then the Replay tab.'
 
-deploy:
+deploy: frontend-build
 	$(PYTHON) $(DEPLOY_TOOL) --clean
 	$(PYTHON) $(DEPLOY_TOOL) --preflight-only $(DEPLOY_SKIP_CONFLICT_CHECK_ARG)
 	$(PYTHON) $(DEPLOY_TOOL) --mode $(DEPLOY_MODE) $(DEPLOY_INSTALL_DEPS_ARG) $(DEPLOY_SKIP_CONFLICT_CHECK_ARG)
@@ -620,3 +620,14 @@ binaries-publish-plan:
 	$(PYTHON) -m common.binary_catalog publish $(BINARY_ARGS) --dry-run
 binaries-release: binaries-build
 	$(MAKE) binaries-publish
+
+# Node is a development/build dependency; packaged apps serve static assets.
+.PHONY: frontend-build frontend-test
+frontend/node_modules/.package-lock.json: frontend/package.json frontend/package-lock.json
+	npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
+
+frontend-build: frontend/node_modules/.package-lock.json
+	npm --prefix frontend run build
+
+frontend-test: frontend-build
+	npm --prefix frontend test -- --update-snapshots=none

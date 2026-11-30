@@ -9,7 +9,7 @@ suspension geometry, performance envelopes, optimization, and lap simulation.
 
 ## Start the app
 
-With Git, Docker Compose, and Make installed, run from the repository root:
+With Git, Docker Compose, Make, and Node 22.12 or newer installed, run from the repository root:
 
 ```sh
 make init
@@ -42,6 +42,7 @@ for simulation commands, native builds, desktop packaging, and validation.
 | Directory | Purpose |
 |---|---|
 | [app/](app/README.md) | Browser UI and study orchestration |
+| [frontend/](frontend/README.md) | Shared React controls and browser regression checks |
 | [engines/](engines/) | BobLib submodule, KinPy, and DynPy physics |
 | [simulations/](simulations/) | Response, envelope, and lap workflows |
 | [optimization/](optimization/) | Sweeps, setup solving, and trade studies |
@@ -55,5 +56,6 @@ records; `make sync-vehicle` checks that they agree with the YAML.
 
 Run `make ci` for lint, type checks, and tests. Full MBD baseline simulations run
 separately with `make regression-baseline`; see [validation](docs/workflows.md#testing).
+Run `make frontend-test` for the frontend build and Playwright comparisons.
 BobSim is under active development, and simulation outputs require validation
 against the vehicle and study being modeled.

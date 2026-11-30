@@ -250,6 +250,10 @@ def test_packaging_embeds_current_physics_digest(provenance_workspace, monkeypat
     from common.physics_provenance import GGV_PHYSICS_DIGEST_FILE, ggv_physics_sha256
 
     root, _ = provenance_workspace
+    frontend = root / 'app/static/dist'
+    frontend.mkdir(parents=True)
+    for name in ('study.js', 'study.css'):
+        (frontend / name).write_text('fixture')
     monkeypatch.setattr(deploy, 'ROOT', root)
     monkeypatch.setattr(deploy, 'DIST_ROOT', root / 'dist')
     monkeypatch.setattr(deploy, 'WORK_ROOT', root / 'build')

@@ -71,6 +71,7 @@
   let resultTabs = null;
   let nativeProgress = null;
   let runReview=null,launchPending=false;
+  const disposeRunReview=()=>{runReview?.dispose();runReview=null;};
   const runSelections=new Map();
   const nativeActive=()=>study?.result_sets?.find(r=>r.kind==='native'&&['queued','running'].includes(r.status));
   const executionActive=()=>Boolean(busy()||nativeActive());
@@ -126,6 +127,7 @@
   async function leaveWorkspace(view) {
     if(launchPending)throw Error('Wait for the run request to finish before leaving Study.');
     await saveEditors();
+    disposeRunReview();
     for(const [id,marker] of homes){marker.replaceWith(document.getElementById(id));}
     window.BobSimOperatingPoints?.hide();
     homes.clear();docked=false;editingVehicle=null;simulationScope=null;
@@ -216,13 +218,15 @@
   async function showStudyTab(nextTab) {
     await saveEditors();
     if(study) study=await api('/api/studies?id='+study.id);
-    creating=false;tab=nextTab;preview=null;runReview=null;
+    disposeRunReview();
+    creating=false;tab=nextTab;preview=null;
     if(nextTab==='results'){resultView='plot';}
     document.body.classList.remove('study-library-open');
     editorView('study');
   }
 
   function render() {
+    if(tab!=='run'||creating||!study)disposeRunReview();
     $('#study-picker').innerHTML = options(catalog.studies.map((s,i) => [s.id,catalog.studies.filter(v=>v.name===s.name).length>1?`${s.name} · ${catalog.studies.slice(0,i+1).filter(v=>v.name===s.name).length} (${s.vehicles} ${s.vehicles===1?'vehicle':'vehicles'})`:s.name]), study?.id);
     if (study && !catalog.studies.some(s => s.id === study.id)) {
       catalog.studies.push({id:study.id,name:study.name});
@@ -246,11 +250,12 @@
   }
   async function renderRunReview(){
     const host=$('#study-body'),identity=study.id;
-    runReview=null;host.innerHTML='<p role="status">Loading run plan…</p>';
+    disposeRunReview();host.innerHTML='<p role="status">Loading run plan…</p>';
     let sources=[];
     if(study.operating_points){const data=await api('/api/operating-points',{activity:false});sources=data.sources;}
+    const {mount}=await import('/static/dist/study.js');
     if(tab!=='run'||study.id!==identity||host.hidden)return;
-    runReview=BobSimStudyRun.mount(host,{study,selection:runSelection(),sources});
+    runReview=mount(host,{study,selection:runSelection(),sources});
     renderRunState();
   }
   async function cancelBatch() {
