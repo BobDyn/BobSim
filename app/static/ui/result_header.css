@@ -1,0 +1,30 @@
+/* One header layout for archived simulation and native operating-point results. */
+.study-result-header { position:sticky; top:-16px; z-index:6; background:var(--surface); padding:8px 0; border-bottom:1px solid var(--line); }
+.study-results-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:8px; }
+.study-results-heading h2 { margin:0; font-size:17px; font-weight:600; }
+.study-results-actions { display:flex; align-items:center; gap:10px; }
+#study-body .study-result-selection { display:grid; grid-template-columns:minmax(180px,1.2fr) minmax(120px,.6fr) minmax(160px,1fr); align-items:end; gap:12px; margin:0; }
+#study-body .study-result-selection.has-analysis { grid-template-columns:minmax(160px,1fr) minmax(110px,.6fr) minmax(160px,1fr) minmax(120px,.6fr); }
+#study-body .study-result-selection > label { min-width:0; }
+#study-body .study-result-selection > label[hidden] { display:none; }
+#study-body .study-result-selection select { width:100%; min-width:0; max-width:none; }
+.study-result-context { display:flex; justify-content:space-between; gap:12px; font-size:11px; color:var(--muted); padding-top:6px; }
+.study-result-status { font-size:11px; color:var(--muted); }
+.study-result-status.study-error { color:var(--red); }
+.study-result-description { margin:0 0 16px; color:var(--muted); font-size:13px; }
+@media(max-width:900px) {
+  #study-body .study-result-selection, #study-body .study-result-selection.has-analysis { grid-template-columns:160px minmax(0,1fr); }
+}
+@media(max-width:650px) {
+  #study-body .study-result-selection, #study-body .study-result-selection.has-analysis { grid-template-columns:minmax(0,1fr); }
+  .study-results-heading { flex-wrap:wrap; }
+}
+
+/* Selection is the header; document actions share its small status row. */
+.study-result-header { display:grid; grid-template-columns:minmax(0,1fr) max-content; gap:6px 12px; }
+.study-result-header .study-result-selection { grid-column:1 / -1; grid-row:1; }
+.study-results-heading { grid-column:2; grid-row:2; margin:0; }
+.study-results-heading h2 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.study-result-context { grid-column:1; grid-row:2; align-items:center; justify-content:flex-start; padding:0; }
+.study-result-description { grid-column:1 / -1; margin:0; }
+@media(max-width:650px) { .study-result-context { flex-wrap:wrap; } }

@@ -1,0 +1,56 @@
+.result-chart-toolbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:8px 0 12px; }
+.result-chart-toolbar label { display:grid; gap:4px; min-width:0; }
+.result-chart-toolbar select { max-width:min(100%, 480px); }
+.result-chart-toolbar input { width:100px; }
+.result-chart-toolbar button[aria-pressed="true"] { background:var(--blue); color:var(--on-accent,white); }
+.result-chart-panels { display:grid; gap:16px; min-width:0; }
+.result-chart-panels.multiple { grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); }
+.result-chart-panel { min-width:0; }
+.result-chart-panel h3 { font-size:14px; margin:0 0 8px; }
+.result-chart-canvas { width:100%; height:clamp(360px,55vh,560px); min-width:0; }
+.result-chart-inspection { border-top:1px solid var(--line); padding:8px 0; }
+.result-chart-inspection output { display:block; font-variant-numeric:tabular-nums; font-size:13px; padding:8px 0; }
+.result-metrics-controls { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin:12px 0; }
+.result-metrics-controls input { flex:1; min-width:180px; }
+.result-metrics-table td:first-child { min-width:240px; }
+.result-metrics-table td small { display:block; color:var(--muted); font-size:12px; max-width:560px; margin-top:4px; }
+.result-metrics-table td code { font-size:11px; }
+.result-metrics-table .metric-value { white-space:nowrap; font-variant-numeric:tabular-nums; }
+
+.result-chart-host:fullscreen { overflow:auto; background:var(--surface); color:var(--ink); padding:20px; }
+.result-chart-host:fullscreen .result-chart-canvas { height:75vh; }
+:is(#study-body,.workbench) .result-chart-toolbar button[aria-pressed="true"] { background:var(--blue); color:var(--on-accent,white); }
+:is(#study-body,.workbench) .result-metrics-controls > label { display:flex; align-items:center; gap:6px; }
+:is(#study-body,.workbench) .result-metrics-controls input[type="checkbox"] { flex:none; min-width:0; width:auto; margin:0; }
+/* The same canvas and legend presentation is used by GGV and YMD. */
+.envelope-legend { display:flex; flex-wrap:wrap; gap:8px 22px; padding:14px 18px 0; font-size:12px; }
+.envelope-legend span { display:inline-flex; align-items:center; gap:6px; }
+.envelope-legend i { width:6px; height:6px; border-radius:50%; }
+.envelope-plot { display:block; width:100%; max-height:65vh; min-height:330px; touch-action:none; user-select:none; }
+.envelope-plot circle { cursor:pointer; }
+.envelope-plot circle:hover, .envelope-plot circle:focus { stroke:var(--ink); stroke-width:3px; outline:none; }
+.result-envelope-host .result-chart-canvas { height:auto; border:1px solid var(--line); border-radius:10px; background:var(--surface);
+  --plot-text:var(--muted); --plot-grid:var(--line); --plot-axis:var(--muted); --plot-selected:var(--ink); --plot-edge:var(--surface); }
+.result-envelope-host:fullscreen .envelope-plot { max-height:80vh; }
+.result-chart-toolbar > [role="group"] { display:flex; gap:3px; border:1px solid var(--line); padding:3px; border-radius:10px; }
+:is(#study-body,.workbench) .result-chart-toolbar [data-mode] { border:0; min-width:55px; background:transparent; }
+:is(#study-body,.workbench) .result-chart-toolbar button[aria-pressed="true"] { background:var(--blue-soft); color:var(--blue); }
+.result-chart-actions { position:relative; margin-left:auto; }
+.result-chart-actions > summary { cursor:pointer; font-size:12px; padding:8px; color:var(--muted); }
+.result-chart-actions > div { position:absolute; right:0; top:100%; z-index:5; display:grid; gap:5px; min-width:150px; padding:8px; background:var(--surface); border:1px solid var(--line); border-radius:8px; }
+.result-envelope-host:fullscreen .result-chart-canvas { height:auto; }
+
+.study-report-pages.result-chart-host { display:block; margin:0; max-width:none; }
+.result-workspace .result-chart-toolbar { margin:6px 0 8px; }
+.result-workspace .result-chart-canvas { height:clamp(280px,calc(100dvh - 405px),600px); }
+.result-workspace .result-envelope-host .result-chart-canvas { height:auto; }
+.result-workspace .envelope-plot { height:clamp(260px,calc(100dvh - 445px),560px); min-height:220px; }
+#operating-points-panel #op-plot svg { height:clamp(280px,calc(100dvh - 400px),580px); min-height:220px; }
+
+/* Place view and dimension controls on one row when the plot column permits it. */
+.result-main { position:relative; container-type:inline-size; }
+@container(min-width:660px) {
+  .result-main > .study-plot-navigation, .result-main > #op-plot-navigation-host { margin-right:300px; min-height:58px; }
+  .result-main > .result-chart-host > .result-chart-toolbar,
+  .result-main > .op-results-toolbar { position:absolute; top:22px; right:0; margin:0; gap:6px; }
+}

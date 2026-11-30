@@ -1,0 +1,23 @@
+.ui-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  margin: 12px 0 16px;
+}
+#vehicle-studies .ui-tabs > [role="tab"] {
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
+  background: transparent;
+}
+#vehicle-studies .ui-tabs > [aria-selected="true"] {
+  border-bottom-color: var(--blue);
+  color: var(--ink);
+}
+.ui-tabs > [role="tab"]:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+[role="tabpanel"][hidden] { display: none !important; }
