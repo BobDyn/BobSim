@@ -34,6 +34,8 @@ class DualLayout:
                 label = item.get("label")
                 item_style = item.get("style", style)
                 plot_kwargs = {}
+                if item.get("marker") is not None:
+                    plot_kwargs["marker"] = item["marker"]
                 if item.get("alpha") is not None:
                     plot_kwargs["alpha"] = item["alpha"]
                 if item.get("markersize") is not None:
