@@ -121,6 +121,7 @@
     const signature=pagePreviewKey(id);
     const picture=card.querySelector('[data-page-image]');
     const note=card.querySelector('[data-page-status]');
+    picture.hidden=true;note.hidden=false;
     const place=payload=>{
       if(!card.isConnected || signature!==pagePreviewKey(id)) return;
       picture.src=payload.image;picture.hidden=false;note.hidden=true;
@@ -196,7 +197,7 @@
   }
   function render() {
     dialog.innerHTML=`<header class="report-editor-head"><div class="report-heading"><span class="report-eyebrow">RESULTS / REPORT</span><h2>${esc(editor.title)}</h2><span data-report-count></span></div>
-      <div class="report-toolbar"><select data-new-layout aria-label="New page layout">${Object.keys(sizes).map(v=>`<option>${v}</option>`).join('')}</select><button type="button" class="ghost-button" data-action="add">＋ Add page</button><button type="button" class="ghost-button" data-action="save">Save</button><button type="button" class="primary-button" data-action="export" ${!editor.has_results?'disabled':''}>Export PDF ↗</button><button type="button" class="ghost-button" data-action="close">${editor.inline?'Files':'Close'}</button></div></header>
+      <div class="report-toolbar"><select data-new-layout aria-label="New page layout">${Object.keys(sizes).map(v=>`<option>${v}</option>`).join('')}</select><button type="button" class="ghost-button" data-action="add">＋ Add page</button><button type="button" class="ghost-button" data-action="save">Save</button><button type="button" class="primary-button" data-action="export" ${!editor.has_results?'disabled':''}>Export PDF ↗</button></div></header>
       <div class="report-editor-body"><section class="report-document" data-document aria-label="Interactive report pages"></section></div>
       <footer class="report-editor-foot"><div>${editor.can_reuse?check('Reuse layout for future runs',editor.context.from_setup||!editor.context.result_id,'data-reuse'):''}<span data-download></span></div><p data-status role="status"></p></footer>`;
     message('Click an axis label to choose its metric, view and units. Drag the page handle to reorder.');
@@ -359,7 +360,6 @@
       if(action==='fill-metric') {const index=Number(button.closest('[data-sub]').dataset.sub);const view=editor.metrics.find(item=>item.id===subs()[index]._metric_source);if(view){subs().forEach(sub=>sub._metric_group='whole-page');editor.activeSub=ReportMetrics.apply(page(),0,view);changed();renderDetail();}return;}
       if(action==='split-metric') {const sub=subs()[Number(button.closest('[data-sub]').dataset.sub)];sub._metric_group=`independent-${Date.now()}`;changed();renderDetail();return;}
       if(action==='close-controls') {closeAxis();return;}
-      if(action==='close') {if(!editor.dirty || confirm('Close without saving your report changes?')) {fileView=editor.key;dialog.close();document.querySelector('.archive-workspace').classList.remove('report-viewing');document.getElementById('study-preview').hidden=false;}return;}
       if(action==='add') {
         editor.activeSub=0;editor.activeLabel=null;editor.pageTools=false;
         const layout=dialog.querySelector('[data-new-layout]').value;
@@ -447,8 +447,12 @@
   });
   dialog.addEventListener('drop',event=>{const target=event.target.closest('[data-report-page]');if(dragging&&target){event.preventDefault();reorder(dragging,target.dataset.reportPage,target.classList.contains('reorder-after'));}dragging=null;clearDrop();});
   dialog.addEventListener('dragend',()=>{dragging=null;clearDrop();});
-  dialog.addEventListener('cancel',event=>{if(editor?.dirty&&!confirm('Close without saving your report changes?'))event.preventDefault();});
+  dialog.addEventListener('cancel',event=>{if(editor?.inline || (editor?.dirty&&!confirm('Close without saving your report changes?')))event.preventDefault();});
   dialog.addEventListener('close',()=>{clearTimeout(timer);revision++;});
+  document.addEventListener('bobsim-theme-change', () => {
+    if (!editor || editor.loading || !dialog.open) return;
+    dialog.querySelectorAll('[data-report-page]').forEach(card => previewPage(card.dataset.reportPage, card));
+  });
   async function openEditor(run, simulation, inline, fromSetup = false, forceEditor = false) {
     const context={vehicle_key:activeVehicleKey(),result_id:run?.id||null,simulation_id:simulation?.id||null,from_setup:fromSetup};
     const key=JSON.stringify([context.vehicle_key,context.result_id,context.simulation_id]);
@@ -480,7 +484,7 @@
       const original=run.files?.find(file=>file.kind==='pdf'&&file.exists);
       if(original) {
         editor.loading=false;fileView=editor.key;
-        document.querySelector('.archive-workspace').classList.remove('report-viewing');
+        document.querySelector('.archive-workspace').classList.add('report-viewing');
         await previewFile(original.path,'pdf','study-preview');return;
       }
     }
@@ -510,26 +514,4 @@
       document.getElementById('study-preview').textContent=e.message;
     }
   };
-  document.addEventListener('click', async event => {
-    const trigger=event.target.closest('[data-edit-report]');
-    if(!trigger) return;
-    trigger.disabled=true;
-    try {
-      fileView=null;
-      await saveSimulationEdits();
-      const fromSetup=trigger.dataset.editReport==='setup';
-      const simulation=selectedSimulation();
-      const run=fromSetup?savedResults().find(r=>r.simulation?.id===simulation?.id):selectedSavedResult();
-      if(run && fromSetup) {
-        state.selectedResultId=run.id;state.selectedVisualizationId=null;setView('studies');
-      }
-      const owner=fromSetup?simulation:state.simulationWorkspace?.simulations?.find(s=>s.id===run?.simulation?.id);
-      await openEditor(run,owner,Boolean(run),fromSetup,true);
-    } catch(e) {alert(e.message);} finally {trigger.disabled=false;}
-  });
-  document.addEventListener('click',event=>{
-    if(event.target.closest('#study-output-list [data-file-path]')) {
-      dialog.close();document.querySelector('.archive-workspace').classList.remove('report-viewing');document.getElementById('study-preview').hidden=false;
-    }
-  });
 })();

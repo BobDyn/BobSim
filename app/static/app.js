@@ -196,7 +196,7 @@ const state = {
   suppressUndo: false,
   referenceOpen: false,
   busyAction: null,
-  dark: localStorage.getItem("bobsim-theme") !== "light",
+  dark: globalThis.BobSimTheme?.dark ?? true,
 };
 
 document.body.classList.toggle("dark", state.dark);
@@ -399,7 +399,7 @@ const SETUP_GUIDE = {
     title: "Suspension",
     focus: "Rates and actuation.",
     purpose: "Convert wheel motion into force.",
-    figure: "Spring and damper curves.",
+    figure: "Suspension characteristics.",
     check: "Tables and linkage order make sense.",
   },
   compliances: {
@@ -471,13 +471,22 @@ const DEFAULT_KINEMATIC_CURVES = [
 ];
 
 async function api(path, options = {}) {
-  const response = await fetch(path, options);
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || response.statusText);
-  return data;
+  const {activity = !/^\/api\/(status(?:\?|$)|jobs\/)/.test(path), ...fetchOptions} = options;
+  const finish = activity && window.BobSimActivity
+    ? window.BobSimActivity.begin(typeof activity === "string" ? activity : window.BobSimActivity.requestLabel(path, fetchOptions))
+    : () => {};
+  try {
+    const response = await fetch(path, fetchOptions);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || response.statusText);
+    return data;
+  } finally { finish(); }
 }
 
+let tirePayloadGeneration = 0;
+
 async function refreshTirePayload(vehicle = null, { showBusy = false } = {}) {
+  const generation = ++tirePayloadGeneration;
   if (showBusy) {
     state.tirePayloadUpdating = true;
     renderTirActionState();
@@ -490,11 +499,13 @@ async function refreshTirePayload(vehicle = null, { showBusy = false } = {}) {
         body: JSON.stringify({ vehicle }),
       })
       : await api("/api/tires/eval");
+    if (generation !== tirePayloadGeneration) return false;
     state.tirePayload = payload;
     syncTireCombinedFzFromPayload();
     syncTireLoadCamberFromPayload();
     return true;
   } catch (error) {
+    if (generation !== tirePayloadGeneration) return false;
     if (!state.tirePayload) {
       state.tirePayload = { model: error.message, sides: [] };
       state.tireCombinedFzN = null;
@@ -503,7 +514,7 @@ async function refreshTirePayload(vehicle = null, { showBusy = false } = {}) {
     }
     return false;
   } finally {
-    if (showBusy) {
+    if (showBusy && generation === tirePayloadGeneration) {
       state.tirePayloadUpdating = false;
       renderTirActionState();
     }
@@ -511,6 +522,7 @@ async function refreshTirePayload(vehicle = null, { showBusy = false } = {}) {
 }
 
 function queueTirePayloadRefresh() {
+  ++tirePayloadGeneration;
   const requestId = state.tirePayloadRequestId + 1;
   state.tirePayloadRequestId = requestId;
   state.tirePayloadUpdating = true;
@@ -592,9 +604,14 @@ function queueKinematicsRefresh({ force = false } = {}) {
 }
 
 async function refreshVehicleDiagnostics(vehicle = state.vehiclePayload?.data || {}) {
+  ++tirePayloadGeneration;
+  state.tirePayload = null;
+  state.tirePayloadUpdating = false;
+  window.clearTimeout(state.tirePayloadRefreshTimer);
+  // Invalidate diagnostics after a vehicle change, but only calculate visible plots.
   await Promise.all([
-    refreshTirePayload(),
-    refreshKinematicsPayload(vehicle),
+    isTirePreviewArea() ? refreshTirePayload(vehicle) : Promise.resolve(),
+    isKinematicPlotArea() ? refreshKinematicsPayload(vehicle) : Promise.resolve(),
   ]);
 }
 
@@ -606,19 +623,23 @@ async function refreshTireTemplates() {
   }
 }
 
-async function savedSimulationWorkspace() {
+async function savedSimulationWorkspace(activity = true) {
   let workspace;
   let savedSettings;
   do {
     savedSettings = resultSettingsSave;
     await savedSettings;
-    workspace = await api("/api/simulations");
+    const studyId=window.BobSimStudies?.simulationScope();
+    workspace = studyId ? await api("/api/simulations", {activity,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"list",study_id:studyId})}) : await api("/api/simulations", {activity});
   } while (savedSettings !== resultSettingsSave);
   return workspace;
 }
 
-async function refreshSavedResults() {
-  const workspace = await savedSimulationWorkspace();
+async function refreshSavedResults({activity = true} = {}) {
+  const [workspace, resultsPayload] = await Promise.all([
+    savedSimulationWorkspace(activity),
+    api("/api/results", {activity}).catch(error => ({results: [], error: error.message})),
+  ]);
   if (state.simulationWorkspace?.vehicle_key !== workspace.vehicle_key) {
     state.selectedSimulationId = null;
     state.simulationOverview = null;
@@ -630,11 +651,7 @@ async function refreshSavedResults() {
     delete document.getElementById("replay-view").dataset.capture;
   }
   state.simulationWorkspace = workspace;
-  try {
-    state.savedResultsPayload = await api("/api/results");
-  } catch (error) {
-    state.savedResultsPayload = { results: [], error: error.message };
-  }
+  state.savedResultsPayload = resultsPayload;
   const results = savedResults();
   if (!state.selectedVisualizationId && !results.some((result) => result.id === state.selectedResultId)) {
     state.selectedResultId = results[0]?.id || null;
@@ -699,7 +716,10 @@ function standardWorkflows() {
 }
 
 function activeVehicleWorkspace() {
-  return state.status?.vehicle_workspace || {};
+  const current = state.vehiclePayload?.vehicle_workspace;
+  const inspected = state.status?.vehicle_workspace;
+  return current && (state.vehicleReadinessPending || current.key !== inspected?.key)
+    ? current : inspected || current || {};
 }
 
 function activeVehicleKey() {
@@ -767,10 +787,11 @@ function externalToolchainAvailable() {
 }
 
 function workflowAvailable(workflow) {
-  return Boolean(workflow) && workflow.available !== false;
+  return !state.vehicleReadinessPending && Boolean(workflow) && workflow.available !== false;
 }
 
 function workflowUnavailableMessage(workflow) {
+  if (state.vehicleReadinessPending) return "Checking this vehicle’s simulation readiness…";
   return workflow?.unavailable_reason
     || state.status?.external_toolchain?.reason
     || "Simulation runner unavailable.";
@@ -903,13 +924,16 @@ function activeArchitecture() {
 }
 
 async function refresh() {
-  state.status = await api("/api/status");
-  state.vehicleLibrary = await api("/api/vehicles");
-  state.vehicleTemplates = await api("/api/vehicle-templates");
-  state.vehiclePayload = await api("/api/configs/vehicle");
+  const [status, library, templates, vehicle] = await Promise.all([
+    api("/api/status"), api("/api/vehicles"), api("/api/vehicle-templates"), api("/api/configs/vehicle"),
+  ]);
+  state.status = status;
+  state.vehicleReadinessPending = false;
+  state.vehicleLibrary = library;
+  state.vehicleTemplates = templates;
+  state.vehiclePayload = vehicle;
   acceptCleanVehiclePayload();
-  await refreshTireTemplates();
-  await refreshSavedResults();
+  await Promise.all([refreshTireTemplates(), refreshSavedResults()]);
   if (!state.activeTir && state.tireTemplates?.templates?.length) {
     await loadTirTemplate(defaultTirTemplateName());
   }
@@ -921,11 +945,17 @@ async function refresh() {
   }
   await refreshSelectedSimConfig();
   render();
-  if (!state.tirePayloadUpdating) queueTirePayloadRefresh();
+  if (isTirePreviewArea() && !state.tirePayloadUpdating) queueTirePayloadRefresh();
 }
 
+let statusRefreshVersion = 0;
 async function refreshStatus() {
-  state.status = await api("/api/status");
+  const version = ++statusRefreshVersion;
+  const payload = await api("/api/status");
+  if (version === statusRefreshVersion) {
+    state.status = payload;
+    state.vehicleReadinessPending = false;
+  }
 }
 
 function render() {
@@ -954,7 +984,9 @@ function renderTopbar() {
 }
 
 function renderThemeButton() {
-  document.getElementById("theme-toggle-btn").textContent = state.dark ? "Light theme" : "Dark theme";
+  const button = document.getElementById("theme-toggle-btn");
+  button.textContent = state.dark ? "Switch to light theme" : "Switch to dark theme";
+  button.title = `Current theme: ${state.dark ? "dark" : "light"}`;
 }
 
 function actionBusy(actionKey) {
@@ -1164,17 +1196,16 @@ function standardWorkflowLockedMessage(workflow = selectedWorkflow()) {
 }
 
 function renderMode() {
-  document.getElementById("native-artifacts").hidden = state.view !== "architecture";
   document.getElementById("setup-view").classList.toggle("architecture-view", state.view === "architecture");
   renderSimulationWorkspace();
   document.querySelectorAll(".rail-item").forEach((button) => {
-    const active = button.dataset.view === state.view || (button.dataset.view === "standard" && ["replay", "studies"].includes(state.view));
+    const active = window.BobSimStudies?.docked() ? button.dataset.view === "study" : button.dataset.view === state.view || (button.dataset.view === "study" && ["standard", "replay", "studies"].includes(state.view));
     button.classList.toggle("active", active);
     if (active) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
   document.querySelectorAll(".screen").forEach((screen) => {
-    screen.classList.toggle("active", screen.id === `${state.view}-view` || (screen.id === "setup-view" && state.view === "architecture") || (screen.id === "standard-view" && ["replay", "studies"].includes(state.view)));
+    screen.classList.toggle("active", screen.id === `${state.view}-view` || (screen.id === "study-view" && window.BobSimStudies?.docked()) || (screen.id === "setup-view" && state.view === "architecture") || (screen.id === "standard-view" && ["replay", "studies"].includes(state.view)));
   });
   document.dispatchEvent(new Event("bobsim-view-change"));
 }
@@ -1188,7 +1219,7 @@ function renderRailActions() {
     const needsVehicleConfig = !activeVehicleConfigReady();
     const canSaveVehicle = Boolean(state.vehiclePayload) && (state.dirtyVehicle || needsVehicleConfig);
     setActionButton(primary, {
-      label: "Save Vehicle",
+      label: window.BobSimStudies?.editingVehicle() ? "Save study vehicle" : "Save Vehicle",
       busy: state.vehicleSaving && actionBusy("rail-save-vehicle"),
       busyLabel: "Saving",
       disabled: !canSaveVehicle || state.vehicleSaving,
@@ -1231,6 +1262,14 @@ function renderRailActions() {
 }
 
 function renderSetup() {
+  const studyReturn=document.getElementById("study-setup-return");
+  const studyVehicle=window.BobSimStudies?.editingVehicle();
+  studyReturn.hidden=!studyVehicle;
+  studyReturn.title=studyVehicle ? `Editing study vehicle: ${studyVehicle.name}` : '';
+  studyReturn.onclick=async()=>{
+    if(!await saveVehicleEdits({successMessage:'Study vehicle saved'}))return;
+    window.BobSimStudies.clearVehicle();setView('study');
+  };
   renderVehicleLibrary();
   renderVehicleEditor();
   renderRailActions();
@@ -1323,7 +1362,6 @@ function renderVehicleEditor() {
   };
   form.onclick = handleArrayEditorClick;
   wireArchitectureTools();
-  refreshNativeArtifacts();
   wireTireTabs();
   wireSuspensionSelection();
   wireTireAssignments();
@@ -1336,7 +1374,6 @@ function renderVehicleEditor() {
   wireVehicleComponentEditors();
   applyArchitectureVisibility();
   syncArchitectureDependentControls();
-  renderArchitectureTemplateMatches();
   renderParameterTabCanvases();
 }
 
@@ -1365,7 +1402,13 @@ function renderSetupFocus() {
   const guide = setupGuide();
   document.getElementById("setup-focus").textContent = state.view === "architecture" ? "Vehicle architecture" : "Vehicle setup";
   const nameInput = document.getElementById("vehicle-name-input");
-  if (nameInput && document.activeElement !== nameInput) nameInput.value = activeVehicleName();
+  const studyVehicle=window.BobSimStudies?.editingVehicle();
+  if(nameInput){
+    nameInput.readOnly=Boolean(studyVehicle);
+    nameInput.setAttribute('aria-label',studyVehicle?'Study vehicle':'Vehicle name');
+    if(document.activeElement!==nameInput)nameInput.value=studyVehicle?.name||activeVehicleName();
+  }
+  if(studyVehicle)document.getElementById("setup-focus").textContent='Study snapshot · Changes save to '+studyVehicle.name;
   document.getElementById("vehicle-preview-title").textContent = guide.figure.replace(/\.$/, "");
   document.getElementById("editor-title").textContent = guide.title;
   renderWorkflowGuide(guide);
@@ -1561,9 +1604,7 @@ function markVehicleDirty(target = null) {
   if (data) applyVehicleDataToPayload(data);
   applyArchitectureVisibility();
   syncArchitectureDependentControls();
-  renderArchitectureTemplateMatches();
   renderArchitectureConnectionModal();
-  if (configPathFromTarget(target)?.[0] === "architecture") refreshNativeArtifacts();
   drawVehicleFromForm();
   renderParameterTabCanvases();
   if (!isTireSetupFieldTarget(target)) queueKinematicsRefresh();
@@ -1621,10 +1662,12 @@ function parameterAreaForField(field) {
   const path = fieldPathString(field);
   const group = String(field.group || "").toLowerCase();
   const label = String(field.label || "").toLowerCase();
+  if (path.includes(".wheel_compliance.")) return "suspension";
   if (path.startsWith("native.")) return "powertrain";
   if (path.startsWith("architecture.")) return "vehicle";
   if (path.startsWith("aero.")) return "aero";
   if (path === "body.torsional_stiff_n_m_per_rad") return "suspension";
+  if (/^(front|rear)\.tire\.vertical_(stiffness_n_per_m|damping_n_s_per_m)$/.test(path)) return "suspension";
   if (path.startsWith("brake.")) return "powertrain";
   if (fieldMatchesPowertrain(path, group, label)) return "powertrain";
   if (
@@ -1711,15 +1754,15 @@ function parameterAreaFields(area) {
   if (area.id === "vehicle") {
     const identity = area.fields.filter((field) => fieldPathString(field) === "vehicle.name");
     const details = area.fields.filter((field) => fieldPathString(field) === "vehicle.version");
-    const fields = area.fields.filter((field) => !isArchitectureField(field) && !isArchitectureVisualOnlyField(field) && !fieldPathString(field).startsWith("vehicle."));
-    return `${identity.map((field) => `<div hidden>${fieldControl(field)}</div>`).join("")}${architectureToolsHtml(area.fields)}${fieldGroupSections(fields, area.id)}<details class="vehicle-details"><summary>Vehicle details</summary>${details.map(fieldControl).join("")}</details>`;
+    const fields = area.fields.filter((field) => !isArchitectureField(field) && !isArchitectureVisualOnlyField(field) && !isArchitectureRodTarget(field) && !fieldPathString(field).startsWith("vehicle."));
+    return `${identity.map((field) => `<div hidden>${fieldControl(field)}</div>`).join("")}${architectureToolsHtml(area.fields)}${fieldGroupSections(fields, area.id)}${details.map(fieldControl).join("")}`;
   }
   if (["hardpoints", "mass"].includes(area.id)) return vehicleComponentEditorHtml(area);
   if (area.id === "suspension") {
     const chassis = area.fields.filter((field) => field.path?.[0] === "body");
-    const suspension = area.fields.filter((field) => field.path?.[0] !== "body");
+    const suspension = area.fields.filter(field => !chassis.includes(field));
     return fieldGroupSections(suspension, area.id)
-      + (chassis.length ? `<details class="component-details"><summary>Chassis</summary>${chassis.map(fieldControl).join("")}</details>` : "");
+      + (chassis.length ? `<section class="setup-rates"><h3>Chassis torsion</h3>${chassis.map(fieldControl).join("")}</section>` : "");
   }
   if (area.id === "tires") return tireSectionHtml(area);
   if (area.id === "powertrain") return fieldGroupSections(area.fields.filter((field) => field.path?.[0] === "native"), area.id) + powertrainSectionHtml(area);
@@ -1732,7 +1775,7 @@ function parameterAreaFields(area) {
         ? powertrainToolsHtml()
         : "";
   const fields = area.id === "vehicle"
-    ? area.fields.filter((field) => !isArchitectureField(field) && !isArchitectureVisualOnlyField(field))
+    ? area.fields.filter((field) => !isArchitectureField(field) && !isArchitectureVisualOnlyField(field) && !isArchitectureRodTarget(field))
     : area.fields;
   if (!fields.length) {
     return `${extra}<div class="area-empty">${escapeHtml(emptyAreaCopy(area.id))}</div>`;
@@ -2114,6 +2157,8 @@ function fieldGroupSections(fields, areaId = "") {
 
 function suspensionComponentForField(field) {
   const path = fieldPathString(field);
+  if (path.includes(".tire.vertical_")) return "bearing-common";
+  if (path.includes(".wheel_compliance.")) return path.includes(".rotation_tables.") ? "bearing-rotation" : "bearing-translation";
   if (path.includes("stabar")) return "stabar";
   if (path.includes("damper") || path.includes("dyno_reference")) return "damper";
   return "spring";
@@ -2121,20 +2166,32 @@ function suspensionComponentForField(field) {
 
 function suspensionFieldSections(grouped) {
   const fields = Object.values(grouped).flat();
-  const components = [["spring", "Spring"], ["damper", "Damper"], ["stabar", "Anti-roll bar"]];
+  const components = [["spring", "Spring"], ["damper", "Damper"], ["stabar", "Anti-roll bar"], ["bearing-translation", "Wheel translation"], ["bearing-rotation", "Wheel rotation"]];
+  const data = currentVehicleFormData() || state.vehiclePayload?.data || {};
+  if (!suspensionComponentAvailable(state.suspensionAxle, state.suspensionComponent, data)) {
+    state.suspensionComponent = components.find(([key]) => suspensionComponentAvailable(state.suspensionAxle, key, data))?.[0] || "spring";
+  }
   return `${axleSelectorHtml(state.suspensionAxle, "data-suspension-axle")}
-    <div class="inspector-label">Component</div><div class="tire-subtabs" role="group" aria-label="Suspension component">${components.map(([key, label]) =>
-      `<button type="button" class="tire-subtab" data-suspension-component="${key}">${label}</button>`).join("")}</div>
+    <div class="inspector-label">Component</div><div class="tire-subtabs suspension-component-tabs" role="group" aria-label="Suspension component">${components.map(([key, label]) =>
+      `<button type="button" class="tire-subtab" data-suspension-component="${key}"${suspensionComponentAvailable(state.suspensionAxle, key, data) ? "" : " hidden"}>${label}</button>`).join("")}</div>
     ${["front", "rear"].map((axle) => components.map(([key, label]) => {
-      const selected = fields.filter((field) => fieldPathString(field).startsWith(`${axle}.`) && suspensionComponentForField(field) === key);
+      const selected = fields.filter((field) => fieldPathString(field).startsWith(`${axle}.`) && suspensionComponentForField(field) === key && !fieldPathString(field).endsWith("wheel_compliance.enabled"));
       return `<div data-suspension-panel="${axle}-${key}">${selected.length ? fieldSubsectionHtml(label, selected) : '<p class="area-empty">No properties for this component.</p>'}</div>`;
-    }).join("")).join("")}`;
+    }).join("")).join("")}
+    ${["front", "rear"].map(axle => `<section class="bearing-settings" data-bearing-settings="${axle}">${fields.filter(f=>fieldPathString(f)===`${axle}.wheel_compliance.enabled`).map(fieldControl).join("")}<h4>Vertical tire spring & damper</h4>${fields.filter(f=>fieldPathString(f).startsWith(`${axle}.tire.vertical_`)).map(fieldControl).join("")}</section>`).join("")}`;
 }
 
-function syncSuspensionSelection() {
-  const data = currentVehicleFormData() || {};
-  const hasStabar = String(data.architecture?.[state.suspensionAxle] || "").includes("stabar");
-  if (state.suspensionComponent === "stabar" && !hasStabar) state.suspensionComponent = "spring";
+function suspensionComponentAvailable(axle, component, data) {
+  if (component.startsWith("bearing-")) return Boolean(data[axle]?.wheel_compliance);
+  if (component === "stabar") return String(data.architecture?.[axle] || "").includes("stabar")
+    && data[axle]?.actuation?.stabar?.rate_n_m_per_rad != null;
+  return Array.isArray(data[axle]?.actuation?.shock?.[`${component}_table`]?.table);
+}
+
+function syncSuspensionSelection(data = currentVehicleFormData() || state.vehiclePayload?.data || {}) {
+  if (!suspensionComponentAvailable(state.suspensionAxle, state.suspensionComponent, data)) {
+    state.suspensionComponent = ["spring", "damper", "stabar"].find(key => suspensionComponentAvailable(state.suspensionAxle, key, data)) || "spring";
+  }
   document.querySelectorAll("[data-suspension-axle]").forEach((select) => {
     select.value = state.suspensionAxle;
   });
@@ -2142,8 +2199,9 @@ function syncSuspensionSelection() {
     const selected = button.dataset.suspensionComponent === state.suspensionComponent;
     button.classList.toggle("active", selected);
     button.setAttribute("aria-pressed", String(selected));
-    button.hidden = button.dataset.suspensionComponent === "stabar" && !hasStabar;
+    button.hidden = !suspensionComponentAvailable(state.suspensionAxle, button.dataset.suspensionComponent, data);
   });
+  document.querySelectorAll("[data-bearing-settings]").forEach(panel => {panel.hidden = panel.dataset.bearingSettings !== state.suspensionAxle || !state.suspensionComponent.startsWith("bearing-");});
   document.querySelectorAll("[data-suspension-panel]").forEach((panel) => {
     panel.hidden = panel.dataset.suspensionPanel !== `${state.suspensionAxle}-${state.suspensionComponent}`;
   });
@@ -2181,22 +2239,11 @@ function axleFieldBlock(axle, grouped) {
 }
 
 function fieldSubsectionHtml(group, fields, { nested = false } = {}) {
-  const pages = fields.filter(field => field.path?.[0] === "plots"
-    && field.path?.at(-1) === "enabled" && field.kind === "boolean");
-  const settings = fields.filter(field => !pages.includes(field));
-  return `
-    <section class="field-subsection expanded ${fieldGroupClass(group)}${nested ? " nested-subsection" : ""}">
-      <div class="field-subsection-title">
-        <span>${escapeHtml(humanizeToken(group))}</span>${infoHint(`${humanizeToken(group)} information`, "Inputs, outputs, assumptions and design considerations for this section.", fields[0]?.docsUrl || sectionDocsUrl(SETUP_DOC_TOPICS[state.activeParamGroup] || "architecture"))}
-      </div>
-      ${settings.length ? `<div class="field-grid">${settings.map(fieldControl).join("")}</div>` : ""}
-      ${group === "Report" ? `<button type="button" class="ghost-button" data-edit-report="setup">Edit report layout</button>` : ""}
-      ${pages.length ? `<details class="component-details report-page-picker">
-        <summary>Pages <span data-report-page-count>${pages.filter(field => field.value).length} selected</span></summary>
-        <div class="field-grid report-page-options">${pages.map(fieldControl).join("")}</div>
-      </details>` : ""}
-    </section>
-  `;
+  return BobSimForms.section(humanizeToken(group), fields, {
+    renderField: fieldControl,
+    className: `${fieldGroupClass(group)}${nested ? " nested-subsection" : ""}`,
+    help: infoHint(`${humanizeToken(group)} information`, "Inputs, outputs, assumptions and design considerations for this section.", fields[0]?.docsUrl || sectionDocsUrl(SETUP_DOC_TOPICS[state.activeParamGroup] || "architecture")),
+  });
 }
 
 function updateReportPageCounts(form) {
@@ -2229,6 +2276,10 @@ function isArchitectureField(field) {
   return fieldPathString(field).startsWith("architecture.");
 }
 
+function isArchitectureRodTarget(field) {
+  return fieldPathString(field).endsWith(".actuation.rod_to");
+}
+
 function isArchitectureVisualOnlyField(field) {
   return fieldPathString(field).endsWith(".actuation.bellcrank.order");
 }
@@ -2245,23 +2296,42 @@ function architectureToolsHtml(fields) {
   return `
     <div class="architecture-tools" data-architecture-tools>
       <div class="architecture-control-grid">
-        ${architectureSelectHtml(frontField, "architecture-front-select", "Front")}
-        ${architectureSelectHtml(rearField, "architecture-rear-select", "Rear")}
-        ${fields.filter((field) => isArchitectureField(field) && !["architecture.front", "architecture.rear"].includes(fieldPathString(field))).map(fieldControl).join("")}
-        ${powertrains.length > 1 ? `<label class="form-field compact-field">
-          <span>Powertrain</span>
-          <select id="architecture-powertrain-select" data-config-path="${escapeHtml(JSON.stringify(["powertrain", "implementation"]))}" data-kind="select">
-            ${powertrains.map((item) => `
-              <option value="${escapeHtml(item.id)}"${item.id === activePowertrain ? " selected" : ""}>${escapeHtml(item.label)}</option>
-            `).join("")}
-          </select>
-        </label>` : `<div class="vehicle-model-label"><span>Powertrain</span><strong>Electric drivetrain</strong></div>`}
+        <div class="architecture-component-controls">
+          ${architectureSelectHtml(frontField, "architecture-front-select", "Front")}
+          <div class="architecture-component-details">
+            ${fields.filter((field) => fieldPathString(field) === "front.actuation.rod_to").map((field) => fieldControl({ ...field, label: "Rod target" })).join("")}
+            ${fields.filter((field) => fieldPathString(field) === "architecture.front_brakes").map((field) => fieldControl({ ...field, label: "Brake placement" })).join("")}
+            <label class="form-field compact-field">
+              <span>Drive configuration</span>
+              <select aria-label="Front drive configuration" disabled>
+                <option selected>Undriven</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="architecture-component-controls">
+          ${architectureSelectHtml(rearField, "architecture-rear-select", "Rear")}
+          <div class="architecture-component-details">
+            ${fields.filter((field) => fieldPathString(field) === "rear.actuation.rod_to").map((field) => fieldControl({ ...field, label: "Rod target" })).join("")}
+            ${fields.filter((field) => fieldPathString(field) === "architecture.rear_brakes").map((field) => fieldControl({ ...field, label: "Brake placement" })).join("")}
+            <div class="architecture-component-controls">
+              <label class="form-field compact-field">
+                <span>Drive configuration</span>
+                <select id="architecture-powertrain-select" aria-label="Rear drive configuration" data-config-path="${escapeHtml(JSON.stringify(["powertrain", "implementation"]))}" data-kind="select">
+                  ${powertrains.map((item) => `
+                    <option value="${escapeHtml(item.id)}"${item.id === activePowertrain ? " selected" : ""}>${escapeHtml(item.label)}</option>
+                  `).join("")}
+                </select>
+              </label>
+              <div class="architecture-component-details">
+                ${fields.filter((field) => fieldPathString(field) === "architecture.differential").map(fieldControl).join("")}
+              </div>
+            </div>
+          </div>
+        </div>
+        ${fields.filter((field) => isArchitectureField(field) && !["architecture.front", "architecture.rear", "architecture.front_brakes", "architecture.rear_brakes", "architecture.differential"].includes(fieldPathString(field))).map(fieldControl).join("")}
+
       </div>
-      <div class="architecture-match-head">
-        <span>Starting configurations</span>
-        <strong id="architecture-match-count"></strong>
-      </div>
-      <div id="architecture-template-list" class="architecture-template-list"></div>
 
     </div>
     ${hiddenOrderFields}
@@ -2316,7 +2386,7 @@ function aeroSectionHtml(area) {
           </select>
         </label>
       </div>
-      <details class="component-details"><summary>Edit map table</summary>${aeroTableControl(area.fields)}</details>
+      <section class="setup-rates"><h3>Map table</h3>${aeroTableControl(area.fields)}</section>
       </div><section data-aero-reference-editor${state.aeroReferenceView ? "" : " hidden"}>
         ${infoHint("Aero coordinates and controls", [["Coordinates", "+X forward, +Y left, +Z up"], ["Origin", "Average of the front contact patches"], ["Input", "Left-side points. Right side mirrors Y"], ["Rotate", "Drag"], ["Zoom", "Scroll"], ["Pan", "Ctrl-drag"], ["Reset", "Double-click"]], sectionDocsUrl("aero"))}
         <div class="field-grid">${references.map(fieldControl).join("")}</div>
@@ -2442,7 +2512,7 @@ function powertrainSubsystemFieldsHtml(subsystem) {
     pVCU: ["tau_max", "P_max_mot", "regenTorqueLimit"],
     pInverter: ["P_max_mot", "P_max_reg", "V_dc_max"],
     pMotor: ["T_peak", "T_cont", "rpm_max_peak", "P_mech_peak", "P_cont_low", "P_cont_high"],
-    pDriveline: ["finalDriveRatio", "diff_use_lsd", "diff_T_preload", "diff_lockFractionAccel", "diff_lockFractionDecel"],
+    pDriveline: ["finalDriveRatio", "diff_use_lsd", "diff_T_preload", "diff_lockFractionAccel", "diff_lockFractionDecel", "diff_driveTorqueBiasRatio", "diff_coastTorqueBiasRatio"],
   }[subsystem.id] || [];
   const basics = subsystem.fields.filter((field) => primary.includes(field.path?.[2]));
   const halfshafts = subsystem.fields.filter((field) => field.path?.[2]?.startsWith("halfshaft"));
@@ -2450,7 +2520,7 @@ function powertrainSubsystemFieldsHtml(subsystem) {
   const advanced = subsystem.fields.filter((field) => !basics.includes(field) && !halfshafts.includes(field) && !brakes.includes(field));
   return `<div class="field-grid">${basics.map(fieldControl).join("")}</div>
     ${brakes.length ? `<section class="powertrain-brakes"><h3>Brakes</h3><div class="field-grid">${brakes.map(fieldControl).join("")}</div></section>` : ""}
-    ${halfshafts.length ? `<details class="component-details"><summary>Halfshafts</summary><div class="field-grid">${halfshafts.map(fieldControl).join("")}</div></details>` : ""}
+    ${halfshafts.length ? `<section class="setup-rates"><h3>Halfshafts</h3><div class="field-grid">${halfshafts.map(fieldControl).join("")}</div></section>` : ""}
     ${advanced.length ? `<details class="component-details"><summary>Advanced properties</summary><div class="field-grid">${advanced.map(fieldControl).join("")}</div></details>` : ""}`;
 }
 
@@ -2492,7 +2562,7 @@ function powertrainFieldSubsystem(field) {
 function availablePowertrains() {
   return state.vehicleTemplates?.powertrains?.length
     ? state.vehicleTemplates.powertrains
-    : [{ id: "EVBatInvMotDiff", label: "EV battery/VCU/inverter/motor/differential", status: "implemented", components: ["Battery", "VCU", "Inverter", "Motor", "Differential"] }];
+    : [{ id: "EVBatInvMotDiff", label: "SingleMotorTransmission", status: "implemented", components: ["Battery", "VCU", "Inverter", "Motor", "Differential"] }];
 }
 
 function wireArchitectureTools() {
@@ -2501,13 +2571,7 @@ function wireArchitectureTools() {
   tools.querySelectorAll("select").forEach((select) => {
     select.addEventListener("change", () => {
       if (select.id === "architecture-powertrain-select") syncPowertrainImplementationInputs(select.value);
-      renderArchitectureTemplateMatches();
     });
-  });
-  tools.querySelector("#architecture-template-list")?.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-template-apply]");
-    const picker = document.getElementById("architecture-template-picker");
-    if (button && picker?.value) applyVehicleTemplate(picker.value);
   });
 }
 
@@ -2536,33 +2600,6 @@ function wirePowertrainSubsystems() {
       drawVehicleFromForm();
     });
   });
-}
-
-function renderArchitectureTemplateMatches() {
-  const list = document.getElementById("architecture-template-list");
-  const count = document.getElementById("architecture-match-count");
-  if (!list) return;
-  const front = document.getElementById("architecture-front-select")?.value || state.vehiclePayload?.data?.architecture?.front;
-  const rear = document.getElementById("architecture-rear-select")?.value || state.vehiclePayload?.data?.architecture?.rear;
-  const powertrain = document.getElementById("architecture-powertrain-select")?.value || powertrainProfile(state.vehiclePayload?.data || {}).id;
-  const templates = (state.vehicleTemplates?.templates || []).filter((template) => (
-    (!front || template.front === front)
-    && (!rear || template.rear === rear)
-    && (!powertrain || template.powertrain === powertrain)
-  ));
-  if (count) count.textContent = String(templates.length);
-  if (!templates.length) {
-    list.innerHTML = `<div class="area-empty">No matching template is available.</div>`;
-    return;
-  }
-  list.innerHTML = `
-    <select id="architecture-template-picker" class="config-picker compact-picker">
-      ${templates.map((template) => `
-        <option value="${escapeHtml(template.id)}">${escapeHtml(templateArchitectureLabel(template))}</option>
-      `).join("")}
-    </select>
-    <button class="ghost-button" type="button" data-template-apply>Apply</button>
-  `;
 }
 
 function templateArchitectureLabel(template) {
@@ -2657,6 +2694,7 @@ function applyArchitectureVisibility() {
     section.hidden = wrappers.length > 0 && wrappers.every((wrapper) => wrapper.hidden);
   });
   applyAxleInputVisibility();
+  syncSuspensionSelection(data);
 }
 
 function fieldVisibleForArchitecture(path, data) {
@@ -2786,12 +2824,11 @@ function renderParameterTabCanvases() {
 }
 
 function numericDisplayValue(value, scale = 1) {
-  if (value === null || value === undefined || value === "") return "";
-  return Number((Number(value) * scale).toPrecision(12));
+  return BobSimForms.displayValue(value, scale);
 }
 
 function numericDisplayAttrs(value, scale = 1) {
-  return `data-display-scale="${scale || 1}" data-original-value="${escapeHtml(value ?? "")}" data-original-display="${escapeHtml(numericDisplayValue(value, scale))}"`;
+  return BobSimForms.displayAttributes(value, scale);
 }
 
 function setNumericInputValue(input, value) {
@@ -2801,52 +2838,28 @@ function setNumericInputValue(input, value) {
 }
 
 function fieldControl(field) {
-  const disabled = Boolean(field.disabled);
-  const disabledAttr = disabled ? " disabled" : "";
-  const attrs = `data-config-path="${escapeHtml(field.key)}" data-kind="${escapeHtml(field.kind)}"${disabledAttr}`;
-  const label = fieldLabelHtml(field);
-  const value = field.value;
-  const wrapperAttrs = fieldWrapperAttrs(field);
-  if (isArrayField(field)) return arrayFieldControl(field, label);
-  if (field.kind === "boolean") {
-    return `<div class="form-field toggle-field ${disabled ? "disabled-field" : ""}" ${wrapperAttrs}>${label}<input ${attrs} type="checkbox"${value ? " checked" : ""}></div>`;
-  }
-  if (field.kind === "number" || field.kind === "integer") {
-    const step = field.kind === "integer" ? "1" : "any";
-    return `<div class="form-field ${disabled ? "disabled-field" : ""}" ${wrapperAttrs}>${label}<input ${attrs} type="number" step="${step}"${disabled ? "" : " required"} ${numericDisplayAttrs(value, field.display_scale)} value="${escapeHtml(numericDisplayValue(value, field.display_scale))}"></div>`;
-  }
-  if (field.kind === "select") {
-    const choices = field.choices.some((choice) => String(choice) === String(value)) ? field.choices : [value, ...field.choices].filter(Boolean);
-    return `
-      <div class="form-field ${disabled ? "disabled-field" : ""}" ${wrapperAttrs}>
-        ${label}
-        <select ${attrs}>
-          ${choices.map((choice) => `<option value="${escapeHtml(choice)}"${String(choice) === String(value) ? " selected" : ""}>${escapeHtml(choice)}</option>`).join("")}
-        </select>
-
-      </div>
-    `;
-  }
-  if (field.kind === "list" || field.kind === "json") {
-    return `
-      <div class="form-field ${disabled ? "disabled-field" : ""}" ${wrapperAttrs}>
-        ${label}
-        <textarea ${attrs}>${escapeHtml(JSON.stringify(value, null, 2))}</textarea>
-
-      </div>
-    `;
-  }
-  return `<div class="form-field ${disabled ? "disabled-field" : ""}" ${wrapperAttrs}>${label}<input ${attrs} type="text" value="${escapeHtml(value ?? "")}"></div>`;
+  if (isArrayField(field)) return arrayFieldControl(field, fieldLabelHtml(field));
+  const differential = field.path?.join(".") === "architecture.differential";
+  return BobSimForms.field({
+    ...field,
+    choice_labels: differential ? {Open: "Open", ClutchLSD: "Plate LSD", TorqueBiasing: "Helical / torque-biasing", Locked: "Locked"} : field.choice_labels,
+  }, {
+    label: id => fieldLabelHtml(field, id),
+    wrapperAttributes: fieldWrapperAttrs(field),
+  });
 }
 
-function fieldLabelHtml(field) {
+function fieldLabelHtml(field, controlId = null) {
   const displayUnit = /\.(spring|damper)_table\.table$/.test(fieldPathString(field)) ? "" : field.display_unit || field.unit;
   const unit = displayUnit ? `<span>(${escapeHtml(displayUnit)})</span>` : "";
   const planned = field.disabled ? `<span class="field-status-pill">Planned</span>` : "";
   const meta = unit || planned ? `<span class="field-label-meta">${unit}${planned}</span>` : "";
   const objectLabel = fieldObjectLabel(field);
   const object = objectLabel ? `<span class="field-object-label">${escapeHtml(objectLabel)}</span>` : "";
-  return `${object}<div class="field-heading"><span class="field-heading-name">${escapeHtml(fieldPropertyLabel(field))}</span>${fieldHelpHtml(field)}${meta}</div>`;
+  const name = controlId
+    ? `<label class="field-heading-name" for="${escapeHtml(controlId)}">${escapeHtml(fieldPropertyLabel(field))}</label>`
+    : `<span class="field-heading-name">${escapeHtml(fieldPropertyLabel(field))}</span>`;
+  return `${object}<div class="field-heading">${name}${fieldHelpHtml(field)}${meta}</div>`;
 }
 
 function infoIcon() {
@@ -2976,6 +2989,12 @@ function isArrayField(field) {
 }
 
 function arrayFieldControl(field, label) {
+  if (field.array_shape.length === 1 && isNumericArrayKind(field.array_element_kind)
+      && vectorSupportsQueueControls(field, field.coordinate !== false && field.value.length === 3)) {
+    return BobSimForms.listField({...field, coordinate: false}, {
+      label: id => fieldLabelHtml(field, id), wrapperAttributes: fieldWrapperAttrs(field),
+    });
+  }
   const rank = field.array_shape.length;
   const elementKind = field.array_element_kind || "string";
   const choices = JSON.stringify(Array.isArray(field.choices) ? field.choices : []);
@@ -3028,7 +3047,7 @@ function vectorSupportsQueueControls(field, coordinate) {
 function matrixControl(field) {
   const rows = Array.isArray(field.value) ? field.value : [];
   const cols = Math.max(1, ...rows.map((row) => Array.isArray(row) ? row.length : 0));
-  const curve = /\.(spring|damper)_table\.table$/.test(fieldPathString(field));
+  const curve = /\.(spring|damper)_table\.table$/.test(fieldPathString(field)) || fieldPathString(field).includes(".wheel_compliance.");
   const fixed = matrixHasFixedShape(field);
   return `<div class="matrix-scroll${curve ? " curve-table" : ""}">
     <div class="matrix-input${fieldPathString(field).endsWith("inertia_kg_m2") ? " inertia-matrix" : ""}" data-matrix-cols="${cols}" style="--matrix-cols: ${cols}">
@@ -3075,6 +3094,8 @@ function matrixHasFixedShape(field) {
 
 function matrixColumnLabel(field, index) {
   const path = fieldPathString(field);
+  if (path.includes(".translation_tables.")) return ["Deflection (mm)", "Force (N)"][index];
+  if (path.includes(".rotation_tables.")) return ["Angle (deg)", "Moment (N·m)"][index];
   if (path.includes("spring_table")) return ["Deflection (m)", "Force (N)"][index] || `C${index + 1}`;
   if (path.includes("damper_table")) return ["Shaft velocity (m/s)", "Force (N)"][index] || `C${index + 1}`;
   if (path.endsWith("inertia_kg_m2")) return ["X", "Y", "Z"][index] || `C${index + 1}`;
@@ -3089,8 +3110,15 @@ function isNumericArrayKind(kind) {
   return kind === "number" || kind === "integer";
 }
 
+function bearingCellScale(path, column, fallback = 1) {
+  if(column !== 0)return fallback || 1;
+  if(path.includes("translation_tables"))return 1000;
+  if(path.includes("rotation_tables"))return 180 / Math.PI;
+  return fallback || 1;
+}
+
 function arrayScalarControl(field, value, position) {
-  return arrayCellInputHtml(field.array_element_kind, position, value, Array.isArray(field.choices) ? field.choices : [], field.display_scale, fieldPathString(field).endsWith("inertia_kg_m2"));
+  return arrayCellInputHtml(field.array_element_kind, position, value, Array.isArray(field.choices) ? field.choices : [], bearingCellScale(fieldPathString(field), position.col, field.display_scale), fieldPathString(field).endsWith("inertia_kg_m2") || fieldPathString(field).includes(".wheel_compliance."));
 }
 
 function arrayCellInputHtml(kind, position, value = "", choices = [], displayScale = 1, compact = false) {
@@ -3129,7 +3157,8 @@ function handleArrayEditorClick(event) {
   const action = button.dataset.arrayAction;
   const vehicleForm = container.closest("#config-form");
   if (vehicleForm) pushUndoSnapshot(snapshotVehicleState(`array-${action}`));
-  if (action === "add-item") addArrayItem(container);
+  if (container.hasAttribute("data-ui-list")) BobSimForms.editList(event);
+  else if (action === "add-item") addArrayItem(container);
   else if (action === "remove-item") removeArrayItem(button, container);
   else if (action === "add-row") addMatrixRow(container);
   else if (action === "remove-row") removeMatrixRow(button, container);
@@ -3182,7 +3211,7 @@ function addMatrixRow(container) {
   const cells = Array.from({ length: cols }, (_, col) => `
     <label class="matrix-array-cell array-cell">
       <span>${escapeHtml(labels[col])}</span>
-      ${arrayCellInputHtml(kind, { row: rowIndex, col }, defaultArrayValue(kind))}
+      ${arrayCellInputHtml(kind, { row: rowIndex, col }, defaultArrayValue(kind), [], bearingCellScale(container.dataset.arrayPath || "", col), (container.dataset.arrayPath || "").includes("wheel_compliance"))}
     </label>
   `).join("");
   body.insertAdjacentHTML("beforeend", `
@@ -3281,69 +3310,20 @@ function currentStudyConfigData() {
   }
 }
 
-function collectConfigValues(rootSelector, { reportInvalid = false, skipInvalid = false } = {}) {
-  const values = {};
-  document.querySelectorAll(`${rootSelector} [data-array-path]:not([data-field-disabled='true'])`).forEach((container) => {
-    try {
-      values[container.dataset.arrayPath] = collectArrayValue(container, reportInvalid);
-    } catch (error) {
-      if (!skipInvalid) throw error;
-    }
-  });
-  document.querySelectorAll(`${rootSelector} [data-config-path]:not(:disabled)`).forEach((input) => {
-    try {
-      values[input.dataset.configPath] = collectPrimitiveValue(input, reportInvalid);
-    } catch (error) {
-      if (!skipInvalid) throw error;
-    }
-  });
-  return values;
+function collectConfigValues(rootSelector, options = {}) {
+  return BobSimForms.values(document.querySelector(rootSelector), options);
 }
 
 function collectArrayValue(container, reportInvalid) {
-  const rank = Number(container.dataset.arrayRank || "1");
-  const kind = container.dataset.arrayElementKind || "string";
-  if (rank === 2) {
-    const rows = [];
-    container.querySelectorAll("[data-array-cell]").forEach((input) => {
-      const row = Number(input.dataset.row);
-      const col = Number(input.dataset.col);
-      rows[row] ||= [];
-      rows[row][col] = collectScalarValue(input, kind, reportInvalid);
-    });
-    return rows;
-  }
-  const values = [];
-  container.querySelectorAll("[data-array-cell]").forEach((input) => {
-    values[Number(input.dataset.index)] = collectScalarValue(input, kind, reportInvalid);
-  });
-  return values;
+  return BobSimForms.arrayValue(container, reportInvalid);
 }
 
 function collectPrimitiveValue(input, reportInvalid) {
-  const kind = input.dataset.kind;
-  if (kind === "boolean") return input.checked;
-  if (kind === "number" || kind === "integer") return collectScalarValue(input, kind, reportInvalid);
-  if (kind === "list" || kind === "json") return input.value.trim() ? JSON.parse(input.value) : [];
-  return input.value;
+  return BobSimForms.primitiveValue(input, reportInvalid);
 }
 
 function collectScalarValue(input, kind, reportInvalid) {
-  input.setCustomValidity("");
-  if (kind === "boolean") return input.checked;
-  if (kind === "number" || kind === "integer") {
-    const rawValue = input.value.trim();
-    const number = Number(rawValue);
-    const isValidInteger = kind !== "integer" || Number.isInteger(number);
-    if (!rawValue || !Number.isFinite(number) || !isValidInteger || !input.checkValidity()) {
-      input.setCustomValidity(kind === "integer" ? "Enter a whole number." : "Enter a number.");
-      if (reportInvalid) input.reportValidity();
-      throw new Error("Fix invalid numeric entries before saving.");
-    }
-    if (input.dataset.originalDisplay === rawValue) return Number(input.dataset.originalValue);
-    return number / Number(input.dataset.displayScale || 1);
-  }
-  return input.value;
+  return BobSimForms.scalarValue(input, kind, reportInvalid);
 }
 
 async function saveVehicleEdits({ successMessage = "Vehicle saved" } = {}) {
@@ -3356,11 +3336,12 @@ async function saveVehicleEdits({ successMessage = "Vehicle saved" } = {}) {
   }
   setSaveStatus("Saving vehicle...");
   try {
-    const payload = await api("/api/configs/vehicle", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: "patch", values }),
-    });
+    const payload = window.BobSimStudies?.editingVehicle()
+      ? await window.BobSimStudies.saveVehicle({values})
+      : await api("/api/configs/vehicle", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "patch", values }),
+      });
     state.vehiclePayload = payload;
     acceptCleanVehiclePayload({ definitionState: "pending" });
     await refreshStatus();
@@ -3384,6 +3365,7 @@ async function saveVehicleAs({ useNameInput = true, actionKey = "rail-save-vehic
   try {
     const payload = await saveVehicleEdits({ successMessage: "Vehicle edits saved" });
     if (!payload) return null;
+    if(window.BobSimStudies?.editingVehicle()){setSaveStatus("Study vehicle saved");return payload;}
     const nameInput = document.getElementById("save-vehicle-name");
     const name = useNameInput && nameInput?.value.trim() ? nameInput.value.trim() : activeVehicleName();
     setSaveStatus(`Saving ${name}...`);
@@ -3416,11 +3398,13 @@ async function saveVehicleAs({ useNameInput = true, actionKey = "rail-save-vehic
 async function saveRawVehicle() {
   setSaveStatus("Saving raw vehicle...");
   try {
-    const payload = await api("/api/configs/vehicle", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: "raw", text: document.getElementById("config-text").value }),
-    });
+    const raw=document.getElementById("config-text").value;
+    const payload = window.BobSimStudies?.editingVehicle()
+      ? await window.BobSimStudies.saveVehicle({raw})
+      : await api("/api/configs/vehicle", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "raw", text: raw }),
+      });
     state.vehiclePayload = payload;
     acceptCleanVehiclePayload({ definitionState: "pending" });
     await refreshStatus();
@@ -3443,6 +3427,7 @@ async function loadVehicleSource() {
 }
 
 async function loadVehicleSourceById(sourceId) {
+  window.BobSimStudies?.clearVehicle();
   state.vehiclePayload = await api("/api/vehicles/load", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -3481,6 +3466,7 @@ async function loadVehicleFromStart() {
 }
 
 async function createVehicleFromStart() {
+  window.BobSimStudies?.clearVehicle();
   const templateId = document.getElementById("start-template-picker")?.value;
   const name = document.getElementById("start-vehicle-name")?.value.trim() || nextVehicleName();
   if (!templateId || startActionBusy()) return;
@@ -3534,6 +3520,7 @@ async function createVehicleFromStart() {
 }
 
 async function importVehicleFile(file, { actionKey = "start-import" } = {}) {
+  window.BobSimStudies?.clearVehicle();
   if (!file || startActionBusy()) return;
   state.busyAction = actionKey;
   state.vehicleStartError = "";
@@ -3569,29 +3556,6 @@ async function importVehicleFile(file, { actionKey = "start-import" } = {}) {
     if (state.busyAction === actionKey) state.busyAction = null;
     renderBusyActionSurfaces();
   }
-}
-
-async function applyVehicleTemplate(templateId) {
-  if (!templateId) return;
-  state.vehiclePayload = await api("/api/vehicle-template", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ template_id: templateId }),
-  });
-  acceptCleanVehiclePayload();
-  state.vehiclePreviewFit = null;
-  await refreshStatus();
-  state.vehicleLibrary = await api("/api/vehicles");
-  await refreshSavedResults();
-  await refreshResultSources();
-  await refreshProcessingWorkflows();
-  await refreshVehicleDiagnostics(state.vehiclePayload?.data || {});
-  await refreshTireTemplates();
-  if (state.tireTemplates?.templates?.length) {
-    await loadTirTemplate(defaultTirTemplateName());
-  }
-  state.selectedVehicleSource = "active";
-  renderSetup();
 }
 
 async function deleteSelectedVehicleConfig() {
@@ -4198,13 +4162,14 @@ async function simulationRequest(action, values = {}) {
   const savedSettings = resultSettingsSave;
   await savedSettings;
   const payload = await api("/api/simulations", {method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({action, vehicle_key: vehicleKey, ...values})});
+    body: JSON.stringify({action, vehicle_key: vehicleKey, study_id:window.BobSimStudies?.simulationScope(), ...values})});
   if (savedSettings !== resultSettingsSave) {
     Object.assign(payload, await savedSimulationWorkspace());
     if (payload.simulation) payload.simulation = payload.simulations.find(item => item.id === payload.simulation.id) || payload.simulation;
   }
   if (activeVehicleKey() !== vehicleKey) throw new Error("The active vehicle changed. Reopen the simulation.");
   state.simulationWorkspace = payload;
+  await window.BobSimStudies?.refreshOutline();
   return payload;
 }
 
@@ -4249,6 +4214,7 @@ function renderSimulationOverview() {
   const busy = (state.status?.jobs || []).some(job => ["queued", "running"].includes(job.status));
   const methodOpen = panel.querySelector(".simulation-method-disclosure")?.open;
   panel.innerHTML = `<header><h2><input id="simulation-instance-name" data-simulation-id="${escapeHtml(simulation.id)}" aria-label="Simulation name" maxlength="120" value="${escapeHtml(simulation.name)}"${busy ? ' disabled title="Simulation names are locked while a job runs."' : ''}></h2><p>${escapeHtml(meta.summary)}</p></header>
+    ${window.BobSimStudyInsights?.outputsHtml(workflow.id) || ""}
     ${simulationDependencyHtml(simulation, workflow)}
     <details class="simulation-method-disclosure"${methodOpen ? " open" : ""}><summary>Method</summary>${simulationMethodHtml(workflow)}</details>`;
   panel.querySelectorAll("[data-overview-input]").forEach(button => {
@@ -4260,6 +4226,7 @@ function renderSimulationOverview() {
   panel.querySelector("[data-overview-setup]").onclick = () => workspaceAction(() => openSimulation(simulation.id));
   const vehicleButton = panel.querySelector("[data-overview-vehicle]");
   if (vehicleButton) vehicleButton.onclick = () => setView("setup");
+  panel.querySelector("[data-overview-run]").hidden = Boolean(window.BobSimStudies?.simulationScope());
   panel.querySelector("[data-overview-run]").onclick = () => workspaceAction(async () => {
     await openSimulation(simulation.id);
     await startSelectedWorkflow();
@@ -4342,17 +4309,17 @@ async function showSimulationInputPicker(id, kind) {
   dialog.querySelectorAll("[data-connect]").forEach(button => {
     button.onclick = () => perform(async () => {
       await simulationRequest(action, {id, source_id: button.dataset.connect});
-      await openSimulationOverview(id);
+      await (window.BobSimStudies?.simulationScope() ? openSimulation(id) : openSimulationOverview(id));
     });
   });
   dialog.querySelector("[data-disconnect]")?.addEventListener("click", () => perform(async () => {
     await simulationRequest(action, {id, source_id: null});
-    await openSimulationOverview(id);
+    await (window.BobSimStudies?.simulationScope() ? openSimulation(id) : openSimulationOverview(id));
   }));
   dialog.querySelector("[data-create]").onclick = () => perform(async () => {
     const created = await configureSimulationWorkflow(kind);
     await simulationRequest(action, {id, source_id: created});
-    await openSimulationOverview(created);
+    await (window.BobSimStudies?.simulationScope() ? openSimulation(created) : openSimulationOverview(created));
   });
   dialog.showModal();
 }
@@ -4398,7 +4365,39 @@ function renderSignalExplorerName() {
   };
 }
 
-async function openSimulation(id) {
+let simulationSetupPending = null;
+
+function openSimulation(id) {
+  if (simulationSetupPending) return simulationSetupPending;
+  const loading = document.getElementById("simulation-setup-loading");
+  const detail = document.getElementById("simulation-detail");
+  const simulation = state.simulationWorkspace?.simulations?.find(item => item.id === id);
+  if (loading) {
+    loading.querySelector("[data-setup-loading-label]").textContent = `Opening ${simulation?.name || "simulation"} setup…`;
+    loading.hidden = false;
+  }
+  detail?.setAttribute("aria-busy", "true");
+  simulationSetupPending = loadSimulationSetup(id).finally(() => {
+    if (loading) loading.hidden = true;
+    detail?.removeAttribute("aria-busy");
+    simulationSetupPending = null;
+  });
+  return simulationSetupPending;
+}
+
+let simulationReadinessPending = null;
+function refreshSimulationReadiness(id) {
+  // Loading an editor does not change the vehicle or native binaries. Refresh
+  // readiness without blocking navigation or rebuilding a form being edited.
+  if (!simulationReadinessPending) {
+    simulationReadinessPending = refreshStatus().finally(() => {simulationReadinessPending=null;});
+  }
+  simulationReadinessPending.then(() => {
+    if (state.selectedSimulationId === id) renderTopbar();
+  }).catch(error => console.warn('Could not refresh simulation readiness', error));
+}
+
+async function loadSimulationSetup(id) {
   state.simulationOverview = null;
   const running = (await api("/api/jobs")).jobs.find(job =>
     job.simulation?.id === id && ["queued", "running"].includes(job.status));
@@ -4413,8 +4412,8 @@ async function openSimulation(id) {
     state.simulationCatalogOpen = false;
     state.simModalOpen = true;
     await refreshSelectedSimConfig();
-    await refreshStatus();
     setView("standard");
+    refreshSimulationReadiness(id);
     return;
   }
   state.selectedVisualizationId = null;
@@ -4428,8 +4427,8 @@ async function openSimulation(id) {
   acceptCleanSimConfigPayload();
   state.simulationCatalogOpen = false;
   state.simModalOpen = true;
-  await refreshStatus();
   setView("standard");
+  refreshSimulationReadiness(id);
 }
 
 async function showSimulationCatalog(group = activeSimulationGroup) {
@@ -4461,10 +4460,11 @@ function wireSimulationCatalog() {
 function workspaceAction(action) {
   if (state.simulationNavigating) return;
   state.simulationNavigating = true;
+  const finish = window.BobSimActivity?.begin("Opening selection…") || (() => {});
   document.getElementById("simulation-workspace-status").textContent = "";
   Promise.resolve().then(action).catch(error => {
     document.getElementById("simulation-workspace-status").textContent = error.message;
-  }).finally(() => { state.simulationNavigating = false; });
+  }).finally(() => { state.simulationNavigating = false; finish(); });
 }
 
 function openSimulationVisualization(child) {
@@ -4716,7 +4716,7 @@ function wireSimulationContextMenu() {
     const simulation = state.simulationWorkspace?.simulations?.find(item => item.id === id);
     const modelica = Boolean(simulation?.supports_animation);
     for (const button of menu.querySelectorAll("button")) {
-      const actions = scope === "group" ? ["add", "move-up", "move-down"] : scope === "results" ? ["replay", "signals"] : ["move-up", "move-down", "duplicate", "delete"];
+      const actions = scope === "group" ? ["add", "move-up", "move-down"] : scope === "results" ? ["replay", "signals"] : ["rename", "move-up", "move-down", "duplicate", "delete"];
       button.hidden = !actions.includes(button.dataset.action) || (button.dataset.action === "replay" && !modelica);
       const hasAnimation = Boolean(simulation?.visualizations?.some(child => child.kind === "replay"));
       button.disabled = button.dataset.action === "replay" && (!modelica || hasAnimation);
@@ -4767,6 +4767,14 @@ function wireSimulationContextMenu() {
     if (!action || button.disabled) return;
     const id = target, scope = targetScope;
     close();
+    if (action === "rename") {
+      workspaceAction(async () => {
+        await openSimulationOverview(id);
+        const input = document.getElementById("simulation-instance-name");
+        input?.focus(); input?.select();
+      });
+      return;
+    }
     if (action.startsWith("move-")) {
       workspaceAction(() => moveWorkspaceItem(id, scope, {direction: action.slice(5)}));
       return;
@@ -4806,7 +4814,6 @@ async function addSimulationVisualization(id, kind) {
 }
 
 function mountSimulationWorkspace() {
-  let overviewClickTimer;
   document.getElementById("simulation-empty").addEventListener("click", event => {
     const button = event.target.closest("[data-analysis-guide]");
     if (button) workspaceAction(() => showSimulationCatalog(button.dataset.analysisGuide));
@@ -4830,34 +4837,8 @@ function mountSimulationWorkspace() {
   document.getElementById("simulation-captures").addEventListener("click", () => workspaceAction(async () => {
     await saveSimulationEdits(); state.selectedVisualizationId = null; state.simModalOpen = false; delete document.getElementById("replay-view").dataset.capture; setView("replay");
   }));
-  document.getElementById("simulation-tree").addEventListener("dblclick", event => {
-    const button = event.target.closest("[data-simulation-overview], [data-simulation-visualization]");
-    clearTimeout(overviewClickTimer);
-    if (!button || (state.status?.jobs || []).some(job => ["queued", "running"].includes(job.status))) return;
-    const id = button.dataset.simulationOverview || button.dataset.owner;
-    const simulation = state.simulationWorkspace.simulations.find(item => item.id === id);
-    const childId = button.dataset.simulationVisualization;
-    const child = simulation.visualizations?.find(item => item.id === childId);
-    if (childId && child?.kind !== "signals") return;
-    const originalName = child ? child.name : simulation.name;
-    const input = document.createElement("input");
-    input.className = "simulation-tree-name";
-    input.setAttribute("aria-label", child ? "Signal Explorer name" : "Simulation name");
-    input.maxLength = 120;
-    input.value = originalName;
-    button.replaceWith(input);
-    input.focus();
-    input.select();
-    input.onclick = event => event.stopPropagation();
-    input.onkeydown = event => {
-      if (event.key === "Escape") { input.value = originalName; input.blur(); }
-      if (event.key === "Enter") input.blur();
-    };
-    input.onblur = () => workspaceAction(() => childId
-      ? renameSignalExplorer(id, childId, input.value) : renameSimulation(id, input.value));
-  });
   document.getElementById("simulation-tree").addEventListener("click", event => {
-    clearTimeout(overviewClickTimer);
+    if (event.detail > 1) return; // A double-click is the same selection, never a rename or second toggle.
     if (event.target.closest("[data-simulation-home]")) { workspaceAction(openSimulationHome); return; }
     const ggv = event.target.closest("[data-simulation-ggv]");
     if (ggv) { workspaceAction(() => openSimulationGgv(ggv.dataset.simulationGgv, ggv.dataset.inputKind || "ggv")); return; }
@@ -4886,14 +4867,14 @@ function mountSimulationWorkspace() {
     }
     const child = event.target.closest("[data-simulation-visualization]");
     if (child) {
-      overviewClickTimer = setTimeout(() => workspaceAction(async () => {
+      workspaceAction(async () => {
         await saveSimulationEdits();
         const parent = state.simulationWorkspace.simulations.find(item => item.id === child.dataset.owner);
         const visualization = parent?.visualizations?.find(item => item.id === child.dataset.simulationVisualization);
         if (!visualization) throw new Error("Visualization no longer available.");
         state.selectedSimulationId = parent.id;
         openSimulationVisualization(visualization);
-      }), 250);
+      });
       return;
     }
     const toggle = event.target.closest("[data-simulation-toggle]");
@@ -4917,14 +4898,14 @@ function mountSimulationWorkspace() {
       setView("studies");
     });
     else if (simulation?.dataset.simulationOverview) {
-      clearTimeout(overviewClickTimer);
-      overviewClickTimer = setTimeout(() => workspaceAction(() => openSimulationOverview(simulation.dataset.simulationId)), 250);
+        workspaceAction(() => openSimulationOverview(simulation.dataset.simulationId));
     } else if (simulation) workspaceAction(() => openSimulation(simulation.dataset.simulationId));
   });
 }
 
 function simulationTreeIcon(kind) {
   const paths = {
+    overview: '<path d="M2 2h5v5H2Z M10 2h4v5h-4Z M2 10h5v4H2Z M10 10h4v4h-4Z"/>',
     vehicle: '<path d="m3 6 5-3 5 3v5l-5 3-5-3Z M3 6l5 3 5-3 M8 9v5"/>',
     response: '<path d="M2 13V3 M2 13h12 M4 10h3V5h6"/>',
     envelope: '<path d="M8 2v12 M2 8h12"/><ellipse cx="8" cy="8" rx="5" ry="4"/>',
@@ -5665,7 +5646,7 @@ function simulationMathHtml(id) {
     intro = "A steering and body-sideslip grid maps each combination to lateral acceleration and yaw moment.";
     sections = [
       {title: "1. Steering and sideslip grid", equation: tex`\delta=\delta_i,\qquad\beta=\beta_j`, text: "Each pair has the selected speed and yaw rate, with longitudinal, vertical and wheel balance enforced.", symbols: [[tex`\delta`, "Nominal mean front roadwheel angle"], [tex`\beta`, "Body sideslip angle"]]},
-      {title: "2. Lateral response and yaw moment", equation: tex`a_y^{\mathrm{map}}=\dot v_y^{B}+\dot\psi\,v_x^{B},\qquad M_z=\left(\sum\mathbf{M}\right)_z`, text: "The map reports lateral acceleration using the body lateral-velocity derivative and the prescribed heading rate, paired with body-axis yaw moment. These are outputs, so most points do not have zero yaw moment.", symbols: [[tex`v_x^B,v_y^B`, "Body-frame longitudinal and lateral velocity"], [tex`\dot\psi`, "Prescribed heading rate"], [tex`M_z`, "Net external yaw moment about body z"]]},
+      {title: "2. Lateral response and yaw moment", equation: tex`a_y^{\mathrm{map}}=\dot v_y^{B}+r\,v_x^{B}-p\,v_z^{B},\qquad M_z=\left(\sum\mathbf{M}\right)_z`, text: "The map reports body-axis lateral acceleration using the full angular-velocity transport term, paired with body-axis yaw moment. These are outputs, so most points do not have zero yaw moment.", symbols: [[tex`v_x^B,v_y^B,v_z^B`, "Body-frame velocity components"], [tex`p,r`, "Body roll and yaw rates"], [tex`M_z`, "Net external yaw moment about body z"]]},
       {title: "3. Zero-moment curve", equation: tex`M_z(\beta,\delta)=0`, text: "Crossings are interpolated between converged samples. This identifies balanced yaw conditions within the map. It is not a time-domain stability test.", symbols: []}
     ];
   } else if (id === "steady-state") {
@@ -5721,7 +5702,7 @@ function simulationMethodContentHtml(workflow) {
   const guide = simulationMethodGuide(workflow.id);
   if (!guide) return "";
   const dynpy = guide.sources.includes("engines/dynpy/models.py");
-  const sections = [["method", "How it works"], ["inputs", "Inputs"], ["outputs", "What the results mean"], ["limits", "Assumptions and limits"]];
+  const sections = [["method", "Formulation"], ["inputs", "Inputs"], ["outputs", "Outputs"], ["limits", "Assumptions and limits"]];
   return `${simulationMathHtml(workflow.id)}<details class="simulation-method-notes"><summary>Method notes, inputs and limitations</summary><div class="simulation-method-guide">${dynpy ? `<section class="simulation-method-model"><h3>Vehicle model</h3><p>DynPy evaluates four contact patches separately, including at 3 DOF. KinPy supplies corner geometry from suspension travel and rack position. Front and rear MF5.2 tire fits provide forces and moments with load, camber and combined-slip dependence. Aero uses ride-height maps.</p><p>3 DOF describes planar body motion with algebraic load transfer. 6 adds heave, roll and pitch. 10 adds wheel rotation. 14 adds unsprung vertical motion. A quasi-steady solve balances these equations at a condition. A transient run integrates the released states over time.</p></section>` : ""}${sections.map(([key, title]) => {
     const tag = key === "method" ? "ol" : "ul";
     return `<section class="simulation-method-${key}"><h3>${title}</h3><${tag}>${guide[key].map(text => `<li>${escapeHtml(text)}</li>`).join("")}</${tag}></section>`;
@@ -5765,7 +5746,7 @@ function simWorkflowMeta(workflow) {
       title: "Yaw moment diagram",
       summary: "Yaw moment and lateral acceleration across sideslip and steering.",
       sequence: ["Sideslip and steering grid"],
-      parameters: ["Automatic speed coverage; sideslip and steering grids"],
+      parameters: ["Resolution. 14DOF model and full vehicle speed range"],
       outputs: ["Yaw moment CSV and PDF report"],
     },
     "reduced-step-steer": {
@@ -5840,32 +5821,32 @@ function studyWorkflowGuide(workflow) {
     ggv: {
       title: "GGV Envelope",
       copy: "The speed grid and search bounds define the acceleration envelope calculation.",
-      steps: ["Vehicle selected", "Grid settings", "Envelope calculation"],
+
     },
     ymd: {
       title: "Yaw Moment Diagram",
       copy: "Sideslip, steering and speed grids define the lateral-acceleration and yaw-moment map.",
-      steps: ["Vehicle selected", "Map settings", "Map calculation"],
+
     },
     "vehicle-review": {
       title: "Vehicle Review",
       copy: "Report settings cover labels and envelope regeneration before assembly.",
-      steps: ["Vehicle selected", "Report settings", "Report generation"],
+
     },
     "standard-sens": {
       title: "Standard Sensitivity",
       copy: "The DOE sampler defines a sensitivity study using the Modelica vehicle.",
-      steps: ["Vehicle selected", "Sampler settings", "DOE evaluation"],
+
     },
     "envelope-sens": {
       title: "Envelope Sensitivity",
       copy: "This study uses the legacy tire-capacity and yaw models, not DynPy or its selected DOF.",
-      steps: ["Vehicle selected", "Sampler settings", "Study evaluation"],
+
     },
   }[workflow?.id] || {
     title: workflow?.label || "Study",
     copy: "Study settings define the analysis of the selected vehicle.",
-    steps: ["Vehicle selected", "Settings", "Results"],
+
   };
 }
 
@@ -5923,9 +5904,9 @@ function studyMetrics(workflow, data) {
   }
   if (workflow?.id === "ymd") {
     return [
-      studyMetric("Report reference", scalarLabel(configValue(data, "generation.speed_mps"), "m/s")),
-      studyMetric("Beta", `${scalarLabel(configValue(data, "generation.beta_min_deg"), "deg")} to ${scalarLabel(configValue(data, "generation.beta_max_deg"), "deg")}`),
-      studyMetric("Handwheel", `${scalarLabel(configValue(data, "generation.hwa_min_deg"), "deg")} to ${scalarLabel(configValue(data, "generation.hwa_max_deg"), "deg")}`),
+      studyMetric("Model", "14 DOF"),
+      studyMetric("Speed range", "Vehicle limit"),
+      studyMetric("Resolution", scalarLabel(configValue(data, "generation.resolution") || "standard")),
     ];
   }
   if (workflow?.id === "vehicle-review") {
@@ -6020,7 +6001,7 @@ function ymdFigureHtml(data) {
       <div class="ymd-grid">${cells}</div>
       <div class="ymd-zero-line"></div>
       <span class="ymd-label beta">Beta ${escapeHtml(arrayRangeLabel([configValue(data, "generation.beta_min_deg"), configValue(data, "generation.beta_max_deg")], "deg"))}</span>
-      <span class="ymd-label steer">Handwheel ${escapeHtml(arrayRangeLabel([configValue(data, "generation.hwa_min_deg"), configValue(data, "generation.hwa_max_deg")], "deg"))}</span>
+      <span class="ymd-label steer">Roadwheel ${escapeHtml(arrayRangeLabel([configValue(data, "generation.hwa_min_deg"), configValue(data, "generation.hwa_max_deg")], "deg"))}</span>
     </div>
   `;
 }
@@ -6927,7 +6908,7 @@ function renderSavedResultOutputs() {
     preview.innerHTML = `<div class="empty-state">Run a simulation to create downloadable archive files.</div>`;
     return;
   }
-  list.innerHTML = `<button type="button" class="ghost-button" data-edit-report="results">Edit report</button>` + result.files.map(outputItem).join("");
+  list.innerHTML = result.files.map(outputItem).join("");
   list.querySelectorAll("[data-file-path]").forEach((button) => {
     button.addEventListener("click", () => previewFile(button.dataset.filePath, button.dataset.fileKind, "study-preview"));
   });
@@ -7172,17 +7153,8 @@ function renderStudySetup(workflow) {
   const guide = studyWorkflowGuide(workflow);
   const title = document.getElementById("study-setup-title");
   const copy = document.getElementById("study-setup-copy");
-  const steps = document.getElementById("study-step-strip");
   if (title) title.textContent = guide.title;
   if (copy) copy.textContent = guide.copy;
-  if (steps) {
-    steps.innerHTML = guide.steps.map((step, index) => `
-      <div class="sim-step ${index === 1 ? "active" : ""}">
-        <span>${index + 1}</span>
-        <strong>${escapeHtml(step)}</strong>
-      </div>
-    `).join("");
-  }
   renderStudyConfigLibrary();
   renderStudyConfigForm();
 }
@@ -7338,19 +7310,21 @@ function renderSimConfigForm() {
     if (["racing-line", "lap-transient"].includes(selectedWorkflow()?.id) && field.path?.join(".") === "track.boundary_csv") return false;
     return !(selectedSimulation()?.ggv_source_id && (field.group === "Envelope" || field.path?.[0] === "model_dof"));
   });
-  const advancedGroups = new Set(["Numerics", "Execution", "Closed loop", "Fit"]);
-  const physical = fields.filter(field => !advancedGroups.has(field.group));
-  physical.sort((a, b) => (["Simulation", "Report"].indexOf(a.group) + 1) - (["Simulation", "Report"].indexOf(b.group) + 1));
-  const advanced = fields.filter(field => advancedGroups.has(field.group));
-  form.innerHTML = `${docsLink(workflowDocsUrl(selectedWorkflow()?.id), "Setup reference ↗")}<fieldset class="simulation-input-fields"${busy ? " disabled" : ""}>
-    ${fieldGroupSections(physical, "sim-config")}
-    ${advanced.length ? `<details class="component-details"><summary>Advanced</summary>${fieldGroupSections(advanced, "sim-config")}</details>` : ""}
-  </fieldset>`;
+  form.classList.add("analysis-setup");
+  const setupContext=globalThis.BobSimStudies?.setupContext()||[];
+  form.innerHTML = `${setupContext.length?BobSimForms.context(setupContext):''}${BobSimForms.analysis(fields, {
+    disabled: busy,
+    renderField: field => fieldControl({...field, coordinate: false, docsUrl: configGroupDocsUrl(field.group)}),
+  })}<details class="analysis-reference"><summary>Documentation</summary>${docsLink(workflowDocsUrl(selectedWorkflow()?.id), "Setup reference ↗")}</details>`;
   if (selectedWorkflow()?.id === "lap-qss") {
     const simulation = selectedSimulation();
-    form.innerHTML = `${docsLink(workflowDocsUrl(selectedWorkflow()?.id), "Setup reference ↗")}<div class="simulation-inputs-summary">${[["GGV", "ggv", simulation?.ggv_source_id, simulation?.ggv_input], ["Racing line", "racing-line", simulation?.racing_line_source_id, simulation?.racing_line_input]].map(([label, kind, source, input]) => `<section><h3>${label} <small>${escapeHtml(input?.status || "Unavailable")}</small></h3>${source ? `<button type="button" class="ghost-button" data-input-source="${escapeHtml(source)}">${escapeHtml(input?.name || label)}</button><button type="button" class="ghost-button" data-unlink-input="${kind}" aria-label="Unlink ${label}">×</button>` : ""}<p class="muted">${escapeHtml(source ? input?.message || "Linked result unavailable." : `A completed ${label} is required. Drag its Results onto this lap in the outline.`)}</p>${kind === "ggv" && input?.status === "Ready" ? `<p class="muted">${input.model_dof} DOF · ${formatPlotTick(input.power_limit_w / 1000)} kW. Vehicle, tires and power limit come from the GGV.</p>` : ""}</section>`).join("")}</div>`;
+    form.innerHTML = `${docsLink(workflowDocsUrl(selectedWorkflow()?.id), "Setup reference ↗")}<div class="simulation-inputs-summary">${[["GGV", "ggv", simulation?.ggv_source_id, simulation?.ggv_input], ["Racing line", "racing-line", simulation?.racing_line_source_id, simulation?.racing_line_input]].map(([label, kind, source, input]) => `<section><h3>${label} <small>${escapeHtml(input?.status || "Unavailable")}</small></h3>${source ? `<button type="button" class="ghost-button" data-input-source="${escapeHtml(source)}">${escapeHtml(input?.name || label)}</button><button type="button" class="ghost-button" data-unlink-input="${kind}" aria-label="Unlink ${label}">×</button>` : ""}<button type="button" class="ghost-button" data-connect-input="${kind}">${source ? "Change connection" : "Connect"}</button><p class="muted">${escapeHtml(source ? input?.message || "Linked result unavailable." : `Connect a ${label} simulation or create one.`)}</p>${kind === "ggv" && input?.status === "Ready" ? `<p class="muted">${input.model_dof} DOF · ${formatPlotTick(input.power_limit_w / 1000)} kW. Vehicle, tires and power limit come from the GGV.</p>` : ""}</section>`).join("")}</div>`;
     form.querySelectorAll("[data-input-source]").forEach(button => {
       button.onclick = () => workspaceAction(() => openSimulation(button.dataset.inputSource));
+    });
+    form.querySelectorAll("[data-connect-input]").forEach(button => {
+      button.disabled = busy;
+      button.onclick = () => workspaceAction(() => showSimulationInputPicker(simulation.id, button.dataset.connectInput));
     });
     form.querySelectorAll("[data-unlink-input]").forEach(button => {
       button.disabled = busy;
@@ -7487,7 +7461,7 @@ function updateSimConfigStatus() {
     status.textContent = "Loading run configuration.";
     return;
   }
-  status.textContent = state.dirtySimConfig ? "Unsaved changes" : "";
+  status.textContent = state.dirtySimConfig ? "Unsaved changes · saved when leaving setup" : "Saved";
   document.getElementById("apply-sim-config-btn").hidden = !state.dirtySimConfig;
 }
 
@@ -7610,9 +7584,13 @@ async function previewFile(path, kind, targetId = "preview") {
     return;
   }
   if (kind === "text" || kind === "json") {
-    const response = await fetch(`/files/${encodeURIComponent(path)}`);
-    const text = await response.text();
-    preview.innerHTML = `<pre class="log-view">${escapeHtml(text)}</pre>`;
+    const finish = window.BobSimActivity?.begin("Loading file…") || (() => {});
+    try {
+      const response = await fetch(`/files/${encodeURIComponent(path)}`);
+      if (!response.ok) throw new Error(response.statusText);
+      const text = await response.text();
+      preview.innerHTML = `<pre class="log-view">${escapeHtml(text)}</pre>`;
+    } finally { finish(); }
     return;
   }
   if (kind === "zip") {
@@ -7787,6 +7765,14 @@ async function startSelectedStudyWorkflow() {
 }
 
 function setView(view) {
+  const studyWorkspace=window.BobSimStudies;
+  if(studyWorkspace?.docked() && !studyWorkspace.switchingEditor() && !['study','standard','setup','replay','studies'].includes(view)){
+    studyWorkspace.leaveWorkspace(view);return;
+  }
+  if(view==='study' && studyWorkspace?.simulationScope() && !studyWorkspace.switchingEditor()){
+    studyWorkspace.returnFromLibrary().catch(error=>setSaveStatus(error.message));return;
+  }
+  if (state.view === "study" && view !== "study" && !window.BobSimStudies?.safeToLeave()) return;
   const edited = currentVehicleFormData();
   if (edited) applyVehicleDataToPayload(edited);
   state.view = view;
@@ -7795,18 +7781,23 @@ function setView(view) {
   renderMode();
   renderRailActions();
   if (view === "standard") renderStandard();
+  if (view === "study" && !studyWorkspace?.switchingEditor()) window.BobSimStudies?.open().catch(error => {
+    document.getElementById("study-message").textContent = error.message;
+  });
   if (view === "studies") renderStudies();
   if (["architecture", "setup"].includes(view)) renderSetup();
 }
 
 function toggleTheme() {
   state.dark = !state.dark;
-  localStorage.setItem("bobsim-theme", state.dark ? "dark" : "light");
-  document.body.classList.toggle("dark", state.dark);
+  window.BobSimTheme.apply(state.dark);
   renderThemeButton();
   drawVehicleFromForm();
   drawSuspensionPlotModal();
   drawGeometryPlotPanel();
+  drawArchitectureConnectionCanvas();
+  drawResultPlotCanvas();
+  document.dispatchEvent(new CustomEvent("bobsim-theme-change", {detail: {dark: state.dark}}));
 }
 
 function renderVehiclePreview(data) {
@@ -7829,9 +7820,12 @@ function travelEnabled() {
   return Boolean(state.travelActive && activeParameterArea().id === "hardpoints");
 }
 
-function travelStatus(message) {
+function travelStatus(message, failed = false) {
   const element = document.getElementById("travel-status");
-  if (element) element.textContent = message;
+  if (element) {
+    element.textContent = message;
+    element.classList.toggle("travel-error", failed);
+  }
 }
 
 function queueTravelPose(event = null) {
@@ -7845,9 +7839,10 @@ function queueTravelPose(event = null) {
   }));
   const key = JSON.stringify({ vehicle, pose });
   state.travelDesiredKey = key;
-  state.travelPending = { key, vehicle, pose };
+  state.travelPending = { key, vehicle, pose, generation: state.travelGeneration || 0 };
   const axis = event?.target?.id?.replace("travel-", "");
   if (["heave_mm", "roll_deg", "steer_deg"].includes(axis)) {
+    state.travelAxis = axis;
     state.travelDragging = true;
     const path = state.travelPaths?.get(travelPathKey(vehicle, pose, axis));
     if (path) {
@@ -7881,10 +7876,12 @@ async function refreshTravelPose() {
       state.travelPending = null;
       try {
         const payload = await api("/api/kinematics/travel", {
+          activity: false,
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ vehicle: request.vehicle, pose: request.pose }),
         });
-        if (!state.travelActive || !state.travelDesiredKey
+        if ((request.generation || 0) !== (state.travelGeneration || 0)
+            || !state.travelActive || !state.travelDesiredKey
             || JSON.stringify(JSON.parse(state.travelDesiredKey).vehicle) !== JSON.stringify(request.vehicle)) continue;
         if (state.travelDragging && state.travelPreviewKey === state.travelDesiredKey) continue;
         if (state.travelPreviewKey === request.key) {
@@ -7899,10 +7896,11 @@ async function refreshTravelPose() {
           : `Solved: ${p.heave_mm} mm heave · ${p.roll_deg}° roll · ${p.steer_deg}° pinion`);
         if (state.travelDesiredKey === request.key && !state.travelDragging) prepareTravelPaths(request.vehicle, p);
       } catch (error) {
-        if (!state.travelActive || state.travelDesiredKey !== request.key) continue;
+        if ((request.generation || 0) !== (state.travelGeneration || 0)
+            || !state.travelActive || state.travelDesiredKey !== request.key) continue;
         stopTravelAnimation();
         state.travelResult = null;
-        travelStatus(`Setup geometry shown. ${error.message}`);
+        travelStatus(`Travel unavailable: ${error.message}`, true);
       }
       drawVehicleFromForm();
     }
@@ -7918,23 +7916,48 @@ function travelPathKey(vehicle, pose, axis) {
 
 async function prepareTravelPaths(vehicle, pose, axes = ["heave_mm", "roll_deg", "steer_deg"]) {
   if (!state.travelPaths) state.travelPaths = new Map();
-  if (!state.travelPathRequests) state.travelPathRequests = new Map();
-  await Promise.all(axes.map(async axis => {
+  if (!state.travelPathQueue) state.travelPathQueue = new Map();
+  for (const axis of axes) {
     const key = travelPathKey(vehicle, pose, axis);
-    if (state.travelPaths.has(key) || state.travelPathRequests.has(key)) return;
-    state.travelPathRequests.set(key, true);
-    try {
-      const path = await api("/api/kinematics/travel", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ vehicle, pose, axis }),
-      });
-      state.travelPaths.set(key, path);
-      if (state.travelPaths.size > 24) state.travelPaths.delete(state.travelPaths.keys().next().value);
-    } catch (error) {
-      // Exact native poses remain available if a full travel range is infeasible.
-      console.debug("Travel sampling unavailable", axis, error.message);
-    } finally { state.travelPathRequests.delete(key); }
-  }));
+    if (!state.travelPaths.has(key) && state.travelPathRequest !== key) {
+      state.travelPathQueue.set(key, {vehicle, pose, axis, generation: state.travelGeneration || 0});
+    }
+  }
+  if (state.travelPathWorker) return state.travelPathWorker;
+  // One background trajectory at a time leaves capacity for the exact pose.
+  state.travelPathWorker = (async () => {
+    while (state.travelPathQueue.size) {
+      const entries = [...state.travelPathQueue];
+      const [key, request] = entries.find(([, item]) => item.axis === state.travelAxis) || entries[0];
+      state.travelPathQueue.delete(key);
+      const {vehicle, pose, axis, generation} = request;
+      if (!travelEnabled() || !state.travelDesiredKey || generation !== (state.travelGeneration || 0)) continue;
+      const desired = JSON.parse(state.travelDesiredKey);
+      if (travelPathKey(desired.vehicle, desired.pose, axis) !== key) continue;
+      state.travelPathRequest = key;
+      try {
+        const path = await api("/api/kinematics/travel", {
+          activity: false,
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ vehicle, pose, axis }),
+        });
+        state.travelPaths.set(key, path);
+        if (state.travelPaths.size > 24) state.travelPaths.delete(state.travelPaths.keys().next().value);
+        // A stationary thumb still needs a repaint when its preview becomes ready.
+        if (travelEnabled() && state.travelDragging && state.travelAxis === axis
+            && generation === (state.travelGeneration || 0) && state.travelDesiredKey) {
+          const current = JSON.parse(state.travelDesiredKey);
+          if (travelPathKey(current.vehicle, current.pose, axis) === key) {
+            queueTravelPose({target: {id: `travel-${axis}`}});
+          }
+        }
+      } catch (error) {
+        // Exact native poses remain available if a full travel range is infeasible.
+        console.debug("Travel sampling unavailable", axis, error.message);
+      } finally { state.travelPathRequest = null; }
+    }
+  })();
+  try { await state.travelPathWorker; } finally { state.travelPathWorker = null; }
 }
 
 function sampleTravelPath(path, value) {
@@ -8014,6 +8037,9 @@ function posedVehicleGeometry(model, data) {
 
 function wireTravelControls() {
   document.getElementById("travel-toggle").addEventListener("click", () => {
+    state.travelGeneration = (state.travelGeneration || 0) + 1;
+    state.travelPathQueue?.clear();
+    state.travelAxis = null;
     state.travelDragging = false;
     state.travelPreviewKey = null;
     state.travelActive = !state.travelActive;
@@ -8037,6 +8063,9 @@ function wireTravelControls() {
     });
   }
   document.getElementById("travel-reset").addEventListener("click", () => {
+    state.travelDragging = false;
+    state.travelPreviewKey = null;
+    state.travelAxis = null;
     for (const name of ["heave_mm", "roll_deg", "steer_deg"]) document.getElementById(`travel-${name}`).value = 0;
     queueTravelPose();
   });
@@ -8068,7 +8097,7 @@ function drawVehiclePreview(data) {
   const canvas = document.getElementById("vehicle-canvas");
   const area = activeParameterArea();
   syncPreviewModeControls(area);
-  if (!isKinematicPlotArea(area)) clearSuspensionPlotInteractionScene();
+  if (!isKinematicPlotArea(area) && area.visual !== "suspension") clearSuspensionPlotInteractionScene();
   const width = Math.max(1, canvas.clientWidth);
   const height = Math.max(1, canvas.clientHeight);
   const dpr = window.devicePixelRatio || 1;
@@ -12698,7 +12727,7 @@ function drawSeriesPanel(ctx, x, y, width, height, title, series, xLabel, yLabel
   });
 }
 
-function drawWheelGlyph(ctx, x, y, radius, angle, color) {
+function drawWheelGlyph(ctx, x, y, radius, angle, color, aspect = 0.72) {
   const palette = canvasPalette();
   ctx.save();
   ctx.translate(x, y);
@@ -12707,13 +12736,13 @@ function drawWheelGlyph(ctx, x, y, radius, angle, color) {
   ctx.strokeStyle = color || palette.muted;
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.ellipse(0, 0, radius * 0.72, radius, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, radius * aspect, radius, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
   ctx.strokeStyle = palette.line;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.ellipse(0, 0, radius * 0.36, radius * 0.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, radius * aspect * 0.5, radius * 0.5, 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 }
@@ -12722,6 +12751,7 @@ function drawSuspensionPreview(ctx, width, height, data) {
   drawPreviewGrid(ctx, width, height);
   const axle = state.suspensionAxle;
   const component = state.suspensionComponent;
+  if (component.startsWith("bearing-")) {drawBearingPreview(ctx, width, height, data, axle, component);return;}
   const title = `${humanizeToken(axle)} ${component === "stabar" ? "anti-roll bar" : component}`;
   drawCanvasText(ctx, title, 28, 30, { size: 18, weight: 780 });
   let table = nestedValue(data, [axle, "actuation", "shock", `${component}_table`, "table"]);
@@ -12736,6 +12766,86 @@ function drawSuspensionPreview(ctx, width, height, data) {
     { key: `${axle}-${component}` });
   const plotCharts = chart ? [chart] : [];
   state.suspensionPlotScene = plotCharts.length ? { charts: plotCharts } : null;
+}
+
+function bearingCurve(data, axle, kind, axis) {
+  const table = data[axle]?.wheel_compliance?.[`${kind}_tables`]?.[axis];
+  if (!Array.isArray(table) || table.length < 2) return [];
+  const scale = kind === "translation" ? 1000 : 180 / Math.PI;
+  const points = table.map(row => [Number(row[0])*scale, Number(row[1])]);
+  if(points.some((p,i)=>!p.every(Number.isFinite) || i && (p[0]<=points[i-1][0] || p[1]<=points[i-1][1])))return [];
+  const extend=(a,b,amount)=>[a[0]+amount,a[1]+amount*(b[1]-a[1])/(b[0]-a[0])];
+  const margin=(points.at(-1)[0]-points[0][0])*.15;
+  return [extend(points[0],points[1],-margin), ...points, extend(points.at(-1),points.at(-2),margin)];
+}
+
+function bearingCenterRate(data, axle, kind, axis) {
+  const rows=data[axle]?.wheel_compliance?.[`${kind}_tables`]?.[axis] || [];
+  const index=rows.findIndex(row=>Number(row[0])===0 && Number(row[1])===0);
+  if(index<0)return "—";
+  const slopes=[];
+  for(const i of [index-1,index])if(i>=0 && i<rows.length-1)slopes.push((rows[i+1][1]-rows[i][1])/(rows[i+1][0]-rows[i][0]));
+  const value=slopes.reduce((a,b)=>a+b,0)/slopes.length;
+  return `${formatPlotTick(value*(kind==="translation"?.001:1))} ${kind==="translation"?"N/mm":"N·m/rad"}`;
+}
+
+function drawBearingPreview(ctx, width, height, data, axle, component) {
+  const palette = canvasPalette(), rotation = component === "bearing-rotation";
+  const kind = rotation ? "rotation" : "translation";
+  const enabled = Boolean(data[axle]?.wheel_compliance?.enabled);
+  drawCanvasText(ctx, `${humanizeToken(axle)} wheel-bearing ${kind}`, 28, 30, {size:18, weight:780});
+  drawCanvasText(ctx, enabled ? "Elastic bearing · local wheel axes" : "Rigid bearing selected · elastic-law preview", 28, 54, {size:12, color:palette.muted});
+  const cx = width * 0.5, cy = 125;
+  // Rigid upright and control links; only the highlighted bearing is elastic.
+  ctx.save();ctx.lineWidth=4;ctx.strokeStyle=palette.muted;
+  ctx.beginPath();ctx.moveTo(cx-180,cy-55);ctx.lineTo(cx-72,cy-35);ctx.lineTo(cx-72,cy+35);ctx.lineTo(cx-180,cy+55);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(cx-72,cy);ctx.lineTo(cx-35,cy);ctx.stroke();
+  ctx.strokeStyle=palette.blue;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(cx-35,cy);
+  for(let i=0;i<8;i++)ctx.lineTo(cx-28+i*8,cy+(i%2?9:-9));
+  ctx.lineTo(cx+38,cy);ctx.stroke();
+  drawWheelGlyph(ctx,cx+65,cy,43,0,palette.muted,1);
+  drawCanvasText(ctx,"Rigid links / upright",cx-130,cy+82,{size:11,align:"center",color:palette.muted});
+  drawCanvasText(ctx,"Elastic bearing",cx,cy-65,{size:12,align:"center",color:palette.blue});
+  drawCanvasText(ctx,"Wheel",cx+122,cy,{size:11,color:palette.muted});
+  // Parallel tire spring and damper connect the wheel to its road contact.
+  const sx=cx+48, dx=cx+82, upper=cy+43, lower=cy+92;
+  ctx.strokeStyle=palette.blue;ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(sx,upper);ctx.lineTo(sx,upper+7);
+  for(let i=0;i<6;i++)ctx.lineTo(sx+(i%2?6:-6),upper+11+i*5);
+  ctx.lineTo(sx,lower);ctx.stroke();
+  ctx.strokeStyle=palette.red;ctx.beginPath();ctx.moveTo(dx,upper);ctx.lineTo(dx,upper+20);
+  ctx.moveTo(dx-8,upper+14);ctx.lineTo(dx-8,upper+34);ctx.lineTo(dx+8,upper+34);ctx.lineTo(dx+8,upper+14);
+  ctx.moveTo(dx-6,upper+20);ctx.lineTo(dx+6,upper+20);
+  ctx.moveTo(dx,upper+34);ctx.lineTo(dx,lower);ctx.stroke();
+  ctx.strokeStyle=palette.muted;ctx.beginPath();ctx.moveTo(sx-22,lower);ctx.lineTo(dx+22,lower);ctx.stroke();
+  drawCanvasText(ctx,"Vertical tire compliance",dx+32,upper+25,{size:11,color:palette.muted});
+  const origin=[width-115,cy], directions=[[-65,30],[55,22],[0,-65]], colors=[palette.red,palette.blue,palette.muted];
+  directions.forEach(([dx,dy],i)=>{
+    ctx.strokeStyle=colors[i];ctx.fillStyle=colors[i];ctx.lineWidth=2;
+    const [ox,oy]=origin, ex=ox+dx,ey=oy+dy,angle=Math.atan2(dy,dx);
+    ctx.beginPath();ctx.moveTo(ox,oy);ctx.lineTo(ex,ey);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(ex,ey);ctx.lineTo(ex-9*Math.cos(angle-.4),ey-9*Math.sin(angle-.4));ctx.lineTo(ex-9*Math.cos(angle+.4),ey-9*Math.sin(angle+.4));ctx.closePath();ctx.fill();
+    drawCanvasText(ctx,["X","Y","Z"][i],ex,ey-12,{size:12,weight:750,align:"center",color:colors[i]});
+    if(rotation){ctx.beginPath();ctx.ellipse(ox+dx*.65,oy+dy*.65,10,6,angle,0,Math.PI*1.6);ctx.stroke();}
+  });
+  ctx.restore();
+  const gap=12, top=255, rowHeight=(height-top-28-gap)/2;
+  const plotWidth=(width-56-gap*2)/3;
+  const charts="xyz".split("").map((axis,i)=>drawLinePanel(ctx,28+i*(plotWidth+gap),top,plotWidth,rowHeight,
+    `${axis.toUpperCase()} · k₀ ${bearingCenterRate(data,axle,kind,axis)}`,bearingCurve(data,axle,kind,axis),
+    rotation?"Angular deflection":"Displacement",rotation?"deg":"mm",rotation?"Moment":"Force",rotation?"N·m":"N",{key:`${axle}-${kind}-${axis}`})).filter(Boolean);
+  const tire=data[axle]?.tire || {}, secondWidth=(width-56-gap)/2;
+  for(const [i,law,label,xLabel,xUnit] of [[0,"spring","Vertical tire spring","Compression","mm"],[1,"damper","Vertical tire damper","Compression velocity","m/s"]]) {
+    const rate=Number(tire[law==="spring"?"vertical_stiffness_n_per_m":"vertical_damping_n_s_per_m"]);
+    const extent=law==="spring"?10:0.25, scale=law==="spring"?0.001:1;
+    const table=Number.isFinite(rate) && rate>=0 ? Array.from({length:41},(_,n)=>{
+      const x=law==="spring"?extent*n/40:extent*(n/20-1);
+      return [x,rate*x*scale];
+    }):[];
+    const chart=drawLinePanel(ctx,28+i*(secondWidth+gap),top+rowHeight+gap,secondWidth,rowHeight,label,table,xLabel,xUnit,"Force","N",{key:`${axle}-tire-${law}`});
+    if(chart)charts.push(chart);
+  }
+  state.suspensionPlotScene={charts};
 }
 
 function kinematicCurveDescriptors(payload) {
@@ -14870,6 +14980,9 @@ function wireEvents() {
   document.querySelectorAll(".rail-item").forEach((button) => {
     button.addEventListener("click", () => workspaceAction(async () => {
       await saveSimulationEdits();
+      if(window.BobSimStudies?.docked() && button.dataset.view!=='study'){
+        window.BobSimStudies.leaveWorkspace(button.dataset.view);return;
+      }
       setView(button.dataset.view);
     }));
   });
@@ -14917,61 +15030,25 @@ async function refreshFromStart() {
 
 wireEvents();
 refreshFromStart();
-setInterval(async () => {
-  if ((state.status?.jobs || []).some((job) => job.status === "running" || job.status === "queued")) {
-    state.status = await api("/api/status");
-    await refreshSavedResults();
+let jobPolling = false;
+async function pollActiveJobs() {
+  if (jobPolling || !(state.status?.jobs || []).some(job => ['running','queued'].includes(job.status))) return;
+  jobPolling = true;
+  try {
+    const previous = state.status.jobs;
+    const payload = await api('/api/jobs', {activity:false});
+    state.status.jobs = payload.jobs;
+    const completed = previous.some(job => ['running','queued'].includes(job.status)
+      && !payload.jobs.some(next => next.id === job.id && ['running','queued'].includes(next.status)));
+    if (completed) await refreshSavedResults({activity:false});
     renderTopbar();
     renderRailActions();
-    if (state.view === "studies") renderStudies();
-    else if (state.view === "standard") renderStandard();
-  }
-}, 2000);
-
-
-let nativeArtifactRequest = 0;
-async function refreshNativeArtifacts() {
-  const panel = document.getElementById("native-artifacts");
-  if (!panel || !state.vehiclePayload) return;
-  const request = ++nativeArtifactRequest;
-  try {
-    const payload = await api("/api/native/status", {
-      method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({vehicle: currentVehicleFormData()}),
-    });
-    if (request !== nativeArtifactRequest || !panel.isConnected) return;
-    panel.innerHTML = `<div class="native-artifacts-head"><h3>Simulation binaries</h3><span>Build once, reuse with each setup.</span></div><div class="native-artifact-grid">
-      ${payload.artifacts.map((item) => `<div class="native-artifact-row"><div><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.message)}</small></div>
-        <button class="ghost-button" type="button" data-native-build="${item.kind}" ${item.ready ? "disabled" : ""}>${item.ready ? "Ready" : "Build locally"}</button></div>`).join("")}</div>
-      <details><summary>Included components</summary><p>Electric battery–inverter–motor powertrain; double-wishbone suspension; MF52 tires; flat road; constant atmosphere; rigid powertrain mounts.</p></details>
-      <pre id="native-build-log" class="code-view" hidden></pre>`;
-    panel.querySelectorAll("[data-native-build]").forEach((button) => {
-      button.onclick = async () => {
-        const log = panel.querySelector("#native-build-log");
-        panel.querySelectorAll("button").forEach((b) => { b.disabled = true; });
-        log.hidden = false;
-        log.textContent = "Starting build…";
-        try {
-          const job = await api("/api/native/build", {
-            method: "POST", headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({vehicle: currentVehicleFormData(), kind: button.dataset.nativeBuild}),
-          });
-          state.selectedJobId = job.id;
-          let latest = job;
-          while (["queued", "running"].includes(latest.status)) {
-            await new Promise((resolve) => setTimeout(resolve, 1500));
-            latest = await api(`/api/jobs/${job.id}`);
-            if (panel.isConnected) log.textContent = latest.log || "Compiling…";
-          }
-          if (latest.returncode !== 0) throw new Error(latest.log || "Build failed");
-          await refreshNativeArtifacts();
-        } catch (error) {
-          log.textContent = error.message;
-          panel.querySelectorAll("button").forEach((b) => { b.disabled = false; });
-        }
-      };
-    });
+    if (state.view === 'studies') renderStudies();
+    // Polling must not replace a form, its focus, or unsaved simulation inputs.
+    if (completed && state.view === 'standard' && !state.dirtySimConfig
+        && !document.getElementById('simulation-detail')?.contains(document.activeElement)) renderStandard();
   } catch (error) {
-    panel.textContent = error.message;
-  }
+    console.warn('Could not refresh job progress; retrying on the next poll', error);
+  } finally {jobPolling = false;}
 }
+setInterval(pollActiveJobs, 2000);
