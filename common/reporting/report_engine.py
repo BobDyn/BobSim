@@ -32,8 +32,11 @@ def _downsample_frame(frame, max_points):
     return frame.iloc[::step, :]
 
 
-def _raw_time_series_frame(path, max_points, max_abs_value=DEFAULT_RAW_TIME_SERIES_ABS_LIMIT):
-    data = pd.read_csv(path)
+def _raw_time_series_frame(path, max_points, max_abs_value=DEFAULT_RAW_TIME_SERIES_ABS_LIMIT, signals=None):
+    # Replay coordinates share the CSV but are not analysis plots. Older result
+    # files without a declared signal list retain the original all-column behavior.
+    selected = None if signals is None else set(signals) | {"time", "Time", "t"}
+    data = pd.read_csv(path, usecols=None if selected is None else lambda name: name in selected)
     if data.empty:
         return pd.DataFrame(), None, []
     numeric = data.apply(pd.to_numeric, errors="coerce").dropna(axis=1, how="all")
@@ -67,7 +70,8 @@ def _add_raw_time_series_appendix(pdf, result, config):
         path = _case_result_path(case)
         if path is None:
             continue
-        frame, time_column, signals = _raw_time_series_frame(path, max_points, max_abs_value)
+        frame, time_column, signals = _raw_time_series_frame(
+            path, max_points, max_abs_value, signals=case.get("_report_signals"))
         if frame.empty or not signals:
             continue
         x = frame[time_column] if time_column else pd.Series(range(len(frame)), index=frame.index)
