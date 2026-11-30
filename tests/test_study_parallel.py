@@ -1,0 +1,143 @@
+"""Resource admission, independent study cases, and cancellation ownership."""
+import copy
+import threading
+
+import pytest
+
+from app import studies, study_workers
+from app.jobs import JobStore
+from common import compute_budget
+
+
+def test_budget_reserves_memory_and_caps_nested_pools(monkeypatch):
+    monkeypatch.setattr(compute_budget.os, 'process_cpu_count', lambda: 16)
+    monkeypatch.setattr(compute_budget, 'available_memory', lambda: 5 * compute_budget.GIB)
+    monkeypatch.setenv('BOBSIM_MAX_WORKERS', '8')
+    assert compute_budget.worker_budget(100)['workers'] == 2
+    monkeypatch.setenv('BOBSIM_MAX_WORKERS', '1')
+    assert compute_budget.worker_budget(100)['workers'] == 1
+    monkeypatch.setattr(compute_budget, 'available_memory', lambda: None)
+    assert compute_budget.worker_budget(100)['workers'] == 1
+
+
+def test_cancel_stops_every_worker_and_a_late_registration(monkeypatch):
+    jobs = JobStore(1000)
+    job = jobs.create('study', 'study', [])
+    stopped = []
+    monkeypatch.setattr(jobs, '_stop_process', stopped.append)
+    jobs.set_process(job['id'], 'one', slot='one')
+    jobs.set_process(job['id'], 'two', slot='two')
+    jobs.set_process(job['id'], None, slot='one')
+    jobs.cancel(job['id'])
+    jobs.set_process(job['id'], 'late', slot='three')
+    assert stopped == ['two', 'late']
+
+
+def test_scheduler_overlaps_cases_and_waits_before_shared_work(tmp_path, monkeypatch):
+    jobs = JobStore(1000)
+    job = jobs.create('study', 'study', [])
+    monkeypatch.setattr(studies.actions, 'JOBS', jobs)
+    monkeypatch.setattr(studies, '_write', lambda *args: None)
+    monkeypatch.setattr(studies, '_path', lambda _: tmp_path / 'study.json')
+    plan = {'workers': 2, 'cpu_threads': 8, 'available_memory_bytes': 12 * compute_budget.GIB,
+            'reserved_memory_bytes': 2 * compute_budget.GIB, 'memory_per_worker_bytes': compute_budget.GIB}
+    monkeypatch.setattr(studies, 'worker_budget', lambda _: plan)
+    monkeypatch.setattr(studies, '_prepare_binary', lambda *args: None)
+    barrier = threading.Barrier(2)
+    finished = []
+    def execute(vehicle, analysis, job_id, label):
+        barrier.wait(timeout=3)  # Fails if execution is serialized.
+        finished.append(label)
+        if label == 'bad':
+            raise RuntimeError('solver evidence')
+        return {'id': label}
+    monkeypatch.setattr(study_workers, 'execute', execute)
+    def serial(*args):
+        assert len(finished) == 2
+        return {'id': 'dependent'}
+    monkeypatch.setattr(studies, '_serial_case', serial)
+    batch = {'vehicles': [{'id': 'v', 'vehicle': {}}],
+             'analyses': [{'id': 'a', 'workflow_id': 'four-post'}, {'id': 'b', 'workflow_id': 'lap-qss'}],
+             'cases': [{'vehicle_id': 'v', 'analysis_id': a, 'label': label, 'status': 'queued'}
+                       for a, label in [('a', 'good'), ('a', 'bad'), ('b', 'dependent')]]}
+    studies._run_cases({'id': 'study'}, batch, job['id'])
+    assert [c['status'] for c in batch['cases']] == ['succeeded', 'failed', 'succeeded']
+    assert 'solver evidence' in batch['cases'][1]['error']
+    assert all(c['duration_s'] >= 0 for c in batch['cases'])
+
+
+def test_cancellation_does_not_dispatch_queued_cases(tmp_path, monkeypatch):
+    jobs = JobStore(1000)
+    job = jobs.create('study', 'study', [])
+    jobs.cancel(job['id'])
+    monkeypatch.setattr(studies.actions, 'JOBS', jobs)
+    monkeypatch.setattr(studies, '_write', lambda *args: None)
+    monkeypatch.setattr(studies, '_path', lambda _: tmp_path / 'study.json')
+    monkeypatch.setattr(study_workers, 'execute', lambda *args: pytest.fail('Cancelled case dispatched'))
+    batch = {'cases': [{'status': 'queued'}]}
+    studies._run_cases({'id': 'study'}, batch, job['id'])
+    assert batch['cases'][0]['status'] == 'cancelled'
+
+
+def test_neutral_axles_do_not_share_mutable_calibration(tmp_path, monkeypatch):
+    from app import native_balance
+    vehicle = {'front': {'actuation': {'shock': {'free_length_m': .2}}},
+               'rear': {'actuation': {'shock': {'free_length_m': .3}}}}
+    original = copy.deepcopy(vehicle)
+    monkeypatch.setattr(native_balance, 'worker_budget', lambda *args, **kwargs: {'workers': 2})
+    monkeypatch.setattr(native_balance, '_sprung_corner_loads', lambda _: {'front': (1, 1), 'rear': (1, 1)})
+    monkeypatch.setattr(native_balance.native_artifacts, 'architecture', lambda _: {})
+    monkeypatch.setattr(native_balance.native_artifacts, 'artifact_dir', lambda *args: tmp_path)
+    barrier = threading.Barrier(2)
+    observed = []
+    def solve(targets, length, evaluate):
+        # Inspect the closure's independent vehicle without invoking native binaries.
+        current = evaluate.__closure__[evaluate.__code__.co_freevars.index('local_vehicle')].cell_contents
+        current['sentinel'] = length
+        barrier.wait(timeout=3)
+        assert current['sentinel'] == length
+        observed.append(current)
+        return length, {'residuals_n': [0, 0]}, []
+    monkeypatch.setattr(native_balance, 'solve', solve)
+    effective, _ = native_balance.calibrate(vehicle, tmp_path)
+    assert vehicle == original == effective
+    assert observed[0] is not observed[1]
+
+
+def test_worker_archive_ids_cannot_collide(tmp_path, monkeypatch):
+    from app import data_services as data
+    monkeypatch.setattr(data, 'ROOT', tmp_path)
+    paths = []
+    for name in ('a' * 32, 'b' * 32):
+        monkeypatch.setenv('BOBSIM_RUN_ROOT', str(tmp_path / name))
+        paths.append(data._unique_result_dir('identical-label').name)
+    assert paths[0] != paths[1]
+
+
+def test_worker_snapshots_external_tires_and_confines_outputs(tmp_path, monkeypatch):
+    import json
+    from app import runtime, native_preparation
+    external = tmp_path / 'tires'
+    external.mkdir()
+    (external / 'tire.tir').write_text('FZ0 = 1000')
+    root = tmp_path / 'workspace'
+    root.mkdir()
+    monkeypatch.setattr(study_workers.data, 'ROOT', root)
+    monkeypatch.setattr(runtime, 'APP_SEED_RUNTIME_PATHS', ())
+    monkeypatch.setattr(native_preparation, 'required_kinds', lambda _: ())
+    monkeypatch.setattr(study_workers.native_artifacts, 'architecture', lambda _: {})
+    vehicle = {'paths': {'tire_templates': external.as_posix()}, 'brake': {'front_bias': .4}}
+    original = copy.deepcopy(vehicle)
+    analysis = {'workflow_id': 'four-post', 'config_text': 'report:\n  output_path: results/report.pdf\n'}
+    first = study_workers.stage(vehicle, analysis)
+    vehicle['brake']['front_bias'] = .6
+    second = study_workers.stage(vehicle, analysis)
+    assert first != second
+    assert (first / 'common/tire_templates/tire.tir').read_text() == 'FZ0 = 1000'
+    request = json.loads((first / 'request.json').read_text())
+    assert request['vehicle']['brake']['front_bias'] == .4
+    assert json.loads((second / 'request.json').read_text())['vehicle']['brake']['front_bias'] == .6
+    assert vehicle['paths'] == original['paths']
+    assert not (root / 'vehicle.yml').exists()
+    with pytest.raises(ValueError, match='outputs must stay inside'):
+        study_workers.stage(vehicle, {**analysis, 'config_text': 'report:\n  output_path: ../../shared.pdf\n'})

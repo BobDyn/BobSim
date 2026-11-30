@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from common.differentials import DEFAULTS as DIFFERENTIAL_DEFAULTS
+
 from app.contracts import (
     ActionSpec,
     BuildTargetSpec,
@@ -54,7 +56,7 @@ STABAR_BELLCRANK_ORDER_CHOICES = ("rod", "shock", "stabar")
 POWERTRAIN_IMPLEMENTATIONS = (
     {
         "id": "EVBatInvMotDiff",
-        "label": "EV battery/VCU/inverter/motor/differential",
+        "label": "SingleMotorTransmission",
         "status": "implemented",
         "components": ("Battery", "VCU", "Inverter", "Motor", "Differential"),
     },
@@ -99,13 +101,9 @@ POWERTRAIN_DEFAULTS: dict[str, dict[str, Any]] = {
             "finalDriveRatio": 3.31,
             "diffInputRotorJ": 0.04,
             "diff_use_lsd": True,
-            "diff_driveSideTorqueSign": 1,
-            "diff_T_preload": 20,
-            "diff_lockFractionAccel": 0.35,
-            "diff_lockFractionDecel": 0.15,
+            **DIFFERENTIAL_DEFAULTS,
             "diff_T_capacity_max": 1000,
             "diff_clutchEffectiveRadius": 1.0,
-            "diff_kineticFrictionRatio": 0.85,
             "diff_w_transition": 1.0,
             "diff_c_viscous": 0.05,
             "halfshaftLeftC": 15_000,
@@ -151,7 +149,6 @@ VEHICLE_FIELDS: tuple[FieldSpec, ...] = (
            choices=("Outboard", "Inboard")),
     _field("architecture.rear_brakes", "Rear brake placement", kind="select", group="Architecture",
            choices=("Outboard", "Inboard", "DifferentialInput")),
-    _field("architecture.rotor_effects", "Spatial rotor mechanics", kind="boolean", group="Architecture"),
     _field("native.halfshaft_inertia_kg_m2", "Halfshaft rotating inertia", kind="number",
            group="Native driveline", unit="kg m²",
            help_text="Real rotating inertia per shaft. Starts at the BobLib reference value; "
@@ -213,6 +210,12 @@ VEHICLE_FIELDS: tuple[FieldSpec, ...] = (
         group="Driveline",
         unit="kg m2",
     ),
+    _field("powertrain.pDriveline.diff_driveTorqueBiasRatio", "Drive torque-bias ratio",
+           kind="number", group="Driveline",
+           help_text="Maximum high/low output torque ratio during drive; generic default 3:1."),
+    _field("powertrain.pDriveline.diff_coastTorqueBiasRatio", "Coast torque-bias ratio",
+           kind="number", group="Driveline",
+           help_text="Maximum high/low output torque ratio during coast; 1:1 means no bias."),
     _field("powertrain.pDriveline.diff_use_lsd", "Use LSD", kind="boolean", group="Driveline"),
     _field(
         "powertrain.pDriveline.diff_driveSideTorqueSign",
@@ -220,7 +223,9 @@ VEHICLE_FIELDS: tuple[FieldSpec, ...] = (
         kind="integer",
         group="Driveline",
     ),
-    _field("powertrain.pDriveline.diff_T_preload", "LSD preload torque", kind="number", group="Driveline", unit="N m"),
+    _field("powertrain.pDriveline.diff_T_preload", "Plate preload transfer torque",
+           kind="number", group="Driveline", unit="N m",
+           help_text="Zero-input clutch transfer torque; output torque difference is twice this value."),
     _field("powertrain.pDriveline.diff_lockFractionAccel", "Accel lock fraction", kind="number", group="Driveline"),
     _field("powertrain.pDriveline.diff_lockFractionDecel", "Decel lock fraction", kind="number", group="Driveline"),
     _field(
@@ -373,46 +378,19 @@ VEHICLE_FIELDS: tuple[FieldSpec, ...] = (
 
 
 def _wheel_compliance_fields(axle: str, label: str) -> tuple[FieldSpec, ...]:
-    group = f"{label} compliance"
-    planned = "Planned BobLib compliance input."
+    group = f"{label} wheel bearing"
+    base = f"{axle}.wheel_compliance"
     return (
-        _field(
-            f"{axle}.compliances.wheel_center_x_per_fx_m_per_n",
-            "Wheel center X / Fx",
-            kind="number",
-            group=group,
-            unit="m/N",
-            disabled=True,
-            placeholder=planned,
-        ),
-        _field(
-            f"{axle}.compliances.wheel_center_y_per_fy_m_per_n",
-            "Wheel center Y / Fy",
-            kind="number",
-            group=group,
-            unit="m/N",
-            disabled=True,
-            placeholder=planned,
-        ),
-        _field(
-            f"{axle}.compliances.toe_per_mz_rad_per_n_m",
-            "Toe / Mz",
-            kind="number",
-            group=group,
-            unit="rad/(N m)",
-            disabled=True,
-            placeholder=planned,
-        ),
-        _field(
-            f"{axle}.compliances.camber_per_fy_rad_per_n",
-            "Camber / Fy",
-            kind="number",
-            group=group,
-            unit="rad/N",
-            disabled=True,
-            placeholder=planned,
-        ),
+        _field(f"{base}.enabled", "Enable wheel-bearing compliance", kind="boolean", group=group,
+               help_text="Six-axis elasticity between upright and wheel. Requires a compatible architecture binary."),
+        *(_field(f"{base}.{kind}_tables.{axis}", f"{axis.upper()} {label}",
+                 kind="auto", group=group,
+                 help_text="Signed SI deflection/load table. Include (0,0); deflection and load must increase. "
+                           "Linear interpolation and end-segment extrapolation; maximum 64 points.")
+          for kind, label in (("translation", "force–displacement"), ("rotation", "moment–angle"))
+          for axis in "xyz"),
     )
+
 
 
 def _hardpoint_fields(axle: str, label: str) -> tuple[FieldSpec, ...]:
@@ -739,6 +717,8 @@ BASE_CONFIG_SPECS: dict[str, ConfigSpec] = {
             _field("generation.model_dof", "Model DOF", kind="select", group="Model",
                    choices=("3", "6", "10", "14"),
                    help_text="DynPy generalized coordinates: 3, 6, 10, or 14."),
+            _field("report.reference_speed_mps", "Reference speed", kind="number", group="Summary", unit="m/s",
+                   help_text="Speed for reference metrics; does not change the automatic speed grid."),
         ),
     ),
     "ymd": ConfigSpec(
@@ -748,18 +728,21 @@ BASE_CONFIG_SPECS: dict[str, ConfigSpec] = {
         path="simulations/envelope/ymd/ymd_config.yml",
         workflow_id="ymd",
         fields=(
-            _field("generation.model_dof", "Model DOF", kind="select", group="Model",
-                   choices=("14",), disabled=True,
-                   help_text="YMD uses the 14DOF equilibrium model."),
+            _field("generation.resolution", "Resolution", kind="select", group="Simulation",
+                   choices=("quick", "standard", "fine", "custom"),
+                   help_text="Full velocity range in every mode. Quick: 21 × 21; standard: 31 × 31; "
+                             "fine: 61 × 61 angular samples per speed. Finer grids better resolve narrow features."),
+            _field("generation.beta_min_deg", "Minimum sideslip", kind="number", group="Numerics", unit="deg"),
+            _field("generation.beta_max_deg", "Maximum sideslip", kind="number", group="Numerics", unit="deg"),
+            _field("generation.hwa_min_deg", "Minimum roadwheel steer", kind="number", group="Numerics", unit="deg"),
+            _field("generation.hwa_max_deg", "Maximum roadwheel steer", kind="number", group="Numerics", unit="deg"),
+            _field("generation.beta_points", "Custom sideslip samples", kind="integer", group="Numerics",
+                   help_text="Used only with Custom resolution."),
+            _field("generation.hwa_points", "Custom steering samples", kind="integer", group="Numerics",
+                   help_text="Used only with Custom resolution."),
             _field("generation.speed_mps", "Report reference speed", kind="number", group="Report", unit="m/s",
-                   help_text="Selects the nearest computed slice; the full vehicle speed range is always solved."),
-            _field("generation.beta_min_deg", "Min beta", kind="number", group="Generation", unit="deg"),
-            _field("generation.beta_max_deg", "Max beta", kind="number", group="Generation", unit="deg"),
-            _field("generation.beta_points", "Beta points", kind="integer", group="Generation"),
-            _field("generation.hwa_min_deg", "Min roadwheel", kind="number", group="Generation", unit="deg"),
-            _field("generation.hwa_max_deg", "Max roadwheel", kind="number", group="Generation", unit="deg"),
-            _field("generation.hwa_points", "Roadwheel points", kind="integer", group="Generation"),
-            _field("report.enabled", "Report enabled", kind="boolean", group="Report"),
+                   help_text="Nearest solved slice in the PDF. Explore every speed with the Results slider."),
+            _field("report.enabled", "Export report", kind="boolean", group="Report"),
             _field("report.title", "Title", kind="string", group="Report"),
         ),
     ),

@@ -6,6 +6,7 @@ from typing import Any
 
 from app import modelica_generator as generator
 from common.native_artifacts import validate_overrides
+from common.differentials import calibration as differential_calibration
 
 
 def flatten(prefix: str, value: Any) -> dict:
@@ -53,6 +54,16 @@ def vehicle_overrides(vehicle: dict, manifest: dict, root: Path) -> dict:
             ("tire.wheel.vertical", generator._tire_z_assignments(side, data)),
         ):
             requested.update(assignments(prefix + "." + suffix, values))
+        compliance = data.get("wheel_compliance", {})
+        if compliance.get("enabled"):
+            from common.bearing_curves import bearing_table, center_stiffness
+            for law in ("translation", "rotation"):
+                for i, axis in enumerate("xyz", 1):
+                    rows = bearing_table(compliance, law, axis)
+                    base = f"{prefix}.tire.wheel.compliance.{law}"
+                    requested[f"{base}Stiffness[{i}]"] = center_stiffness(rows)
+                    requested[f"{base}{axis.upper()}Points"] = len(rows)
+                    requested.update(flatten(f"{base}{axis.upper()}Table", rows + [[0., 0.]] * (64 - len(rows))))
         for curve in ("spring", "damper"):
             rows = data["actuation"]["shock"][curve + "_table"]["table"]
             if len(rows) > 64:
@@ -82,12 +93,9 @@ def vehicle_overrides(vehicle: dict, manifest: dict, root: Path) -> dict:
                     continue
                 requested.update(flatten(f"pVehicle.{new}.{key}", value))
         legacy = vehicle["powertrain"]["pDriveline"]
-        mapping = {"finalDriveRatio": "transmission.gearRatio", "diffInputRotorJ": "driveline.inputInertia",
-                   "diff_T_preload": "driveline.differential.preloadTorque",
-                   "diff_driveSideTorqueSign": "driveline.differential.driveSideTorqueSign",
-                   "diff_lockFractionAccel": "driveline.differential.driveLockingFraction",
-                   "diff_lockFractionDecel": "driveline.differential.coastLockingFraction",
-                   "diff_kineticFrictionRatio": "driveline.differential.slidingFrictionRatio"}
+        mapping = {"finalDriveRatio": "transmission.gearRatio", "diffInputRotorJ": "driveline.inputInertia"}
+        for member, value in differential_calibration(vehicle).items():
+            requested["pVehicle.driveline.differential." + member] = value
         for old, new in mapping.items():
             requested["pVehicle." + new] = legacy[old]
         for suffix in ("C",):
@@ -121,6 +129,9 @@ def vehicle_overrides(vehicle: dict, manifest: dict, root: Path) -> dict:
         meta = manifest["structural"].get(name) or manifest["derived"].get(name)
         # A fixed field is acceptable only if the requested value exactly matches the artifact.
         if meta and str(value).lower() == str(meta.get("start", "")).lower():
+            continue
+        if ".compliance." in name and "Stiffness[" in name:
+            # Compatibility seeds only; actual table and neutral damping are authoritative.
             continue
         if kind.startswith("knc-") and any(part in name for part in
                                             (".damper", ".wheelD", ".rimR0", ".rimWidth")):

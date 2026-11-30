@@ -292,6 +292,10 @@ def test_desktop_embedded_webview_sanitizes_pyinstaller_library_env(
 
 
 def test_desktop_reports_missing_openmodelica_without_running_builds(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import native_preparation
+    monkeypatch.setattr(native_preparation, "missing", lambda *_: [
+        {"kind": "maneuver", "label": "Maneuvers"},
+    ])
     clear_openmodelica_settings(monkeypatch)
     monkeypatch.setattr(app, "FROZEN_APP", True)
     monkeypatch.setattr(app.shutil, "which", lambda _name: None)
@@ -308,9 +312,9 @@ def test_desktop_reports_missing_openmodelica_without_running_builds(monkeypatch
     workflow = next(workflow for workflow in app.WORKFLOWS if workflow.id == "ramp-steer")
     workflow_json = app.workflow_payload(workflow)
     assert workflow_json["available"] is False
-    assert workflow_json["unavailable_reason"] == payload["reason"]
+    assert "Configure OpenModelica" in workflow_json["unavailable_reason"]
 
-    with pytest.raises(RuntimeError, match="OpenModelica was not auto-detected"):
+    with pytest.raises(RuntimeError, match="Configure OpenModelica"):
         app.start_workflow("ramp-steer")
 
 
@@ -856,7 +860,7 @@ def test_subprocess_action_uses_utf8_replacement_stdio(
     assert "\U0001f4ca ok" in job_state["log"]
 
 
-def test_standard_run_action_fails_cleanly_when_vehicle_sim_is_missing(
+def test_standard_run_action_fails_cleanly_when_vehicle_config_is_missing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -876,8 +880,7 @@ def test_standard_run_action_fails_cleanly_when_vehicle_sim_is_missing(
     job_state = app.JOBS.get(job["id"])
     assert job_state is not None
     log = job_state["log"]
-    assert "VehicleSim is not built yet" in log
-    assert "simulations/mbd/BuildBobLib/VehicleSim" in log
+    assert "Save a valid vehicle configuration" in log
 
 
 def test_modelica_runner_accepts_exe_suffix(tmp_path: Path) -> None:
@@ -1153,7 +1156,7 @@ def test_app_can_switch_direct_vehicle_to_bellcrank_actuation_defaults(
     rear_actuation = saved["rear"]["actuation"]
     assert saved["architecture"] == {
         "front": "bellcrank_stabar", "rear": "direct", "differential": "ClutchLSD",
-        "front_brakes": "Outboard", "rear_brakes": "Outboard", "rotor_effects": False,
+        "front_brakes": "Outboard", "rear_brakes": "Outboard",
     }
     assert front_actuation["bellcrank"]["pickups_m"]["stabar"]
     assert front_actuation["stabar"]["arm_end_m"]
@@ -1617,6 +1620,8 @@ def test_app_can_save_active_simulation_results(tmp_path: Path, monkeypatch: pyt
         "Metrics",
         "Signal Archive",
         "Run Description",
+        "Study Metrics",
+        "Study Results",
     ]
     assert all((tmp_path / file["path"]).is_file() for file in saved["files"])
     signal_archive = next(file for file in saved["files"] if file["label"] == "Signal Archive")
