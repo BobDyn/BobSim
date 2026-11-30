@@ -345,3 +345,27 @@ The early Longhorn Racing Electric transient prototypes inspired the model
 ladder and state-count convention, but BobSim's implementation is original.
 The linked repository has no license file, and its incomplete source was not
 copied.
+
+## YMD interactive setup and reuse
+
+YMD Setup exposes a resolution preset and report controls. New configurations
+default to Quick; saved configurations without a preset use Standard. The 14DOF model and
+nine positive speeds through the drivetrain limit are fixed. Standard uses
+31 × 31 angular samples per speed (8,649 points total); Quick uses 21 × 21,
+and Fine retains 61 × 61. Advanced contains the sideslip/roadwheel ranges and
+Custom point counts. Presets change angular sampling, not tolerances, the speed
+range, model fidelity, or rejection rules. Use Fine to assess narrow features
+and boundary convergence; a coarser carpet does not certify the complete limit.
+
+Up to nine processes solve independent speed slices, starting higher speeds first. Progress reports completed
+slices. The file-backed workflow stores completed numeric slices under
+`app/user_data/cache/ymd`, keyed by vehicle contents, tire files, physical/numerical
+settings, solver sources and NumPy/SciPy versions. Unchanged reruns and report-only
+edits reuse those slices. Interrupted runs retain completed slices; damaged files
+are recomputed. Unversioned frozen builds currently disable this disk cache.
+
+The 14DOF contact loads already follow tire compression, so force evaluation
+skips the identity algebraic load iteration. YMD caches identical cold neutral
+retries within each speed slice; it does not reuse rejected neighbors as new
+continuation seeds. Both changes preserve the underlying equations and acceptance
+criteria. `solver_attempts` counts actual equation solves, excluding cached retries.
