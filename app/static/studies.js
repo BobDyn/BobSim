@@ -22,11 +22,15 @@
   const nativeActive=()=>study?.result_sets?.find(r=>r.kind==='native'&&['queued','running'].includes(r.status));
   const executionActive=()=>Boolean(busy()||nativeActive());
   function runSelection(){
-    if(!runSelections.has(study.id))runSelections.set(study.id,{vehicles:runCount()>0,native:Boolean(study.operating_points)});
-    return runSelections.get(study.id);
+    const ids=BobSimStudyPlan.present(study).analyses.map(a=>a.id);
+    if(!runSelections.has(study.id))runSelections.set(study.id,{analyses:ids,knownIds:ids});
+    const selection=runSelections.get(study.id);
+    selection.analyses=[...selection.analyses.filter(id=>ids.includes(id)),...ids.filter(id=>!selection.knownIds.includes(id))];
+    selection.knownIds=ids;
+    return selection;
   }
   const planIdentity=value=>JSON.stringify({analyses:value.analyses,vehicles:value.vehicles.map(v=>({id:v.id,name:v.name,changes:v.changes})),
-    cases:value.run_plan,native:value.operating_points&&{source_id:value.operating_points.source_id,speeds:value.operating_points.speeds,workers:value.operating_points.workers}});
+    cases:value.run_plan,native:value.operating_points&&{enabled:value.operating_points.enabled,source_id:value.operating_points.source_id,speeds:value.operating_points.speeds,workers:value.operating_points.workers}});
   function resultAnalyses() {
     const entries=new Map();
     for(const batch of study.batches)for(const analysis of batch.analyses)entries.set(analysis.id,analysis);
@@ -183,7 +187,7 @@
       $('#study-picker').innerHTML = options(catalog.studies.map(s => [s.id,s.name]), study.id);
     }
     $('#study-title').textContent = study?.name || 'Study';
-    $('#study-subtitle').textContent = study ? `${study.vehicles.length} vehicles · ${study.analyses.length + (study.operating_points ? 1 : 0)} simulations · ${runCount()} configured cases` : 'No study selected.';
+    $('#study-subtitle').textContent = study ? `${study.vehicles.length} vehicles · ${study.analyses.length + (BobSimStudyPlan.configured(study) ? 1 : 0)} simulations · ${runCount()} configured cases` : 'No study selected.';
     renderOutline();renderRunState();
     dialog.querySelectorAll('[data-study-tab]').forEach(button => {button.classList.toggle('active', button.dataset.studyTab === (['run','results'].includes(tab)?tab:'vehicles')); button.disabled = !study;if(button.closest('.study-workflow-nav')){if(button.classList.contains('active'))button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}});
     if(tab !== 'operating' || creating || !study) window.BobSimOperatingPoints?.hide();
@@ -205,7 +209,7 @@
     if(study.operating_points){const data=await api('/api/operating-points',{activity:false});sources=data.sources;}
     const {mount}=await import('/static/dist/study.js');
     if(tab!=='run'||study.id!==identity||host.hidden)return;
-    runReview=mount(host,{study,selection:runSelection(),sources});
+    runReview=mount(host,{study:BobSimStudyPlan.present(study,sources),selection:runSelection()});
     renderRunState();
   }
   async function cancelBatch() {
@@ -215,7 +219,7 @@
   async function launchStudy(){
     if(launchPending||executionActive()||tab!=='run')return;
     const selection={...runSelection()},reviewed=planIdentity(study),identity=study.id,started=[];
-    if(!selection.vehicles&&!selection.native)return;
+    if(!selection.analyses.length)return;
     launchPending=true;renderRunState();
     try{
       await saveEditors();
@@ -223,17 +227,19 @@
       if(planIdentity(latest)!==reviewed){study=latest;await renderRunReview();throw Error('Study setup changed. Review the updated run plan before starting.');}
       study=latest;
       const send=(path,body)=>api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-      if(selection.vehicles&&(study.run_plan.error||!study.run_plan.cases.length))throw Error(study.run_plan.error||'No vehicle cases are configured.');
+      const cases=BobSimStudyPlan.selectedCases(study,selection);
+      if(cases.length&&study.run_plan.error)throw Error(study.run_plan.error);
       // Register the independent compiled sweep before the vehicle batch reserves
       // the shared workspace. Both keep their existing worker budgets and archives.
-      if(selection.native){
+      if(selection.analyses.includes(BobSimStudyPlan.nativeId)){
+        if(!BobSimStudyPlan.configured(study))throw Error('YMD is no longer configured.');
         const {source_id,speeds,workers}=study.operating_points;
         const result=await send('/api/operating-points/start',{study_id:identity,source_id,speeds,workers});
         started.push('YMD');
         nativeProgress={studyId:identity,run:await api('/api/operating-points/status?id='+encodeURIComponent(result.id),{activity:false})};
       }
-      if(selection.vehicles){
-        const job=await send('/api/studies/run',{id:identity,cases:study.run_plan.cases});
+      if(cases.length){
+        const job=await send('/api/studies/run',{id:identity,cases});
         state.selectedJobId=job.id;started.push('Vehicle simulations');
       }
     }catch(error){throw Error((started.length?started.join(' and ')+' started. Run request error: ':'')+error.message);}
@@ -253,7 +259,7 @@
       const analysis=study.analyses.find(a=>a.id===state.selectedSimulationId);
       $('#study-subtitle').textContent=tab==='run'?'Run study':tab==='results'?'Study results':tab==='operating'?'YMD · Simulation setup':
         tab==='simulation'&&analysis?analysis.name+' · Simulation setup':state.view==='setup'&&editingVehicle?editingVehicle.name+' · Vehicle setup':
-        `${study.vehicles.length} ${study.vehicles.length===1?'vehicle':'vehicles'} · ${study.analyses.length+(study.operating_points?1:0)} simulations`;
+        `${study.vehicles.length} ${study.vehicles.length===1?'vehicle':'vehicles'} · ${study.analyses.length+(BobSimStudyPlan.configured(study)?1:0)} simulations`;
     }
     overview?.update({active:executionActive()||navigationPending});
     if(tab==='run')runReview?.update({active:executionActive(),submitting:launchPending});
@@ -298,9 +304,9 @@
         variant:Boolean(vehicle.parent_id||vehicle.sweep),
         changes:(vehicle.changes||[]).map(change=>({label:BobSimVariantSummary.parameter(change.path),
           before:BobSimVariantSummary.value(change.before),after:[BobSimVariantSummary.value(change.after),BobSimVariantSummary.unit(change.path)].filter(Boolean).join(' ')}))})),
-      analyses:study.analyses.map(analysis=>({id:analysis.id,name:analysis.name,method:analysis.model?.fidelity||'',
+      analyses:BobSimStudyPlan.present(study).analyses.map(analysis=>({id:analysis.id,name:analysis.name,method:analysis.model?.fidelity||'',
         specification:(analysis.specification||[]).slice(0,2).map(([label,value])=>`${label}: ${value}`).join(' · ')})),
-      error:study.run_plan?.error,nativeSpeeds:study.operating_points?.speeds,
+      error:study.run_plan?.error,
       busy:executionActive()||navigationPending,onRemove:ids=>navigate(()=>removeVehicles('remove-vehicles',{vehicle_ids:ids})),
     });
   }
@@ -357,6 +363,7 @@
       })};
   }
   async function openLibrary(id = null) {
+    if(id===BobSimStudyPlan.nativeId){await showStudyTab('operating');return;}
     await saveEditors();
     if(!id){
       simulationScope=study.id;
@@ -708,6 +715,12 @@
     button.closest('.study-menu')?.removeAttribute('open');
     if (!['apply','discard'].includes(action) && !safeToLeave()) return;
     perform(async()=> {
+      if(action==='remove-native-analysis'){
+        if(!window.confirm('Delete "YMD"? Saved runs will be kept.'))return;
+        const updated=await api('/api/studies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:study.id,action:'remove-operating-analysis'})});
+        window.BobSimOperatingPoints.hide();study=updated;
+        tab='vehicles';editorView('study');return;
+      }
       if(action==='launch-study'){await launchStudy();return;}
       if(action==='cancel-study'){
         await cancelBatch();const native=nativeActive();
@@ -828,6 +841,13 @@
     },
     returnFromLibrary,
     configureSimulation: openLibrary,
+    addNativeYmd: async () => {
+      await saveEditors();
+      study=await api('/api/studies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:study.id,action:'add-operating-analysis'})});
+      runSelections.delete(study.id);
+      closeSimulationCatalog();await showStudyTab('operating');
+      return BobSimStudyPlan.nativeId;
+    },
     editingVehicle: () => editingVehicle,
     clearVehicle: () => {editingVehicle=null;},
     saveVehicle: async body => {

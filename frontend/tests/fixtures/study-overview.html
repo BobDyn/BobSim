@@ -11,8 +11,8 @@ const fixture={vehicles:[{id:'base',name:'Baseline',source:'Reference vehicle',v
 {id:'v1',name:'Variant 1',source:'Baseline',variant:true,sweep:'spring',changes:[{label:'Front · Anti-roll bar · Rate',before:'1,200',after:'1,400 N·m/rad'}]},
 {id:'v2',name:'Variant 2',source:'Baseline',variant:true,sweep:'spring',changes:[{label:'Front · Anti-roll bar · Rate',before:'1,200',after:'1,600 N·m/rad'}]}],
 analyses:[{id:'four',name:'Four Post',method:'MBD',specification:'Heave: 30 mm · Roll: 0.75 deg'},
-{id:'step',name:'Step steer',method:'MBD',specification:'Speed: 15 m/s · Steering input: 30 deg'}],
-nativeSpeeds:[10,15,20,25],busy:false};
+{id:'step',name:'Step steer',method:'MBD',specification:'Speed: 15 m/s · Steering input: 30 deg'},
+{id:'native-ymd',name:'YMD',method:'MBD',specification:'Velocities: 10, 15, 20, 25 m/s'}],busy:false};
 let handle;window.removed=[];
 window.overviewFixture={mount(patch={}){handle?.dispose();handle=mountOverview(document.getElementById('preview'),{...structuredClone(fixture),...patch,onRemove:ids=>window.removed.push(ids)})},update(status){handle.update(status)},dispose(){handle.dispose()}};
 window.overviewFixture.mount();

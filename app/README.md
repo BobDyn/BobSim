@@ -507,6 +507,15 @@ simulation settings. Legacy runs with only a PDF show that report directly.
 
 ## Vehicle studies and sweeps
 
+`static/study_plan.js` normalizes the vehicle-case and registered DAE execution
+adapters into one simulation contract for Setup and Run review. YMD is added
+through the simulation picker, appears only when configured, and uses the same
+Configure button and per-simulation run selection. Removing its configuration
+preserves its saved runs. Existing registered calibrations retain their scope;
+the native solver does not yet bind arbitrary Study vehicle variants. Existing
+QSS YMD configurations and results retain their original model identity.
+
+
 **Study** uses **Setup**, **Run** and **Results** navigation. Setup contains the
 baseline, parameter-sweep action and configured simulations. Existing variants
 and removal controls are disclosed on demand. Add simulation opens a compact
@@ -518,8 +527,8 @@ The run log stays in the Study header. **Run** opens the review page and does no
 launch simulations. The review page
 lists the actual vehicle/simulation pairs, including required lap inputs, using
 `run_plan` from the backend dependency planner. It also shows the configured native
-YMD sweep and its separate compiled vehicle. The two execution groups can be
-included or excluded explicitly. **Run simulation** starts the displayed selection
+YMD sweep and its compiled vehicle in that same table. Each simulation can be
+included or excluded explicitly. Required inputs follow their consumer selection. **Run simulation** starts the displayed selection
 and stays on the review page with progress and cancellation; **View results** opens
 the shared result viewer. Empty selections and invalid dependency plans cannot run.
 Pending edits are saved before review, and changes detected at submission require
@@ -846,7 +855,7 @@ Compiled-source selection, speeds and worker count are saved in the study's
 Run history is scoped to that study. Existing `?operating_points=<id>` links
 attach the archived batch to the current study and open its YMD results.
 These native batches use their own compiled-sweep runner and archive, selected
-alongside vehicle simulations on Run study; they do not apply study vehicle variants.
+in the common simulation table on Run study; they do not apply study vehicle variants.
 
 Navigation status inspects native readiness in a request-local context. Source
 fingerprints, artifact identities and action readiness are shared within that

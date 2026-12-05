@@ -5088,6 +5088,7 @@ async function selectStandardWorkflow(workflowId) {
 async function configureSimulationWorkflow(workflowId) {
   if (!workflowId) return;
   await saveSimulationEdits();
+  if(workflowId === 'ymd' && window.BobSimStudies?.simulationScope()) return window.BobSimStudies.addNativeYmd();
   const workflow = standardWorkflows().find(item => item.id === workflowId);
   if (!workflow) return;
   const count = (state.simulationWorkspace?.simulations || []).filter(item => item.workflow_id === workflowId).length;
@@ -5161,7 +5162,9 @@ function renderSimulationModal(workflow = selectedWorkflow()) {
 }
 
 function workflowCard(workflow) {
-  const meta = simWorkflowMeta(workflow);
+  const meta = workflow.id === 'ymd' && window.BobSimStudies?.simulationScope()
+    ? {title:'YMD', summary:'Yaw moment and lateral acceleration across sideslip, steering and velocity · MBD'}
+    : simWorkflowMeta(workflow);
   const canConfigure = Boolean(workflow.config_id);
   if (activeSimulationGroup === "all") return `<article class="simulation-choice" data-workflow="${escapeHtml(workflow.id)}">
     <div><h3>${escapeHtml(meta.title || workflow.label)}</h3><p>${escapeHtml(meta.summary)}</p></div>

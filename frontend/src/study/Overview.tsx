@@ -11,13 +11,12 @@ export interface OverviewProps {
   vehicles: OverviewVehicle[];
   analyses: OverviewAnalysis[];
   error?: string;
-  nativeSpeeds?: number[];
   busy: boolean;
   onRemove: (ids: string[]) => void;
 }
 
 /** Setup exposes a baseline, parameter variations and simulation settings. */
-export function Overview({ vehicles, analyses, error, nativeSpeeds, busy, onRemove }: OverviewProps) {
+export function Overview({ vehicles, analyses, error, busy, onRemove }: OverviewProps) {
   const baseline = vehicles.find(vehicle => !vehicle.variant) ?? vehicles[0];
   const variants = vehicles.filter(vehicle => vehicle !== baseline);
   return <section className="bs-ui study-dashboard bs-study-overview" aria-labelledby="study-overview-title">
@@ -46,11 +45,9 @@ export function Overview({ vehicles, analyses, error, nativeSpeeds, busy, onRemo
       <ul className="bs-simulation-list">{analyses.map(analysis => <li key={analysis.id}>
         <div><strong>{analysis.name}</strong>
           <small>{[analysis.method, analysis.specification].filter(Boolean).join(' · ')}</small></div>
-        <Button data-open-analysis={analysis.id} aria-label={`Configure ${analysis.name}`}>Configure</Button>
+        <Button data-open-analysis={analysis.id} aria-label={`Configure ${analysis.name}`} disabled={busy}>Configure</Button>
       </li>)}
-        <li><div><strong>YMD</strong>
-          <small>{nativeSpeeds ? `${nativeSpeeds.join(', ')} m/s · Separate compiled vehicle; study variants excluded` : 'Not configured · Separate compiled vehicle'}</small></div>
-          <Button data-study-tab="operating" aria-label="Configure YMD">Configure</Button></li>
+
       </ul>
     </section>
   </section>;

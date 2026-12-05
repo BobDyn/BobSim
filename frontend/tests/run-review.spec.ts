@@ -30,14 +30,16 @@ for (const theme of ['light', 'dark']) {
 }
 
 test('scope, pending and active execution have distinct controls', async ({ page }) => {
-  await expect(page.locator('[data-run-total]')).toHaveText('5 vehicle cases · 4 YMD speed slices');
-  await page.getByText('Vehicle simulations', { exact: true }).click();
+  await expect(page.locator('[data-run-total]')).toHaveText('9 cases');
+  await page.getByText('Step steer', {exact:true}).click();
+  await page.getByText('Sine steer', {exact:true}).click();
   await page.getByText('YMD', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Run simulation' })).toBeDisabled();
-  await page.getByText('Vehicle simulations', { exact: true }).click();
+  await page.getByText('Step steer', {exact:true}).click();
+  await page.getByText('Sine steer', {exact:true}).click();
   await page.evaluate(() => window.fixture.update({ submitting: true }));
   await expect(page.getByRole('button', { name: 'Run simulation' })).toBeDisabled();
-  await expect(page.getByRole('checkbox', { name: 'Vehicle simulations' })).toBeDisabled();
+  await expect(page.getByRole('checkbox', { name: 'Step steer' })).toBeDisabled();
   await page.evaluate(() => window.fixture.update({ submitting: false, active: true }));
   await expect(page.getByRole('button', { name: 'Run simulation' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Cancel run' })).toBeEnabled();
@@ -54,12 +56,12 @@ test('missing calibration and broken references block execution', async ({ page 
   await page.getByText('YMD', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Run simulation' })).toBeEnabled();
   await page.evaluate(() => window.fixture.mount({ vehicles: [] }));
-  await expect(page.getByRole('alert')).toContainText('unavailable vehicle or simulation');
+  await expect(page.getByRole('alert').first()).toContainText('unavailable vehicle or simulation');
   await expect(page.getByRole('button', { name: 'Run simulation' })).toBeDisabled();
 });
 
 test('keyboard focus survives status updates and roots can be replaced', async ({ page }) => {
-  const scope = page.getByRole('checkbox', { name: 'Vehicle simulations' });
+  const scope = page.getByRole('checkbox', { name: 'Step steer' });
   await scope.focus();
   await page.keyboard.press('Space');
   await expect(scope).not.toBeChecked();
@@ -85,4 +87,18 @@ test('component styles leave the surrounding application controls unchanged', as
     return names.map(name => style.getPropertyValue(name));
   }, properties);
   expect(styled).toEqual(original);
+});
+
+
+test('selecting a consumer includes its inputs and removing an input deselects the consumer', async ({ page }) => {
+  await page.evaluate(() => window.fixture.mount({
+    analyses: [{id:'step',name:'GGV'}, {id:'sine',name:'Lap',ggv_source_id:'step'}],
+    operating_points: undefined,
+  }));
+  await page.getByText('GGV', {exact:true}).click();
+  await expect(page.getByRole('checkbox', {name:'GGV',exact:true})).not.toBeChecked();
+  await expect(page.getByRole('checkbox', {name:'Lap',exact:true})).not.toBeChecked();
+  await page.getByText('Lap', {exact:true}).click();
+  await expect(page.getByRole('checkbox', {name:'GGV',exact:true})).toBeChecked();
+  await expect(page.getByRole('checkbox', {name:'Lap',exact:true})).toBeChecked();
 });
