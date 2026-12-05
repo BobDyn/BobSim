@@ -61,6 +61,25 @@
 .bs-run-launch p { margin-bottom: 0; color: var(--muted); }
 .bs-ui .bs-error { color: var(--red); }
 .bs-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.bs-study-overview { padding: 0; max-width: 920px; }
+.bs-ui h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.bs-overview-section { border-top: 1px solid var(--line); padding: 20px 0; }
+.bs-overview-section .bs-section-heading { margin-bottom: 12px; }
+.bs-ui .bp6-button.bp6-intent-danger:is(.bp6-minimal, .bp6-outlined) { color: var(--red); background: transparent; }
+.bs-ui .bp6-button.bp6-intent-danger:disabled { color: var(--muted); }
+.bs-table tbody th { font-size: 13px; color: var(--ink); font-weight: 400; }
+.bs-vehicle-table td:nth-child(2) { overflow-wrap: anywhere; }
+.bs-ui .bs-config-changes { margin: 0; }
+.bs-config-changes > div { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 4px; }
+.bs-config-changes dt, .bs-config-changes dd span { color: var(--muted); }
+.bs-config-changes dd { margin: 0; font-variant-numeric: tabular-nums; }
+.bs-variant-details summary { color: var(--muted); cursor: pointer; padding: 6px 0; }
+.bs-simulation-list { margin: 0; padding: 0; list-style: none; }
+.bs-simulation-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.bs-simulation-list li:last-child { border-bottom: 0; }
+.bs-simulation-list li > div { min-width: 0; }
+.bs-simulation-list small { margin-top: 4px; }
+.bs-simulation-list li > button { flex-shrink: 0; }
 @media (max-width: 760px) {
   .bs-section-heading, .bs-run-section > header, .bs-run-launch { flex-wrap: wrap; }
   .bs-table { min-width: 520px; }

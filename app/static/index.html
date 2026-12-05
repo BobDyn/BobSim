@@ -458,13 +458,12 @@
               <label class="study-switcher"><span>Study</span><select id="study-picker" aria-label="Current study"></select></label>
               <p id="study-subtitle">Vehicle analysis workspace</p>
             </div>
-            <button id="study-run" class="study-primary" type="button" data-study-tab="run" disabled>Review study</button>
             <details class="study-menu"><summary>Study options</summary><div><button type="button" data-study-action="new">New study</button><button type="button" data-study-action="rename">Rename study</button><button id="export-study-package" type="button">Export study</button><button id="import-study-package" type="button">Import study</button></div></details>
           </div>
           <div id="study-execution-progress" hidden></div>
         </header>
 
-        <div class="study-docked-workspace"><aside id="study-outline" aria-label="Study outline"></aside><div id="study-splitter" class="splitter" role="separator" tabindex="0" aria-label="Resize study outline" aria-orientation="vertical" aria-controls="study-outline" aria-valuemin="180" aria-valuemax="640" aria-valuenow="250"></div><div id="study-editor"><div id="study-body" data-results-scroll></div>    <section hidden id="operating-points-panel" data-results-scroll aria-labelledby="op-title">
+        <div class="study-docked-workspace"><div id="study-outline"></div><div id="study-editor"><div id="study-body" data-results-scroll></div>    <section hidden id="operating-points-panel" data-results-scroll aria-labelledby="op-title">
       <header class="op-head analysis-header"><div><h2 id="op-title">YMD</h2><p id="op-status" role="status" aria-live="polite">No saved results.</p></div></header>
       <div class="result-workspace op-result-workspace"><div class="result-main"><div id="op-plot-navigation-host"></div><div class="op-controls op-results-toolbar"><div class="op-view-toggle" role="group" aria-label="Plot view"><button id="op-view-2d" type="button" aria-pressed="true">2D</button><button id="op-view-3d" type="button" aria-pressed="false">3D</button></div><button id="op-plot-home" type="button" hidden>Reset view</button></div>
       <div class="op-workspace"><section class="op-chart-panel"><div id="op-plot"></div><p id="op-plot-hint" class="op-note"></p></section>
