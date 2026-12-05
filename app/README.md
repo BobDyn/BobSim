@@ -3,8 +3,8 @@
 The browser app configures vehicles, runs simulations, and displays results.
 User documentation: [bobdyn.com/bobsim/app](https://bobdyn.com/bobsim/app).
 
-The frontend is migrating incrementally to React and TypeScript, beginning with
-Run Study. See [frontend development](../frontend/README.md) for component
+The frontend is migrating incrementally to React and TypeScript, with
+Study setup and Run Study. See [frontend development](../frontend/README.md) for component
 ownership, build requirements and Playwright visual regression checks. Run
 `make frontend-build` before launching Python directly; `make app` builds it.
 
@@ -507,18 +507,15 @@ simulation settings. Legacy runs with only a PDF show that report directly.
 
 ## Vehicle studies and sweeps
 
-**Study** has one persistent left outline with independent Vehicles and
-Simulations branches. Sweep children sit beneath their source vehicle; each
-simulation appears once and supplies the shared procedure for the study vehicles. Selecting a vehicle mounts
-the existing Setup editor on the right; selecting a simulation mounts the existing
-simulation setup there. These are the original DOM elements and handlers, not
-separate forms. Switching selections saves pending study edits. Leaving Study
-restores the editors to their normal screens.
+**Study** uses **Setup**, **Run** and **Results** navigation. Setup contains the
+baseline, parameter-sweep action and configured simulations. Existing variants
+and removal controls are disclosed on demand. Add simulation opens a compact
+picker; adding a simulation opens its settings directly. Vehicle and simulation
+settings reuse the original editors. Switching selections saves pending study
+edits; leaving Study restores the editors to their normal screens.
 
-The existing run-log control stays in the Study header through selection changes.
-**Review study** opens the single **Run study** page from vehicle setup, simulation
-setup or results. The header identifies the current editing context; selecting a
-simulation never changes the execution scope of a header button. The review page
+The run log stays in the Study header. **Run** opens the review page and does not
+launch simulations. The review page
 lists the actual vehicle/simulation pairs, including required lap inputs, using
 `run_plan` from the backend dependency planner. It also shows the configured native
 YMD sweep and its separate compiled vehicle. The two execution groups can be
@@ -842,8 +839,7 @@ arbitrary Setup configuration is not yet automated by this view.
 `app/user_data/results/operating-points/`. Local code paths are registered by CLI,
 not accepted from browser requests.
 
-Native YMD plots are embedded in the Study editor alongside the vehicle and
-simulation outline. The Run study page owns launch and cancellation requests;
+Native YMD plots are embedded in the shared Study results workspace. The Run study page owns launch and cancellation requests;
 the native component owns setup, 2D/3D plots, progress and captured-state inspection.
 Compiled-source selection, speeds and worker count are saved in the study's
 `operating_points` record, together with references to its archived batches.
@@ -864,9 +860,9 @@ fresh per request, including both Modelica build targets.
 ### Study workspace responsiveness
 
 `static/study_workspace.css` owns the native-analysis styling and compact Study
-chrome. The outline filters vehicles and analyses by name, retaining matching
-ancestors; Escape clears its search. The native editor scrolls independently
-of the outline, including in smaller windows. Plot colors follow the app theme.
+chrome. Setup, Run and Results share a compact navigation strip; there is no
+second vehicle/simulation selection tree. The editor scrolls within the workspace,
+including in smaller windows. Plot colors follow the app theme.
 A plot is one keyboard tab stop: arrow keys move between recorded points and
 Enter or Space opens the state inspector. Loading a different point clears the
 old state and download until the new snapshot arrives.
@@ -1171,3 +1167,15 @@ metrics use m/s² to match the plots; the stored metric units, original values a
 JSON exports remain unchanged. Solver diagnostics and report formatting are
 secondary disclosures. Sweep labels include component context; raw array cells
 and categorical configuration fields remain under All configuration fields.
+
+`tests/study_workspace_browser.cjs` checks study switching and failed-switch
+recovery, sweep preview, direct simulation picking and creation into settings.
+Creation is intercepted and no simulations run. Opening an existing simulation
+uses its normal load endpoint, which installs the saved settings as the active
+configuration. The test requires two saved studies and a Four Post setup.
+
+Single-vehicle results show the vehicle name instead of a disabled selector.
+Sensitivity navigation appears only when multiple successful vehicle cases exist;
+a single recorded operating condition does not get a selector. Switching result
+sets or simulation types returns to the plot controls without changing archive
+identity implicitly.

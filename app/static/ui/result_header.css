@@ -28,3 +28,6 @@
 .study-result-context { grid-column:1; grid-row:2; align-items:center; justify-content:flex-start; padding:0; }
 .study-result-description { grid-column:1 / -1; margin:0; }
 @media(max-width:650px) { .study-result-context { flex-wrap:wrap; } }
+
+.study-result-value { display:flex; align-items:center; min-height:34px; color:var(--ink); font-size:13px; overflow-wrap:anywhere; }
+#study-body .study-result-selection select[hidden] { display:none; }
