@@ -437,6 +437,22 @@ def request(payload: dict) -> dict:
                 config_to_ymd_config(config)
             analysis["config_text"] = yaml.safe_dump(config, sort_keys=False)
             analysis["name"] = str(payload.get("name") or analysis["name"])[:120]
+        elif action == "add-operating-analysis":
+            from app import operating_points
+            settings = study.setdefault("operating_points", {"run_ids": []})
+            sources = operating_points.catalog()["sources"]
+            settings.setdefault("source_id", sources[0]["id"] if sources else "")
+            settings.setdefault("speeds", [10, 15, 20, 25])
+            settings.setdefault("workers", 2)
+            settings["enabled"] = True
+        elif action == "remove-operating-analysis":
+            from app import operating_points
+            settings = study.get("operating_points", {})
+            if any(operating_points.status(identity)["status"] == "running"
+                   for identity in settings.get("run_ids", [])):
+                raise ValueError("Stop YMD before removing its configuration")
+            # Archives retain their source and remain selectable after removal.
+            settings["enabled"] = False
         elif action == "operating-settings":
             from app import operating_points
             source_id = str(payload.get("source_id", ""))
@@ -444,7 +460,7 @@ def request(payload: dict) -> dict:
                 raise ValueError("Choose a registered compiled vehicle")
             speeds, workers = operating_points.validate_settings(payload.get("speeds"), payload.get("workers", 2))
             settings = study.setdefault("operating_points", {"run_ids": []})
-            settings.update(source_id=source_id, speeds=speeds, workers=workers)
+            settings.update(source_id=source_id, speeds=speeds, workers=workers, enabled=True)
         elif action == "attach-operating-run":
             from app import operating_points
             run = operating_points.status(str(payload["run_id"]))

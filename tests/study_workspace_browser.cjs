@@ -39,6 +39,10 @@ const base = process.env.BOBSIM_URL || 'http://127.0.0.1:8769';
       }
       if(path==='/api/simulations' && body.action==='load' && body.id===created?.id)
         return json(route,{...loaded,simulations:[...loaded.simulations,created],simulation:created});
+      if(path==='/api/studies' && ['add-operating-analysis','remove-operating-analysis'].includes(body.action)) {
+        fakeStudy.operating_points.enabled=body.action==='add-operating-analysis';
+        return json(route,fakeStudy);
+      }
       if(path==='/api/studies' && body.action==='preview')return route.continue();
       if(path==='/api/studies/report')return route.continue();
       rejected.push({path,action:body.action});return route.abort('blockedbyclient');
@@ -83,6 +87,21 @@ const base = process.env.BOBSIM_URL || 'http://127.0.0.1:8769';
       await page.locator('.bs-study-overview').waitFor();
       await page.screenshot({path:`/tmp/bobsim-minimal-study-${dark?'dark':'light'}.png`});
     }
+    // Native YMD is added and configured through the same picker and row.
+    const retained=structuredClone(fakeStudy.operating_points.run_ids);
+    await page.getByRole('button',{name:'Configure YMD',exact:true}).click();
+    await page.locator('#op-source').waitFor();
+    page.once('dialog',dialog=>dialog.accept());
+    await page.getByRole('button',{name:'Delete simulation',exact:true}).click();
+    await page.locator('.bs-study-overview').waitFor();
+    assert.equal(await page.getByRole('button',{name:'Configure YMD',exact:true}).count(),0);
+    assert.deepEqual(fakeStudy.operating_points.run_ids,retained);
+    await page.getByRole('button',{name:'Add simulation',exact:true}).click();
+    await page.locator('[data-configure-workflow="ymd"]').click();
+    await page.locator('#op-source').waitFor();
+    await page.locator('.study-workflow-nav [data-study-tab="vehicles"]').click();
+    await page.getByRole('button',{name:'Configure YMD',exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Configure YMD',exact:true}).count(),1);
     assert.deepEqual(rejected,[]);assert.deepEqual(errors,[]);
     console.log('PASS: study switch/recovery, sweep preview, direct picker, intercepted creation into settings, both themes. No simulations or persistent variants created.');
   } catch(error) {

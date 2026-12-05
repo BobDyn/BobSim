@@ -8,6 +8,7 @@
   <style>body{display:block;padding:32px} main{max-width:1050px;margin:auto;padding:24px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md)} .fixture-control{margin-top:20px}</style>
 </head>
 <body><main id="study-body"><div id="preview"></div></main><button class="fixture-control" id="outside">Outside component</button>
+<script src="/static/study_plan.js"></script>
 <script type="module">
   import {mount} from '/static/dist/study.js';
   const fixture={name:'Vehicle response comparison',vehicles:[{id:'base',name:'Baseline'},{id:'v1',name:'Variant 1'},{id:'v2',name:'Variant 2'}],
@@ -19,7 +20,7 @@
   const sources=[{id:'compiled',label:'Baseline · compiled MBD'}];
   let handle;
   window.fixture={mount(patch={},available=sources){handle?.dispose();handle=mount(document.getElementById('preview'),{
-    study:{...structuredClone(fixture),...patch},selection:{vehicles:true,native:true},sources:available});},
+    study:BobSimStudyPlan.present({...structuredClone(fixture),...patch},available),selection:{analyses:['step','sine','native-ymd']}});},
     update(status){handle.update(status)},dispose(){handle.dispose()}};
   window.fixture.mount();
 </script></body></html>

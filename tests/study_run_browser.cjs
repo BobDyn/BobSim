@@ -56,14 +56,14 @@ const base=process.env.BOBSIM_URL||'http://127.0.0.1:8768';
   await page.locator('.study-run-review').waitFor();
   assert.equal(starts.length,0,'Review must not launch');
   assert.equal(await page.locator('#study-run').getAttribute('aria-current'),'page');
-  assert.match(await page.locator('[data-run-total]').innerText(),new RegExp(planned.length+' vehicle cases'));
+  assert.match(await page.locator('[data-run-total]').innerText(),new RegExp((planned.length+(study.operating_points?.speeds.length||0))+' cases'));
   await page.locator('[data-study-tab="vehicles"]').first().click();
   await page.locator('.study-dashboard').waitFor();await page.locator('#study-run').click();
   await page.locator('.study-run-review').waitFor();
-  await page.getByText('Vehicle simulations',{exact:true}).click();
+  for(const checkbox of await page.locator('[data-run-analysis]:not([data-run-analysis="native-ymd"])').all())await checkbox.locator('..').click();
   if(study.operating_points)await page.getByText('YMD',{exact:true}).filter({has:page.locator('input[type="checkbox"]')}).click();
   assert(await page.locator('[data-study-action="launch-study"]').isDisabled());
-  await page.getByText('Vehicle simulations',{exact:true}).click();
+  for(const checkbox of await page.locator('[data-run-analysis]:not([data-run-analysis="native-ymd"])').all())await checkbox.locator('..').click();
   if(study.operating_points)await page.getByText('YMD',{exact:true}).filter({has:page.locator('input[type="checkbox"]')}).click();
   for(const dark of [false,true]){
     await page.evaluate(dark=>{if(state.dark!==dark)toggleTheme();},dark);
@@ -81,6 +81,17 @@ const base=process.env.BOBSIM_URL||'http://127.0.0.1:8768';
   await page.locator('[data-study-action="cancel-study"]').click();
   await page.locator('[data-study-action="launch-study"]').waitFor({state:'visible'});
   assert(!/ · Running/.test(await page.locator('#study-execution-progress').innerText()));
+  // Selecting one simulation dispatches only its cases, not the whole study.
+  for(const checkbox of await page.locator('[data-run-analysis]').all()) {
+    if(await checkbox.isChecked())await checkbox.locator('..').click();
+  }
+  const one=study.analyses.find(a=>!a.parent_analysis_id && a.workflow_id!=='lap-qss');
+  await page.locator(`[data-run-analysis="${one.id}"]`).locator('..').click();
+  await page.locator('[data-study-action="launch-study"]').click();
+  await page.locator('[data-study-action="cancel-study"]').waitFor();
+  assert.deepEqual(starts.filter(s=>s.path==='/api/studies/run').at(-1).body.cases,planned.filter(c=>c.analysis_id===one.id));
+  await page.locator('[data-study-action="cancel-study"]').click();
+  await page.locator('[data-study-action="launch-study"]').waitFor();
   // A changed setup must return to review without sending any launch request.
   const before=starts.length;
   study.analyses[0].name+=' revised';
@@ -88,7 +99,7 @@ const base=process.env.BOBSIM_URL||'http://127.0.0.1:8768';
   await page.waitForFunction(()=>document.querySelector('#study-message')?.textContent.includes('Study setup changed'));
   assert.equal(starts.length,before);
   await page.goto(base+'/static/ui/workbench.html');
-  await page.locator('#run-preview').getByText('Vehicle simulations',{exact:true}).click();
+  for(const checkbox of await page.locator('#run-preview [data-run-analysis]').all())await checkbox.locator('..').click();
   assert(await page.locator('#run-preview [data-study-action="launch-study"]').isDisabled());
   assert.deepEqual(errors,[]);
   console.log('PASS: review-only navigation, exact scope, empty selection, themes, layout, duplicate launch guard and cancellation; no simulations executed.');
