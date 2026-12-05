@@ -4,7 +4,9 @@ Read `app/README.md` for module ownership before changing the UI.
 
 - Migrated React controls live in `frontend/`; follow `frontend/AGENTS.md` and
   extend those components instead of restoring their removed vanilla renderers.
-  Run Study owns a React subtree with explicit mount/update/dispose lifecycle.
+  Study setup and Run Study own React subtrees with explicit mount/update/dispose
+  lifecycle. Keep the main setup view to baseline/sweep and simulation controls;
+  disclose variant management. Do not restore a duplicate selection tree.
 
 - Use `ui/forms.js` for scalar inputs, editable numeric lists, value collection,
   field sections, and analysis setup forms. Extend this shared implementation

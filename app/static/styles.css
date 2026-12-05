@@ -5423,7 +5423,6 @@ summary:focus-visible {
 :is(#study-body, #study-outline, .study-head) button:not(:where(.bs-ui *)) { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; background: transparent; color: var(--ink); cursor: pointer; }
 :is(#study-body, #study-outline, .study-head) button:not(:where(.bs-ui *)):hover { background: #8882; }
 :is(#study-body, #study-outline, .study-head) button:not(:where(.bs-ui *)):disabled { opacity: .45; cursor: default; }
-#vehicle-studies #study-run { margin-left: auto; background: var(--blue); color: var(--on-blue); }
 .study-tabs { display: flex; gap: 5px; padding: 12px 28px; border-bottom: 1px solid var(--line); }
 #vehicle-studies .study-tabs button { border: 0; }
 #vehicle-studies .study-tabs button.active { background: var(--blue-soft); color: var(--blue); }

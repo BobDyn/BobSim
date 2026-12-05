@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BobSim Study overview</title>
+<link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/study_workspace.css"><link rel="stylesheet" href="/static/dist/study.css">
+<style>body{display:block;padding:24px}main{max-width:1100px;margin:auto;padding:24px;background:var(--surface);border:1px solid var(--line)}</style>
+</head><body><main id="study-body"><div id="preview"></div></main>
+<script type="module">
+import {mountOverview} from '/static/dist/study.js';
+const fixture={vehicles:[{id:'base',name:'Baseline',source:'Reference vehicle',variant:false,changes:[]},
+{id:'v1',name:'Variant 1',source:'Baseline',variant:true,sweep:'spring',changes:[{label:'Front · Anti-roll bar · Rate',before:'1,200',after:'1,400 N·m/rad'}]},
+{id:'v2',name:'Variant 2',source:'Baseline',variant:true,sweep:'spring',changes:[{label:'Front · Anti-roll bar · Rate',before:'1,200',after:'1,600 N·m/rad'}]}],
+analyses:[{id:'four',name:'Four Post',method:'MBD',specification:'Heave: 30 mm · Roll: 0.75 deg'},
+{id:'step',name:'Step steer',method:'MBD',specification:'Speed: 15 m/s · Steering input: 30 deg'}],
+nativeSpeeds:[10,15,20,25],busy:false};
+let handle;window.removed=[];
+window.overviewFixture={mount(patch={}){handle?.dispose();handle=mountOverview(document.getElementById('preview'),{...structuredClone(fixture),...patch,onRemove:ids=>window.removed.push(ids)})},update(status){handle.update(status)},dispose(){handle.dispose()}};
+window.overviewFixture.mount();
+</script></body></html>

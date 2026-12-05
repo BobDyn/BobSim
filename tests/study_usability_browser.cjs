@@ -20,7 +20,7 @@ const base=process.env.BOBSIM_URL||'http://127.0.0.1:8768';
   });
   await page.goto(base+'/');await page.locator('#start-active-btn').click();await page.evaluate(()=>setView('study'));
   await page.locator('.study-dashboard').waitFor();
-  assert.match(await page.locator('.study-dashboard').innerText(),/Matching saved inputs/);
+  assert.match(await page.locator('.study-dashboard').innerText(),/Study setup/);
   assert(await page.locator('#study-execution-progress').isHidden(),'Old completion must not occupy current setup header');
   await page.locator('[data-study-tab="results"]').click();
   await page.locator('#study-result-run').selectOption(archived.id);

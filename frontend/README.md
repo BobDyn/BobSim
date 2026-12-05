@@ -1,9 +1,8 @@
 # BobSim frontend
 
 React and TypeScript own migrated component subtrees. The Python API, model
-exports and simulation workers retain their existing contracts. Run Study is
-the first migrated view; Setup, the Study outline, results and the other screens
-still use the existing controllers and shared vanilla components.
+exports and simulation workers retain their existing contracts. Study setup and Run Study use shared React views. Simulation parameter forms,
+progress and results retain the existing controllers and shared components.
 
 ## Development
 
@@ -43,6 +42,8 @@ loading the application, mutating settings or invoking OpenModelica.
 - `src/study/types.ts` defines the resolved run-plan presentation contract.
   The backend continues to validate execution requests; TypeScript is not
   runtime JSON validation.
+- `src/study/Overview.tsx` renders the baseline, sweep action, disclosed variants
+  and simulation list. It owns no jobs or settings.
 - `src/study/RunReview.tsx` renders configuration, selection, readiness and
   execution state without network access. The existing controller handles
   navigation and run/cancel requests through its existing event delegation.
@@ -51,7 +52,7 @@ loading the application, mutating settings or invoking OpenModelica.
 
 New shared interactions need one implementation, typed inputs, an isolated
 fixture and real workflow coverage. Continue the migration through common
-forms, the Study outline/progress and results; delete each old renderer when its
+simulation forms, progress and results; delete each old renderer when its
 replacement is integrated. Do not combine that migration with physics changes.
 
 ## Visual regression
@@ -72,3 +73,9 @@ the original design was appropriate.
 
 The new GitHub job is `Frontend visual and behavior checks`. It fails the workflow
 on regressions; requiring it in branch protection is a separate repository setting.
+
+Study uses Setup / Run / Results navigation. The main setup view contains the
+sweep action and simulation configuration; variant management stays in a
+disclosure. Avoid adding status dashboards, duplicate selection trees or controls
+that have only one meaningful choice. The overview fixtures and real controller
+walkthrough (`tests/study_workspace_browser.cjs`) cover this contract.

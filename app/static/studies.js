@@ -4,73 +4,19 @@
   document.addEventListener('bobsim-theme-change', () => {
     if (state.view === 'study' && tab === 'results' && $('#study-report-pages')) perform(renderReport);
   });
-  function wireStudySplitter() {
-    const splitter = document.getElementById('study-splitter');
-    const workspace = dialog.querySelector('.study-docked-workspace');
-    if (!splitter || !workspace) return;
-    const storageKey = 'bobsim-study-pane-width';
-    let preferred = 250, width = 250, pointer = null, startX = 0, startWidth = 0;
-    try {
-      const saved = Number(localStorage.getItem(storageKey));
-      if (Number.isFinite(saved) && saved > 0) preferred = saved;
-    } catch (_) { /* Resizing remains available without persistent storage. */ }
-    const apply = value => {
-      if (!workspace.clientWidth) return;
-      const maximum = Math.max(180, Math.min(640, workspace.clientWidth - 370));
-      width = Math.max(180, Math.min(maximum, value));
-      workspace.style.setProperty('--study-pane-width', `${width}px`);
-      splitter.setAttribute('aria-valuenow', String(Math.round(width)));
-      splitter.setAttribute('aria-valuemax', String(Math.round(maximum)));
-    };
-    const save = () => {
-      preferred = width;
-      try { localStorage.setItem(storageKey, String(width)); } catch (_) { /* Optional preference. */ }
-    };
-    const finish = event => {
-      if (event.pointerId !== pointer) return;
-      pointer = null;
-      splitter.classList.remove('active');
-      document.body.classList.remove('resizing-panes');
-      if (splitter.hasPointerCapture(event.pointerId)) splitter.releasePointerCapture(event.pointerId);
-      save();
-    };
-    splitter.addEventListener('pointerdown', event => {
-      if (event.button !== 0 || pointer !== null) return;
-      apply(preferred);
-      startX = event.clientX; startWidth = width; pointer = event.pointerId;
-      splitter.setPointerCapture(pointer);
-      splitter.classList.add('active');
-      document.body.classList.add('resizing-panes');
-      event.preventDefault();
-    });
-    splitter.addEventListener('pointermove', event => {
-      if (event.pointerId === pointer) apply(startWidth + event.clientX - startX);
-    });
-    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) splitter.addEventListener(name, finish);
-    splitter.addEventListener('keydown', event => {
-      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-      event.preventDefault();
-      const step = event.shiftKey ? 48 : 16;
-      apply(event.key === 'Home' ? 180 : event.key === 'End' ? 640 : width + (event.key === 'ArrowLeft' ? -step : step));
-      save();
-    });
-    new ResizeObserver(() => apply(preferred)).observe(workspace);
-    apply(preferred);
-  }
-  wireStudySplitter();
-
   let catalog, study, vehicleId, tab = 'vehicles', preview = null, comparison = null, polling = null;
   let resultSummary = null, resultBrowser = null;
   let dimensions = [], dirty = new Map(), selectedBatch = null, detailRequest = 0, reportRequest = 0, creating = false;
   let editingVehicle = null, simulationScope = null, docked = false, switchingEditor = false;
-  const homes = new Map(), collapsedVehicles = new Set(), collapsedBranches = new Set();
+  const homes = new Map();
   let resultChart=null;
   const disposeResultChart=()=>{resultChart?.dispose();resultChart=null;};
   const resultPreferences = new Map(), reportPreviews = new Map();
   let comparisonVehicles = [], resultType = '', resultAnalysis = '', resultView = 'plot';
   let resultTabs = null;
   let nativeProgress = null;
-  let runReview=null,launchPending=false;
+  let runReview=null,overview=null,launchPending=false;
+  const disposeOverview=()=>{overview?.dispose();overview=null;};
   const disposeRunReview=()=>{runReview?.dispose();runReview=null;};
   const runSelections=new Map();
   const nativeActive=()=>study?.result_sets?.find(r=>r.kind==='native'&&['queued','running'].includes(r.status));
@@ -118,6 +64,7 @@
     await window.BobSimOperatingPoints?.save();
   }
   function editorView(view) {
+    if(view!=='study')disposeOverview();
     window.BobSimOperatingPoints?.hide();
     switchingEditor=true;
     try {setView(view);} finally {switchingEditor=false;}
@@ -127,7 +74,7 @@
   async function leaveWorkspace(view) {
     if(launchPending)throw Error('Wait for the run request to finish before leaving Study.');
     await saveEditors();
-    disposeRunReview();
+    disposeRunReview();disposeOverview();
     for(const [id,marker] of homes){marker.replaceWith(document.getElementById(id));}
     window.BobSimOperatingPoints?.hide();
     homes.clear();docked=false;editingVehicle=null;simulationScope=null;
@@ -168,8 +115,9 @@
     if(navigationPending||launchPending) return;
     navigationPending=true;
     $('#study-editor').setAttribute('aria-busy','true');
+    $('#study-picker').disabled=true;
     try {await perform(action);}
-    finally {navigationPending=false;$('#study-editor').removeAttribute('aria-busy');}
+    finally {navigationPending=false;$('#study-editor').removeAttribute('aria-busy');renderRunState();}
   }
   async function perform(action) {
     const finish = window.BobSimActivity.begin('Updating study…');
@@ -220,12 +168,14 @@
     if(study) study=await api('/api/studies?id='+study.id);
     disposeRunReview();
     creating=false;tab=nextTab;preview=null;
+    $('#study-body').scrollTop=0;
     if(nextTab==='results'){resultView='plot';}
     document.body.classList.remove('study-library-open');
     editorView('study');
   }
 
   function render() {
+    disposeOverview();
     if(tab!=='run'||creating||!study)disposeRunReview();
     $('#study-picker').innerHTML = options(catalog.studies.map((s,i) => [s.id,catalog.studies.filter(v=>v.name===s.name).length>1?`${s.name} · ${catalog.studies.slice(0,i+1).filter(v=>v.name===s.name).length} (${s.vehicles} ${s.vehicles===1?'vehicle':'vehicles'})`:s.name]), study?.id);
     if (study && !catalog.studies.some(s => s.id === study.id)) {
@@ -234,8 +184,8 @@
     }
     $('#study-title').textContent = study?.name || 'Study';
     $('#study-subtitle').textContent = study ? `${study.vehicles.length} vehicles · ${study.analyses.length + (study.operating_points ? 1 : 0)} simulations · ${runCount()} configured cases` : 'No study selected.';
-    renderRunState();renderOutline();
-    dialog.querySelectorAll('[data-study-tab]').forEach(button => {button.classList.toggle('active', button.dataset.studyTab === tab || tab==='simulation' && button.dataset.studyTab==='analyses' || ['sweep','vehicle'].includes(tab) && button.dataset.studyTab==='vehicles'); button.disabled = !study;});
+    renderOutline();renderRunState();
+    dialog.querySelectorAll('[data-study-tab]').forEach(button => {button.classList.toggle('active', button.dataset.studyTab === (['run','results'].includes(tab)?tab:'vehicles')); button.disabled = !study;if(button.closest('.study-workflow-nav')){if(button.classList.contains('active'))button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}});
     if(tab !== 'operating' || creating || !study) window.BobSimOperatingPoints?.hide();
     if (creating || !study) {renderCreate(); return;}
     if(tab === 'operating') {
@@ -243,7 +193,7 @@
       window.BobSimOperatingPoints.mount(study,{view:'settings'}).catch(e => {$('#study-message').textContent=e.message;});
     }
     if (!current()) vehicleId = null; else vehicleId = current().id;
-    if (tab === 'vehicles') renderVehicles();
+    if (tab === 'vehicles') perform(renderVehicles);
     if (tab === 'run') perform(renderRunReview);
     if (tab === 'sweep') renderSweep();
     if (tab === 'results') perform(() => renderResults());
@@ -295,15 +245,17 @@
   }
   function renderRunState() {
     const button=$('#study-run');
-    button.hidden=creating||!study||tab==='run';button.disabled=!study||launchPending;
-    button.textContent=executionActive()?'View run progress':'Review study';
-    $('#study-picker').disabled=launchPending;
+    if(!button)return;
+    button.hidden=false;button.disabled=creating||!study||launchPending;
+    button.textContent=executionActive()?'Progress':'Run';
+    $('#study-picker').disabled=launchPending||navigationPending;
     if(study){
       const analysis=study.analyses.find(a=>a.id===state.selectedSimulationId);
       $('#study-subtitle').textContent=tab==='run'?'Run study':tab==='results'?'Study results':tab==='operating'?'YMD · Simulation setup':
         tab==='simulation'&&analysis?analysis.name+' · Simulation setup':state.view==='setup'&&editingVehicle?editingVehicle.name+' · Vehicle setup':
-        `${study.vehicles.length} vehicles · ${study.analyses.length+(study.operating_points?1:0)} simulations`;
+        `${study.vehicles.length} ${study.vehicles.length===1?'vehicle':'vehicles'} · ${study.analyses.length+(study.operating_points?1:0)} simulations`;
     }
+    overview?.update({active:executionActive()||navigationPending});
     if(tab==='run')runReview?.update({active:executionActive(),submitting:launchPending});
     const batch=study?.batches.find(b=>['queued','running'].includes(b.status)) || study?.batches.at(-1);
     const mounted=window.BobSimOperatingPoints?.progressState(study?.id);
@@ -321,76 +273,11 @@
       <label>Source vehicle<select id="study-create-source">${options(catalog.sources.map(v => [v.id,v.label]),'active')}</select></label>
       <div class="study-toolbar"><button type="button" data-study-action="create">Create study</button>${study ? '<button type="button" data-study-action="cancel-create">Cancel</button>' : ''}</div></section>`;
   }
-  let outlineQuery = '';
-  function filterOutline() {
-    const query = outlineQuery.trim().toLowerCase(), outline = $('#study-outline');
-    outline.querySelectorAll('[data-filter-was-hidden]').forEach(node => {
-      node.hidden = node.dataset.filterWasHidden === 'true';
-      delete node.dataset.filterWasHidden;
-    });
-    if(query) outline.querySelectorAll('ul, .study-simulation-items').forEach(node => {
-      node.dataset.filterWasHidden = String(node.hidden); node.hidden = false;
-    });
-    const visit = (node, ancestorMatches = false) => {
-      const own = node.querySelector(':scope > .simulation-tree-item, :scope > .study-outline-row > .simulation-tree-item');
-      const matches = !query || ancestorMatches || (own?.textContent || '').toLowerCase().includes(query)
-        || (own?.title || '').toLowerCase().includes(query);
-      let childMatches = false;
-      node.querySelectorAll(':scope > ul > li').forEach(child => {if(visit(child, matches)) childMatches=true;});
-      node.hidden = !matches && !childMatches;
-      return !node.hidden;
-    };
-    let count = 0;
-    outline.querySelectorAll('.study-outline-branch').forEach(branch => {
-      let matches = false;
-      branch.querySelectorAll(':scope > ul > li, :scope > .study-simulation-items > ul > li').forEach(node => {
-        if(visit(node)) {matches=true;count++;}
-      });
-      branch.hidden = Boolean(query) && !matches;
-    });
-    $('#study-filter-empty').hidden = !query || count > 0;
-  }
   function renderOutline() {
-    if(!study || creating){$('#study-outline').innerHTML='';return;}
-    const ids=new Set(study.vehicles.map(v=>v.id)),visited=new Set();
-    const node=vehicle=>{
-      if(visited.has(vehicle.id))return '';visited.add(vehicle.id);
-      const children=study.vehicles.filter(v=>v.parent_id===vehicle.id && !visited.has(v.id));
-      const parent=study.vehicles.find(v=>v.id===vehicle.parent_id);
-      const label=parent && vehicle.name.startsWith(parent.name+' · ') ? vehicle.name.slice(parent.name.length+3) : vehicle.name;
-      const expanded=!collapsedVehicles.has(vehicle.id);
-      return `<li class="study-outline-node"><div class="study-outline-row">
-        ${children.length?`<button type="button" class="study-tree-chevron" data-toggle-vehicle="${vehicle.id}" aria-expanded="${expanded}" aria-label="${expanded?'Collapse':'Expand'} ${esc(vehicle.name)}">${simulationTreeIcon('chevron')}</button>`:'<span class="study-tree-spacer"></span>'}
-        <button type="button" class="simulation-tree-item ${vehicle.id===vehicleId && state.view==='setup'?'active':''}" data-variant="${vehicle.id}" title="${esc(BobSimVariantSummary.label(vehicle))}">${simulationTreeIcon('vehicle')}<span class="simulation-tree-label">${esc(label)}${vehicle.changes?.length?`<small>${esc(BobSimVariantSummary.parameter(vehicle.changes[0].path))}: ${esc(BobSimVariantSummary.value(vehicle.changes[0].after))}</small>`:''}</span></button>
-        <details class="study-row-menu"><summary aria-label="Actions for ${esc(vehicle.name)}" title="Vehicle actions">⋯</summary><div><button type="button" data-sweep-vehicle="${vehicle.id}">Create parameter sweep</button><button type="button" class="danger-button" data-remove-vehicle="${vehicle.id}" ${busy()?'disabled':''}>Remove vehicle</button>${vehicle.sweep?.id?`<button type="button" class="danger-button" data-remove-sweep="${vehicle.sweep.id}" ${busy()?'disabled':''}>Remove sweep (${study.vehicles.filter(v=>v.sweep?.id===vehicle.sweep.id).length} vehicles)</button>`:''}</div></details>
-        </div>${children.length?`<ul class="study-outline-children" ${expanded?'':'hidden'}>${children.map(node).join('')}</ul>`:''}</li>`;
-    };
-    let tree=study.vehicles.filter(v=>!ids.has(v.parent_id)).map(node).join('');
-    tree+=study.vehicles.filter(v=>!visited.has(v.id)).map(node).join('');
-    const analysisIds=new Set(study.analyses.map(a=>a.id)),seenAnalyses=new Set();
-    const analysisNode=a=>{
-      if(seenAnalyses.has(a.id))return '';seenAnalyses.add(a.id);
-      const children=study.analyses.filter(child=>child.parent_analysis_id===a.id);
-      return `<li class="study-outline-node"><button type="button" class="simulation-tree-item ${state.selectedSimulationId===a.id && state.view==='standard'?'active':''}" data-open-analysis="${a.id}" title="Shared setup · ${a.vehicle_ids==null?'all vehicles':'selected vehicles'}">${simulationTreeIcon('response')}<span class="simulation-tree-label">${esc(a.name)}</span></button>${children.length?`<ul class="study-outline-children">${children.map(analysisNode).join('')}</ul>`:''}</li>`;
-    };
-    let analysisTree=study.analyses.filter(a=>!analysisIds.has(a.parent_analysis_id)).map(analysisNode).join('');
-    analysisTree+=study.analyses.filter(a=>!seenAnalyses.has(a.id)).map(analysisNode).join('');
-    analysisTree += `<li class="study-outline-node"><button type="button" class="simulation-tree-item ${tab==='operating' && state.view==='study'?'active':''}" data-study-tab="operating">${simulationTreeIcon('response')}<span class="simulation-tree-label">YMD<small>Separate compiled vehicle</small></span></button></li>`;
-    const heading=(key,label,action)=>`<div class="study-branch-heading"><button type="button" data-toggle-branch="${key}" aria-expanded="${!collapsedBranches.has(key)}">${simulationTreeIcon('chevron')}<span>${label}</span></button>${action}</div>`;
-    $('#study-outline').innerHTML=`<div class="study-outline-search"><input id="study-outline-filter" type="search" placeholder="Find vehicle or analysis…" aria-label="Find a vehicle or analysis" value="${esc(outlineQuery)}"></div><p id="study-filter-empty" hidden role="status">No matching vehicles or analyses.</p><section class="study-outline-branch" data-outline-branch="vehicles">
-      ${heading('vehicles','Vehicles',`<details class="study-row-menu"><summary aria-label="Add vehicle" title="Add vehicle">+</summary><div><label>Vehicle<select id="study-source">${options(catalog.sources.map(v=>[v.id,v.label]))}</select></label><button type="button" data-study-action="add-vehicle">Add vehicle</button></div></details>`)}
-      <ul class="study-outline-tree" ${collapsedBranches.has('vehicles')?'hidden':''}>${tree}</ul></section>
-      <section class="study-outline-branch" data-outline-branch="simulations">
-      ${heading('simulations','Simulations','<button type="button" class="study-section-add" data-add-simulation aria-label="Add simulation" title="Add simulation">+</button>')}
-      <div class="study-simulation-items" ${collapsedBranches.has('simulations')?'hidden':''}><ul class="study-outline-tree">${analysisTree}</ul></div></section>
-      <button type="button" class="simulation-tree-item" data-study-tab="vehicles">${simulationTreeIcon('overview')}Study overview</button>
-      <button type="button" class="simulation-tree-item" data-study-tab="run">${simulationTreeIcon('response')}Run study</button>
-      <button type="button" class="simulation-tree-item" data-study-tab="results">${simulationTreeIcon('report')}Study Results</button>`;
-    $('#study-outline-filter').oninput = event => {outlineQuery=event.target.value;filterOutline();};
-    $('#study-outline-filter').onkeydown = event => {
-      if(event.key === 'Escape') {event.preventDefault();event.stopPropagation();outlineQuery='';event.target.value='';filterOutline();}
-    };
-    filterOutline();
+    const active=tab==='results'?'results':tab==='run'?'run':'vehicles';
+    $('#study-outline').innerHTML=`<nav class="study-workflow-nav" aria-label="Study workspace">${[
+      ['vehicles','Setup'],['run',executionActive()?'Progress':'Run'],['results','Results']
+    ].map(([id,label])=>`<button type="button" ${id==='run'?'id="study-run"':''} data-study-tab="${id}" ${active===id?'aria-current="page" class="active"':''} ${!study||creating||launchPending?'disabled':''}>${label}</button>`).join('')}</nav>`;
   }
   async function removeVehicles(action, selection) {
     await saveEditors();
@@ -401,48 +288,28 @@
     if(!remaining.has(vehicleId))vehicleId=study.vehicles[0]?.id||null;
     tab='vehicles';preview=null;dimensions=[];dirty.clear();editorView('study');
   }
-  function renderVehicles() {
-    const baseline=study.vehicles.find(v=>!v.parent_id)||study.vehicles[0], coverage=study.input_coverage;
-    const coverageLabel={matching:'Matching saved inputs',changed:'Inputs changed',not_run:'Not run',unavailable:'Saved inputs unavailable',failed:'Failed',cancelled:'Cancelled',interrupted:'Interrupted',queued:'Queued',running:'Running'};
-    const vehicleStatus=id=>(coverage?.cases||[]).filter(c=>c.vehicle_id===id).map(c=>`${study.analyses.find(a=>a.id===c.analysis_id)?.name}: ${coverageLabel[c.status]||c.status}`).join(' · ')||'No simulations assigned';
-    const sweeps=[...new Set(study.vehicles.map(v=>v.sweep?.id).filter(Boolean))];
-    $('#study-body').innerHTML=`<div class="study-dashboard"><header class="study-section-head"><div><h2>Study overview</h2></div><button type="button" data-sweep-vehicle="${baseline?.id}" ${!baseline||busy()?'disabled':''}>Create parameter sweep</button></header>
-      <dl class="study-summary"><div><dt>Vehicles</dt><dd>${study.vehicles.length}</dd></div><div><dt>Simulations</dt><dd>${study.analyses.length+(study.operating_points?1:0)}</dd></div><div><dt>Vehicle cases</dt><dd>${runCount()}</dd></div><div><dt>Matching saved inputs</dt><dd>${coverage?coverage.matching+' / '+coverage.total:'—'}</dd></div></dl>
-      <section class="study-vehicle-list"><div class="study-section-head"><h3>Vehicles</h3><div class="study-toolbar"><label>Selection<select id="study-vehicle-selection" ${busy()?'disabled':''}><option value="custom">Custom</option><option value="variants">All variants</option>${sweeps.map((id,i)=>`<option value="${id}">Sweep ${i+1} · ${study.vehicles.filter(v=>v.sweep?.id===id).length} vehicles</option>`).join('')}</select></label><button type="button" class="danger-button" id="study-remove-selected" disabled>Remove selected</button></div></div>
-      <div class="study-table-scroll"><table class="study-analysis-table"><thead><tr><th><input type="checkbox" id="study-select-all-vehicles" aria-label="Select all vehicles" ${busy()||!study.vehicles.length?'disabled':''}></th><th>Variant</th><th>Configuration</th><th>Saved-input status</th><th>Sweep</th><th></th></tr></thead><tbody>${study.vehicles.map(v=>`<tr><td><input type="checkbox" data-select-vehicle="${v.id}" aria-label="Select ${esc(v.name)}" ${busy()?'disabled':''}></td><td><button type="button" data-variant="${v.id}">${esc(v.name)}</button></td><td>${v.changes.length?BobSimVariantSummary.changes(v.changes):esc(v.source_name||'Captured vehicle')}</td><td>${esc(vehicleStatus(v.id))}</td><td>${v.sweep?.id?'Sweep '+(sweeps.indexOf(v.sweep.id)+1):'—'}</td><td><button type="button" class="danger-button" data-remove-vehicle="${v.id}" aria-label="Remove ${esc(v.name)}" ${busy()?'disabled':''}>Remove</button></td></tr>`).join('')}</tbody></table></div><p class="study-hint">Saved-input status compares vehicle and simulation settings; model source changes and physical validation are separate.</p></section>
-      <div class="study-section-head"><h3>Analyses</h3><button type="button" data-add-simulation ${busy()?'disabled':''}>Add simulation</button></div>
-      <div class="study-table-scroll"><table class="study-analysis-table"><thead><tr><th>Analysis</th><th>Type</th><th>Vehicles</th><th>Cases</th></tr></thead><tbody>${study.analyses.map(a=>{
-        const guide=window.BobSimStudyInsights.guide(a.workflow_id), count=a.vehicle_ids==null?study.vehicles.length:a.vehicle_ids.length;
-        return `<tr><td><button type="button" data-open-analysis="${a.id}">${esc(a.name)}</button></td><td>${esc(guide.heading)}</td><td>${a.vehicle_ids==null?'All vehicles':count+' selected'}</td><td>${count}</td></tr>`;
-      }).join('')}${study.operating_points?`<tr><td><button type="button" data-study-tab="operating">YMD</button></td><td>MBD · Separate calibration</td><td>Independent compiled vehicle<br><small>Study variants excluded</small></td><td>${study.operating_points.speeds.length} speed slices</td></tr>`:''}</tbody></table></div>
-      ${!study.analyses.length&&!study.operating_points?'<p class="study-empty">No analyses configured.</p>':''}
-      </div>`;
-    const selected=()=>[...dialog.querySelectorAll('[data-select-vehicle]:checked')].map(input=>input.dataset.selectVehicle);
-    const updateSelection=()=>{
-      const count=selected().length, button=$('#study-remove-selected'),all=$('#study-select-all-vehicles');
-      button.textContent=count?`Remove selected (${count})`:'Remove selected';button.disabled=busy()||!count;
-      all.checked=Boolean(count)&&count===study.vehicles.length;all.indeterminate=count>0&&count<study.vehicles.length;
-    };
-    $('#study-vehicle-selection').onchange=()=>{
-      const selection=$('#study-vehicle-selection').value;
-      dialog.querySelectorAll('[data-select-vehicle]').forEach(input=>{
-        const v=study.vehicles.find(v=>v.id===input.dataset.selectVehicle);
-        input.checked=selection==='variants'?Boolean(v.parent_id||v.sweep):v.sweep?.id===selection;
-      });updateSelection();
-    };
-    $('#study-select-all-vehicles').onchange=()=>{
-      dialog.querySelectorAll('[data-select-vehicle]').forEach(input=>{input.checked=$('#study-select-all-vehicles').checked;});
-      $('#study-vehicle-selection').value='custom';updateSelection();
-    };
-    dialog.querySelectorAll('[data-select-vehicle]').forEach(input=>input.onchange=()=>{$('#study-vehicle-selection').value='custom';updateSelection();});
-    $('#study-remove-selected').onclick=()=>navigate(()=>removeVehicles('remove-vehicles',{vehicle_ids:selected()}));
+  async function renderVehicles() {
+    const host=$('#study-body'), snapshot=study;
+    const {mountOverview}=await import('/static/dist/study.js');
+    if(study!==snapshot || tab!=='vehicles' || host.hidden || creating || !docked)return;
+    disposeOverview();
+    overview=mountOverview(host,{
+      vehicles:study.vehicles.map(vehicle=>({id:vehicle.id,name:vehicle.name,source:vehicle.source_name||'Captured vehicle',
+        variant:Boolean(vehicle.parent_id||vehicle.sweep),
+        changes:(vehicle.changes||[]).map(change=>({label:BobSimVariantSummary.parameter(change.path),
+          before:BobSimVariantSummary.value(change.before),after:[BobSimVariantSummary.value(change.after),BobSimVariantSummary.unit(change.path)].filter(Boolean).join(' ')}))})),
+      analyses:study.analyses.map(analysis=>({id:analysis.id,name:analysis.name,method:analysis.model?.fidelity||'',
+        specification:(analysis.specification||[]).slice(0,2).map(([label,value])=>`${label}: ${value}`).join(' · ')})),
+      error:study.run_plan?.error,nativeSpeeds:study.operating_points?.speeds,
+      busy:executionActive()||navigationPending,onRemove:ids=>navigate(()=>removeVehicles('remove-vehicles',{vehicle_ids:ids})),
+    });
   }
   function renderSweep() {
-    $('#study-body').innerHTML = `<div class="study-sweep"><header class="study-section-head"><div><h2>Parameter sweep</h2></div></header><div class="study-toolbar"><button type="button" data-study-tab="vehicles">← Study</button><label>Source vehicle<select id="study-sweep-source">${options(study.vehicles.map(v => [v.id,v.name]),vehicleId)}</select></label>
-      <label>Combine parameters<select id="study-sweep-mode"><option value="one-at-a-time">One at a time</option><option value="paired">Paired values</option><option value="combinations">All combinations</option></select></label></div>
+    $('#study-body').innerHTML = `<div class="study-sweep"><header class="study-section-head"><div><h2>Parameter sweep</h2></div></header><div class="study-toolbar"><button type="button" data-study-tab="vehicles">← Study</button><label ${study.vehicles.length<2?'hidden':''}>Source vehicle<select id="study-sweep-source">${options(study.vehicles.map(v => [v.id,v.name]),vehicleId)}</select></label>
+      <label id="study-sweep-combination" ${dimensions.length<2?'hidden':''}>Combine parameters<select id="study-sweep-mode"><option value="one-at-a-time">One at a time</option><option value="paired">Paired values</option><option value="combinations">All combinations</option></select></label></div>
       <details class="study-sweep-method"><summary>Method</summary><p id="study-sweep-method">${esc(window.BobSimStudyInsights.modes['one-at-a-time'])}</p><p>Native suspension: neutral spring support recalibrated per configuration.</p></details>
       <div class="study-toolbar"><input id="study-sweep-search" type="search" placeholder="Find a parameter…" aria-label="Find sweep parameter"><select id="study-sweep-field" aria-label="Sweep parameter"></select><label class="study-advanced-parameters"><input id="study-sweep-advanced" type="checkbox">All configuration fields</label><button type="button" data-study-action="dimension">Add parameter</button></div>
-      <div id="study-dimensions"></div><div class="study-toolbar"><button type="button" data-study-action="preview">Preview sweep</button><button type="button" data-study-action="generate" disabled>Generate variants</button></div><div id="study-sweep-preview" class="study-empty">Sweep preview pending.</div></div>`;
+      <div id="study-dimensions"></div><div class="study-toolbar"><button type="button" data-study-action="preview">Preview sweep</button><button type="button" data-study-action="generate" class="study-primary" hidden disabled>Create variants</button></div><div id="study-sweep-preview" class="study-empty">Sweep preview pending.</div></div>`;
     const refresh = () => {
       const query = $('#study-sweep-search').value.toLowerCase();
       const vehicle = study.vehicles.find(v => v.id === $('#study-sweep-source').value);
@@ -457,9 +324,11 @@
     ++sweepRequest;
     preview = null;
     $('[data-study-action="generate"]').disabled = true;
+    $('[data-study-action="generate"]').hidden = true;
     $('#study-sweep-preview').textContent = 'Sweep preview out of date.';
   }
   function renderDimensions() {
+    $('#study-sweep-combination').hidden=dimensions.length<2;
     $('#study-dimensions').innerHTML = dimensions.length ? dimensions.map((d,i) => `<div class="study-dimension" data-dimension="${i}"><div class="study-dimension-label"><strong>${esc(d.label)}</strong><small>Reference: ${esc(BobSimVariantSummary.value(d.value))} ${esc(d.unit)}</small><details><summary>Parameter details</summary><code>${esc(d.path.join('.'))}</code>${d.help?`<p>${esc(d.help)}</p>`:''}</details></div>
       <select data-dim="kind" aria-label="Value specification"><option value="values">Explicit values</option>${d.numeric ? '<option value="range">Start / end / count</option>' : ''}</select>
       <input data-dim="values" placeholder='${d.numeric ? '30, 40, 50' : 'JSON values, e.g. true, false'}' value="${esc(d.values)}" aria-label="Explicit values">
@@ -489,6 +358,12 @@
   }
   async function openLibrary(id = null) {
     await saveEditors();
+    if(!id){
+      simulationScope=study.id;
+      state.simulationWorkspace=await savedSimulationWorkspace();
+      await showSimulationCatalog('all');
+      return;
+    }
     window.BobSimOperatingPoints?.hide();tab='simulation';renderRunState();
     simulationScope=study.id;document.body.classList.add('study-library-open');
     state.selectedSimulationId=null;state.simulationOverview=null;
@@ -526,14 +401,14 @@
       status:selected?`${selected.status} · ${runtimeLabel(selected)}`:''});
     const wire=()=>{
       $('#study-result-run').onchange=()=>{
-        selectedBatch=$('#study-result-run').value;resultAnalysis='';resultView='plot';
+        selectedBatch=$('#study-result-run').value;resultAnalysis='';resultView='plot';$('#study-body').scrollTop=0;
         perform(()=>renderResults());
       };
       if($('#study-result-variant'))$('#study-result-variant').onchange=()=>{
         const id=$('#study-result-variant').value;
         if(batch){const prefs=analysisPreference();prefs.reference=id;prefs.vehicles=[id];saveResultsPreference();renderComparison();}
       };
-      $('#study-result-type').onchange=()=>{resultType=$('#study-result-type').value;resultAnalysis='';resultView='plot';perform(()=>renderResults());};
+      $('#study-result-type').onchange=()=>{resultType=$('#study-result-type').value;resultAnalysis='';resultView='plot';$('#study-body').scrollTop=0;perform(()=>renderResults());};
       if($('#study-compare-analysis'))$('#study-compare-analysis').onchange=()=>{
         resultAnalysis=$('#study-compare-analysis').value;resultView='plot';
         prefs.analysis=resultAnalysis;saveResultsPreference();perform(()=>renderResults());
@@ -626,7 +501,7 @@
         const diagnostics=Object.entries(c.metrics).filter(([key])=>/settled|converg|residual|accept|reject|fail|contact|valid/i.test(key));
         return `<div class="study-case-diagnostic"><strong>${esc(names.get(c.vehicle_id)||c.label)} · ${esc(c.status)}</strong><p>${esc([c.model?.engine,c.model?.fidelity].filter(Boolean).join(' · '))}</p>${c.error?`<p class="study-error">${esc(c.error)}</p>`:''}${diagnostics.length?`<dl>${diagnostics.map(([key,value])=>`<dt>${esc(window.BobSimStudyInsights.title(key))}</dt><dd>${window.BobSimStudyInsights.number(value)}</dd>`).join('')}</dl>`:'<p class="study-hint">No acceptance metrics recorded.</p>'}${c.reports.map(f=>`<a href="/files/${encodeURIComponent(f.path)}" target="_blank" rel="noreferrer">Archived report ↗</a>`).join('')}</div>`;
       }).join('')}</details></details>
-      <div id="study-result-views"><div class="ui-tabs" role="tablist" aria-label="Result view">
+      <div id="study-result-views"><div class="ui-tabs" ${successful.length<2?'hidden':''} role="tablist" aria-label="Result view">
         <button type="button" role="tab" id="study-tab-plot" data-tab="plot" aria-controls="study-report-details">Results</button>
         <button type="button" role="tab" id="study-tab-sensitivity" data-tab="sensitivity" aria-controls="study-sensitivity">Sensitivity</button>
       </div>
@@ -653,6 +528,7 @@
     });
     $('#study-comparison').append($('.study-result-diagnostics'));
     $('.study-result-diagnostics').append($('#study-raw-details'));
+    if(successful.length<2)resultView='plot';
     resultTabs=BobSimTabs.mount($('#study-result-views'), {selected:resultView,onChange:value=>{resultView=value;}});
     comparisonVehicles=[prefs.reference,...prefs.vehicles.filter(id=>id!==prefs.reference)].filter(Boolean);
     const renderMetrics=()=>perform(renderSummary);
@@ -807,24 +683,7 @@
       <text x="480" y="405" text-anchor="middle">${esc(payload.x_label)}</text><text x="16" y="195" transform="rotate(-90 16 195)" text-anchor="middle">${esc(payload.y_label)}</text></svg>
       <div class="study-legend">${payload.traces.map((t,i)=>`<span><i style="background:${colors[i%colors.length]}"></i>${esc(t.label)}</span>`).join('')}</div>`;
   }
-  dialog.addEventListener('toggle',event=>{
-    const branch=event.target.dataset.outlineBranch;
-    if(branch){if(event.target.open)collapsedBranches.delete(branch);else collapsedBranches.add(branch);}
-    const id=event.target.dataset.outlineVehicle;
-    if(id){if(event.target.open)collapsedVehicles.delete(id);else collapsedVehicles.add(id);}
-  },true);
   dialog.addEventListener('click', event => {
-    const toggle=event.target.closest('[data-toggle-vehicle], [data-toggle-branch]');
-    if(toggle){
-      const isVehicle=toggle.hasAttribute('data-toggle-vehicle'),id=isVehicle?toggle.dataset.toggleVehicle:toggle.dataset.toggleBranch;
-      const collapsed=isVehicle?collapsedVehicles:collapsedBranches;
-      if(collapsed.has(id))collapsed.delete(id);else collapsed.add(id);
-      renderOutline();
-      dialog.querySelector(`[${isVehicle?'data-toggle-vehicle':'data-toggle-branch'}="${id}"]`)?.focus();return;
-    }
-    const menu=event.target.closest('.study-row-menu');
-    if(menu && event.target.closest('button'))menu.removeAttribute('open');
-
     const removeVehicle=event.target.closest('[data-remove-vehicle]');
     if(removeVehicle&&!removeVehicle.disabled&&safeToLeave()){navigate(()=>removeVehicles('remove-vehicle',{vehicle_id:removeVehicle.dataset.removeVehicle}));return;}
     const removeSweep=event.target.closest('[data-remove-sweep]');
@@ -904,7 +763,8 @@
           ${preview.excluded_analyses?.length?`<p class="study-hint">New variants excluded from: ${esc(preview.excluded_analyses.join(', '))}.</p>`:''}
           ${!preview.total_runs?'<p class="study-hint">No simulations assigned.</p>':''}
           <details><summary>Generated configurations</summary><ol>${preview.vehicles.map(v=>`<li><strong>${esc(v.name)}</strong> · ${v.changes.map(c=>{const d=dimensions.find(d=>JSON.stringify(d.path)===JSON.stringify(c.path));return esc(`${d?.label||c.path.join('.')} = ${c.value} ${d?.unit||''}`);}).join(' · ')}</li>`).join('')}</ol></details>`;
-        $('[data-study-action="generate"]').disabled=false;
+        $('[data-study-action="generate"]').disabled=false;$('[data-study-action="generate"]').hidden=false;
+        $('[data-study-action="generate"]').textContent=`Create ${preview.generated} variants`;
       }
       if (action==='generate'&&preview) {const payload=preview.payload;tab='vehicles';await post('generate',payload);}
       if (action==='run'||action==='run-selected') {
@@ -928,7 +788,20 @@
       }
     });
   });
-  $('#study-picker').onchange=()=>{if(safeToLeave())perform(async()=>{await saveEditors();editorView('study');study=await api('/api/studies?id='+$('#study-picker').value);creating=false;tab='vehicles';vehicleId=null;dimensions=[];selectedBatch=null;render();});};
+  $('#study-picker').onchange=event=>{
+    const identity=event.currentTarget.value;
+    if(!safeToLeave()||navigationPending||launchPending){event.currentTarget.value=study?.id||'';return;}
+    navigate(async()=>{
+      try {
+        await saveEditors();
+        const next=await api('/api/studies?id='+encodeURIComponent(identity));
+        disposeRunReview();disposeOverview();
+        study=next;creating=false;tab='vehicles';vehicleId=null;dimensions=[];selectedBatch=null;
+        editingVehicle=null;simulationScope=null;state.selectedSimulationId=null;
+        editorView('study');$('#study-body').scrollTop=0;
+      } finally {$('#study-picker').value=study?.id||'';}
+    });
+  };
   document.getElementById('back-to-study').onclick=()=>perform(returnFromLibrary);
   window.BobSimStudies = {
     open, safeToLeave,
@@ -954,6 +827,7 @@
       return [['Vehicles',vehicles.map(v=>v.name).join(', ')||'None assigned'],...(analysis?.workflow_id==='ggv'?(analysis.specification||[]).filter(([label])=>label!=='Reference speed'):[])];
     },
     returnFromLibrary,
+    configureSimulation: openLibrary,
     editingVehicle: () => editingVehicle,
     clearVehicle: () => {editingVehicle=null;},
     saveVehicle: async body => {
