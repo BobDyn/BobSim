@@ -39,7 +39,9 @@ loading the application, mutating settings or invoking OpenModelica.
   shared controls. Vendor CSS is scoped to `.bs-ui` by the build so it cannot
   restyle unmigrated screens. Use Inter, tabular numerals, 32 px controls and the
   shared spacing/layout rules. Both themes use the same component structure.
-- `src/study/types.ts` defines the resolved run-plan presentation contract.
+- `src/study/types.ts` defines the common simulation presentation contract.
+  `app/static/study_plan.js` adapts vehicle cases and registered DAE sweeps to that
+  contract; React has no YMD-specific rows, selection scopes or launch controls.
   The backend continues to validate execution requests; TypeScript is not
   runtime JSON validation.
 - `src/study/Overview.tsx` renders the baseline, sweep action, disclosed variants
@@ -49,6 +51,10 @@ loading the application, mutating settings or invoking OpenModelica.
   navigation and run/cancel requests through its existing event delegation.
 - `src/legacy.tsx` is the temporary mount/update/dispose bridge. Selection stays
   controller-owned, and roots are disposed before legacy DOM replacement.
+
+Each configured simulation has one selection control in Run Study. Selecting a
+consumer also selects its required input simulations; deselecting an input
+deselects its consumers. Solver dispatch remains controller-owned.
 
 New shared interactions need one implementation, typed inputs, an isolated
 fixture and real workflow coverage. Continue the migration through common
