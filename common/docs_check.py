@@ -21,6 +21,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import unquote
 
 IGNORE_FILE = ".docs-check-ignore"
 # A backticked token is a path only if it has a slash and ends in one of these, or in a slash.
@@ -34,16 +35,14 @@ PLACEHOLDER = re.compile(r"[*?<>{}$|\s\[\]=()]|\.\.\.")
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 INLINE_CODE = re.compile(r"(`+)(.+?)\1")
 MAKE_CALL = re.compile(r"(?:^|[\s(])make\s+(.*)")
-# Shell operators that end one command and start the next.
-COMMAND_SPLIT = re.compile(r"&&|\|\||[;|]")
-TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.%-]*")
+# A target can hold a slash, as in `make out/image.bin`.
+TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.%/-]*")
 # make options whose value is the next word.
 MAKE_VALUE_OPTIONS = ("-C", "-f", "-I", "-o", "-W", "--directory", "--file")
-MAKE_RULE = re.compile(r"^([A-Za-z0-9_.%-][A-Za-z0-9_.%\s-]*?)\s*::?(?!=)")
+MAKE_RULE = re.compile(r"^([A-Za-z0-9_.%/-][A-Za-z0-9_.%/\s-]*?)\s*::?(?!=)")
 # Leading ./ and ../ parts. A dot folder such as .github keeps its dot.
 RELATIVE_PREFIX = re.compile(r"^(?:\.\.?/)+")
-SHELL_COMMENT = re.compile(r"(^|\s)#.*$")
-FENCE = re.compile(r"^\s*(```|~~~)")
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.I)
 
 
@@ -66,16 +65,12 @@ class Repo:
 
 
 def _ls_files(root: Path, *args: str) -> list[str]:
-    out = subprocess.run(
-        ["git", "ls-files", "-z", *args], cwd=root, check=True, capture_output=True
-    ).stdout
+    out = subprocess.run(["git", "ls-files", "-z", *args], cwd=root, check=True, capture_output=True).stdout
     return [p for p in out.decode("utf-8").split("\0") if p]
 
 
 def load_repo(root: Path) -> Repo:
-    own = set(_ls_files(root, "--cached")) | set(
-        _ls_files(root, "--others", "--exclude-standard")
-    )
+    own = set(_ls_files(root, "--cached")) | set(_ls_files(root, "--others", "--exclude-standard"))
     files = sorted(p for p in own if (root / p).is_file())
     nested = sorted(set(_ls_files(root, "--cached", "--recurse-submodules")) - own)
     status = subprocess.run(
@@ -99,9 +94,7 @@ def make_targets(repo: Repo) -> list[str]:
             "gnumakefile",
         ) and not rel.endswith(".mk"):
             continue
-        for line in (
-            (repo.root / rel).read_text(encoding="utf-8", errors="replace").splitlines()
-        ):
+        for line in (repo.root / rel).read_text(encoding="utf-8", errors="replace").splitlines():
             if line.startswith(("\t", "#", " ")):
                 continue
             match = MAKE_RULE.match(line)
@@ -122,9 +115,7 @@ def make_targets_in(args: str) -> list[str]:
     i = 0
     while i < len(words):
         word = words[i]
-        if word in MAKE_VALUE_OPTIONS or (
-            word == "-j" and i + 1 < len(words) and words[i + 1].isdigit()
-        ):
+        if word in MAKE_VALUE_OPTIONS or (word == "-j" and i + 1 < len(words) and words[i + 1].isdigit()):
             i += 2
             continue
         i += 1
@@ -133,20 +124,41 @@ def make_targets_in(args: str) -> list[str]:
         if word.startswith("-") or "=" in word:
             continue
         match = TARGET.match(word)
-        if (
-            match
-            and word[match.end() : match.end() + 1] not in ("<", "*", "{", "$")
-            and not match[0].endswith("-")
-        ):
+        if match and word[match.end() : match.end() + 1] not in ("<", "*", "{", "$") and not match[0].endswith("-"):
             found.append(match[0])
     return found
 
 
+def shell_commands(line: str) -> list[str]:
+    """Splits a shell line into commands at `&&`, `||`, `;` and `|`, and drops a `#` comment.
+
+    Operators and `#` inside quotes are part of a value, not shell syntax.
+    """
+    commands, current, quote, i = [], "", "", 0
+    while i < len(line):
+        char = line[i]
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (not current or current[-1].isspace()):
+            break
+        elif line.startswith(("&&", "||"), i):
+            commands.append(current)
+            current, i = "", i + 2
+            continue
+        elif char in ";|":
+            commands.append(current)
+            current, i = "", i + 1
+            continue
+        current += char
+        i += 1
+    commands.append(current)
+    return commands
+
+
 def known_target(name: str, targets: list[str]) -> bool:
-    return any(
-        t == name or ("%" in t and fnmatch.fnmatchcase(name, t.replace("%", "*")))
-        for t in targets
-    )
+    return any(t == name or ("%" in t and fnmatch.fnmatchcase(name, t.replace("%", "*"))) for t in targets)
 
 
 def gitignore_entries(repo: Repo) -> list[str]:
@@ -156,9 +168,7 @@ def gitignore_entries(repo: Repo) -> list[str]:
         if Path(rel).name != ".gitignore":
             continue
         base = Path(rel).parent.as_posix()
-        for line in (
-            (repo.root / rel).read_text(encoding="utf-8", errors="replace").splitlines()
-        ):
+        for line in (repo.root / rel).read_text(encoding="utf-8", errors="replace").splitlines():
             line = line.strip()
             if not line or line.startswith(("#", "!")):
                 continue
@@ -215,9 +225,7 @@ class Index:
         parts = rel.strip("/").split("/")
         heads = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
         return any(
-            fnmatch.fnmatchcase(h, e)
-            or fnmatch.fnmatchcase(h, "*/" + e)
-            or e.endswith("/" + h)
+            fnmatch.fnmatchcase(h, e) or fnmatch.fnmatchcase(h, "*/" + e) or e.endswith("/" + h)
             for e in self.ignored
             for h in heads
         )
@@ -264,22 +272,25 @@ def looks_like_path(token: str) -> bool:
     return token.endswith("/") or token.lower().endswith(PATH_SUFFIXES)
 
 
-def scan(
-    doc: str, text: str, index: Index, targets: list[str]
-) -> list[tuple[int, str, str]]:
+def scan(doc: str, text: str, index: Index, targets: list[str]) -> list[tuple[int, str, str]]:
     """Returns (line, kind, value) for each dead reference in one doc."""
     found: list[tuple[int, str, str]] = []
     in_fence = False
+    opener = ""
     for number, line in enumerate(text.splitlines(), start=1):
-        if FENCE.match(line):
-            in_fence = not in_fence
+        fence = FENCE.match(line)
+        if fence and not in_fence:
+            in_fence, opener = True, fence[1]
+            continue
+        # A fence closes only on its own marker, at least as long as the opener, with no
+        # text after it. Any other fence line inside the block is content.
+        if fence and fence[1][0] == opener[0] and len(fence[1]) >= len(opener) and not fence[2].strip():
+            in_fence = False
             continue
         spans = [line] if in_fence else [m[2] for m in INLINE_CODE.finditer(line)]
         for span in spans if targets else []:
-            if in_fence:
-                # A shell comment is prose: "# make sure ..." names no target.
-                span = SHELL_COMMENT.sub("", span)
-            for command in COMMAND_SPLIT.split(span):
+            # A shell comment is prose: "# make sure ..." names no target.
+            for command in shell_commands(span):
                 match = MAKE_CALL.search(command)
                 for name in make_targets_in(match[1]) if match else []:
                     if not known_target(name, targets):
@@ -287,15 +298,11 @@ def scan(
         if in_fence:
             continue
         for match in LINK.finditer(INLINE_CODE.sub("", line)):
-            ref = match[1].split("#", 1)[0].split("?", 1)[0]
+            ref = unquote(match[1].split("#", 1)[0].split("?", 1)[0])
             if not ref or SCHEME.match(ref):
                 continue
             rel = resolve(doc, ref)
-            if (
-                not rel.startswith("../")
-                and not index.exists(rel)
-                and not index.in_submodule(rel)
-            ):
+            if not rel.startswith("../") and not index.exists(rel) and not index.in_submodule(rel):
                 found.append((number, "link", ref))
         for span in spans:
             token = span.strip().rstrip(":,.")
@@ -305,15 +312,9 @@ def scan(
             rel = relative if token.startswith(("./", "../")) else token
             if rel.startswith("../") or index.exists(rel) or index.exists(relative):
                 continue
-            if (
-                index.in_submodule(rel)
-                or index.in_submodule(relative)
-                or index.is_ignored(rel)
-            ):
+            if index.in_submodule(rel) or index.in_submodule(relative) or index.is_ignored(rel):
                 continue
-            if index.tail_exists(
-                RELATIVE_PREFIX.sub("", token)
-            ) or not index.suspicious(token):
+            if index.tail_exists(RELATIVE_PREFIX.sub("", token)) or not index.suspicious(token):
                 continue
             found.append((number, "path", rel))
     return found
@@ -326,9 +327,7 @@ def check(repo: Repo, exclude: list[str] | None = None) -> list[Problem]:
     skipped += exclude or []
     problems = []
     for doc in repo.files:
-        if not doc.lower().endswith(".md") or any(
-            fnmatch.fnmatchcase(doc, g) for g in skipped
-        ):
+        if not doc.lower().endswith(".md") or any(fnmatch.fnmatchcase(doc, g) for g in skipped):
             continue
         text = (repo.root / doc).read_text(encoding="utf-8", errors="replace")
         for number, kind, value in scan(doc, text, index, targets):
@@ -346,9 +345,7 @@ def check(repo: Repo, exclude: list[str] | None = None) -> list[Problem]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument(
         "--root",
         type=Path,
