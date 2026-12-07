@@ -34,7 +34,8 @@ package, such as `pipeline/generator.py`, passes if some file ends with it.
 
 If a doc names a missing path on purpose, for example an old path in a
 migration table, add a glob for it to `.docs-check-ignore` at the repo root,
-with a comment that says why. A `doc: <glob>` line skips whole files.
+with a comment that says why. A `doc: <glob>` line skips whole files. A `make <glob>` line allows a `make`
+target that no makefile here defines.
 
 The same script runs in BobLib and lhre. Keep the copies the same.
 
