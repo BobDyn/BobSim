@@ -172,6 +172,21 @@ class DocsCheckTest(unittest.TestCase):
         # A path from a top-level folder of this repo is still checked.
         self.assertEqual(self.problems("`common/gone.py`"), [(1, "`common/gone.py`: no such file or folder")])
 
+    def test_dot_folder_path_is_checked_without_submodules(self):
+        self.write(".github/workflows/ci.yml", "")
+        self.submodules = ["engines/boblib"]
+        self.complete = False
+        self.assertEqual(
+            self.problems(
+                "`.github/workflows/ci.yml` `./common/vehicle_io.py` `../common/vehicle_io.py`"
+            ),
+            [],
+        )
+        self.assertEqual(
+            self.problems("`.github/workflows/gone.yml`"),
+            [(1, "`.github/workflows/gone.yml`: no such file or folder")],
+        )
+
     def test_ignore_file(self):
         self.write(
             ".docs-check-ignore",
