@@ -1,3 +1,8 @@
+---
+name: regression-baseline-refresh
+description: Regenerate and review tests/regression_baselines/default_vehicle_standard.yml after an intentional physics, model, tire, controller or report change. Use when a change is meant to move simulated numbers, before a BobLib pin bump that changes results, or when a baseline provenance test fails. Never use it to make a failing test pass.
+---
+
 # Skill: refresh the regression baseline
 
 **Use when:** simulation behavior changed *intentionally* (model, tire,
@@ -7,7 +12,7 @@ to match — not when a test is failing and you want it to pass.
 
 **Underlying tooling:** `make regression-baseline`, `make test`. Full
 authoritative procedure and PR expectations:
-[`CONTRIBUTING.md`](../../CONTRIBUTING.md#updating-baselines-intentionally) — this
+[`CONTRIBUTING.md`](../../../CONTRIBUTING.md#updating-baselines-intentionally) — this
 skill is the condensed operational sequence; defer to CONTRIBUTING.md if they
 ever disagree.
 

@@ -1,0 +1,9 @@
+# Review requests for the files where a wrong change hides best.
+# The ruleset decides whether an owner's approval is required.
+
+# A baseline change rewrites what "correct" means for every later test.
+/tests/regression_baselines/ @raorjun @rhorvath02
+# The default car that every workflow and baseline reads.
+/vehicle.yml                 @raorjun @rhorvath02
+# CI, the PR checks and this file.
+/.github/                    @raorjun @rhorvath02
