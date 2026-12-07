@@ -1,7 +1,7 @@
-# Tools
+# Doc checks
 
-Repo maintenance scripts. They use only the standard library, so they run on
-the host without the container.
+Two repo maintenance scripts in `common/`. They use only the standard
+library, so they run on the host without the container.
 
 | Script | What it does |
 | --- | --- |
@@ -9,12 +9,12 @@ the host without the container.
 | `skills_sync.py` | Writes the agent skill stubs in `.claude/skills/` and `.agents/skills/` from `docs/skills/<name>/SKILL.md`. |
 
 `make test` runs both as checks, in
-[`tests/test_docs_check.py`](../tests/test_docs_check.py).
+`tests/test_docs_check.py`.
 
 ## Docs check
 
 ```bash
-python3 tools/docs_check.py
+python3 common/docs_check.py
 ```
 
 Docs drift when code moves, because nothing fails. BobDocs described the
@@ -42,8 +42,8 @@ The same script runs in BobLib and lhre. Keep the copies the same.
 ## Skill stubs
 
 ```bash
-python3 tools/skills_sync.py          # write the stubs
-python3 tools/skills_sync.py --check  # what the test runs
+python3 common/skills_sync.py          # write the stubs
+python3 common/skills_sync.py --check  # what the test runs
 ```
 
 Agents do not search the repo for skills. They load them from fixed folders:

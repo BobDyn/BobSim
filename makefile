@@ -2,8 +2,8 @@ PYTHON ?= python
 RUFF_CACHE_DIR ?= /tmp/bobsim-ruff-cache
 MYPY_CACHE_DIR ?= /tmp/bobsim-mypy-cache
 
-QUALITY_DIRS := common engines/kinpy engines/dynpy visualization simulations optimization app tests tools
-TYPECHECK_DIRS := common engines/kinpy engines/dynpy visualization simulations optimization app tests tools
+QUALITY_DIRS := common engines/kinpy engines/dynpy visualization simulations optimization app tests
+TYPECHECK_DIRS := common engines/kinpy engines/dynpy visualization simulations optimization app tests
 BOBLIB_PATH := engines/boblib
 BOBLIB_PACKAGE_PATH := $(BOBLIB_PATH)/BobLib
 VEHICLE_SIM_CLASS := BobLib.Experiments.Standards.VehicleSim

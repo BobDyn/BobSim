@@ -17,6 +17,7 @@ Documentation for this checkout. The public documentation is at
 | [conventions.md](conventions.md) | Vehicle geometry, axes, signs, hardpoints, and SHARK imports |
 | [Visualization](../visualization/README.md) | Scene capture and 3D replay |
 | [Skills](skills/README.md) | SHARK import and regression baseline procedures |
+| [doc-checks.md](doc-checks.md) | The dead-reference check on docs and the skill stub sync |
 
 Paths are relative to the repository root unless stated otherwise.
 `make help` lists the available commands. The [architecture](architecture.md)

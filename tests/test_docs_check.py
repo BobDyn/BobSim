@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tools import docs_check, skills_sync
+from common import docs_check, skills_sync
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,7 +27,7 @@ def test_repo_docs_have_no_dead_references() -> None:
 
 
 def test_skill_stubs_are_in_sync() -> None:
-    assert skills_sync.problems(ROOT) == [], "Run `python3 tools/skills_sync.py` and commit the stubs."
+    assert skills_sync.problems(ROOT) == [], "Run `python3 common/skills_sync.py` and commit the stubs."
 
 
 

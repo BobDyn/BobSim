@@ -21,7 +21,7 @@ Don't read the whole folder. Route by task:
 | Editing Modelica models | `engines/boblib/AGENTS.md` (package boundary rules) |
 | Reading/writing `vehicle.yml` geometry, importing SHARK data | [`docs/conventions.md`](docs/conventions.md) |
 | Doing a repeated multi-step task by hand (SHARK import, baseline refresh) | [`docs/skills/README.md`](docs/skills/README.md) |
-| Adding or changing a skill, or a doc check failed | [`tools/README.md`](tools/README.md) |
+| Adding or changing a skill, or a doc check failed | [`docs/doc-checks.md`](docs/doc-checks.md) |
 
 `docs/` explains *why* and how layers connect. The makefile and `make help` are
 authoritative for *what commands exist* — prefer reading the makefile over

@@ -1,6 +1,6 @@
 """Writes the agent skill stubs in .claude/skills and .agents/skills from each docs/skills/<name>/SKILL.md.
 
-`--check` writes nothing and fails when a committed stub differs. See tools/README.md.
+`--check` writes nothing and fails when a committed stub differs. See docs/doc-checks.md.
 """
 
 import argparse
@@ -14,7 +14,7 @@ from pathlib import Path
 STUB_DIRS = (".claude/skills", ".agents/skills")
 # Folder names that find_skills never enters. A folder with a .git entry (a submodule) is pruned too.
 PRUNED = (".*", "bazel-*", "node_modules", "out", "site")
-FIX_COMMAND = "python3 tools/skills_sync.py"
+FIX_COMMAND = "python3 common/skills_sync.py"
 # Limits from the Agent Skills spec, https://agentskills.io/specification.
 NAME_RE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 NAME_MAX = 64
