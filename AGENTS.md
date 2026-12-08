@@ -20,7 +20,8 @@ Don't read the whole folder. Route by task:
 | Touching physics / regression baselines | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | Editing Modelica models | `engines/boblib/AGENTS.md` (package boundary rules) |
 | Reading/writing `vehicle.yml` geometry, importing SHARK data | [`docs/conventions.md`](docs/conventions.md) |
-| Doing a repeated multi-step task by hand (SHARK import, baseline refresh) | [`skills/README.md`](skills/README.md) |
+| Doing a repeated multi-step task by hand (SHARK import, baseline refresh) | [`docs/skills/README.md`](docs/skills/README.md) |
+| Adding or changing a skill, or a doc check failed | [`docs/doc-checks.md`](docs/doc-checks.md) |
 
 `docs/` explains *why* and how layers connect. The makefile and `make help` are
 authoritative for *what commands exist* — prefer reading the makefile over
@@ -28,6 +29,11 @@ trusting a doc if they disagree, and fix the doc when they do.
 
 When you add a doc, add a row to the table in `docs/README.md` and to the table
 above. Keep the set small; a stale doc is worse than no doc.
+
+`make test` fails when a doc names a path, a link or a `make` target that does
+not exist (`tests/test_docs_check.py`). When you move or rename code, fix the
+docs that name it in the same PR. If a skill was wrong or missing a step when
+you used it, fix the skill in the same PR.
 
 ## Before you start
 
@@ -78,7 +84,7 @@ above. Keep the set small; a stale doc is worse than no doc.
   (`common/shark_import.py:datum_gate`). Don't treat missing z-metrics as a
   bug before checking the datum sidecar — see
   [`docs/conventions.md`](docs/conventions.md#vertical-datum-z) and
-  [`skills/shark-import/SKILL.md`](skills/shark-import/SKILL.md).
+  [`docs/skills/shark-import/SKILL.md`](docs/skills/shark-import/SKILL.md).
 
 - **An OpenModelica `-override` can be accepted and do nothing.** Static toe and
   camber feed the wheel's `toHub.R_rel` rotation matrix. OpenModelica evaluates

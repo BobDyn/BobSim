@@ -121,6 +121,7 @@ common/deploy/dist/
 
 *.claude/*
 !.claude/settings.json
+!.claude/skills/
 
 simulations/lap/results/
 simulations/reduced/results/

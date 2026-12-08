@@ -1,3 +1,8 @@
+---
+name: shark-import
+description: Import Lotus SHARK (.shk) suspension geometry into a vehicle.yml and verify the vertical datum. Use when someone has a SHARK export for an axle, asks to update hardpoints from SHARK, or when roll-centre or four-post jacking metrics come back empty after an import.
+---
+
 # Skill: import SHARK suspension geometry
 
 **Use when:** you have a Lotus SHARK (`.shk`) export for one axle and need it
@@ -6,7 +11,7 @@ than assumed.
 
 **Underlying tool:** `common/shark_import.py` (CLI + library — this skill
 sequences it, it doesn't reimplement it). Coordinate conventions and the
-vertical-datum rules it enforces: [`docs/conventions.md`](../../docs/conventions.md).
+vertical-datum rules it enforces: [`docs/conventions.md`](../../conventions.md).
 
 ## Steps
 
