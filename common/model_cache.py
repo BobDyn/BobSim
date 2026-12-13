@@ -31,7 +31,7 @@ from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
 # Bump when the key's inputs or the cached file set change.
-SCHEMA = 2
+SCHEMA = 3
 DEFAULT_CACHE_DIR = Path(".cache/bobsim/models")
 DEFAULT_KEEP = 5
 SKIPPED_DIRS = {".git", "__pycache__"}
@@ -62,17 +62,23 @@ def cpu_fingerprint() -> dict[str, str]:
     return fingerprint
 
 
-def _source_files(root: Path, sources: Iterable[str]) -> list[Path]:
-    files: list[Path] = []
-    for rel in sorted(set(sources)):
+def _source_files(root: Path, sources: Iterable[str]) -> list[tuple[str, Path]]:
+    """Every file a build reads, labelled by its place inside its source.
+
+    Labels are relative to the source, not the checkout, so a staged BobLib copy
+    outside the repo (``BOBSIM_OUT``) hashes the same as identical content in
+    the submodule.
+    """
+    files: list[tuple[str, Path]] = []
+    for index, rel in enumerate(sorted(set(sources))):
         path = root / rel
         if path.is_file():
-            files.append(path)
+            files.append((f"{index}/{path.name}", path))
         elif path.is_dir():
             files.extend(
-                item
+                (f"{index}/{item.relative_to(path).as_posix()}", item)
                 for item in sorted(path.rglob("*"))
-                if item.is_file() and not SKIPPED_DIRS & set(item.relative_to(root).parts)
+                if item.is_file() and not SKIPPED_DIRS & set(item.relative_to(path).parts)
             )
         else:
             raise FileNotFoundError(f"Build source {rel} does not exist (is the BobLib submodule initialized?)")
@@ -80,10 +86,10 @@ def _source_files(root: Path, sources: Iterable[str]) -> list[Path]:
 
 
 def source_digest(root: Path, sources: Iterable[str]) -> str:
-    """SHA-256 over every source file's repo-relative path and bytes."""
+    """SHA-256 over every source file's label and bytes."""
     digest = hashlib.sha256()
-    for path in _source_files(root, sources):
-        digest.update(path.relative_to(root).as_posix().encode("utf-8") + b"\0")
+    for label, path in _source_files(root, sources):
+        digest.update(label.encode("utf-8") + b"\0")
         digest.update(path.read_bytes())
         digest.update(b"\0")
     return digest.hexdigest()
@@ -95,10 +101,11 @@ def build_key(
     flags: str,
     omc_version: str,
     cpu: dict[str, str] | None = None,
+    digest: str | None = None,
 ) -> str:
     inputs = {
         "schema": SCHEMA,
-        "sources": source_digest(root, sources),
+        "sources": digest or source_digest(root, sources),
         "cflags": flags,
         "omc": omc_version.strip(),
         # A portable build is still a Linux or macOS binary.
@@ -224,6 +231,10 @@ def compile_with_omc(mos: Path, exe: Path, flags: str) -> None:
         raise RuntimeError(f"omc {mos} finished without producing {', '.join(missing)}")
 
 
+class SourcesChangedError(RuntimeError):
+    """The sources changed while omc was reading them, so the binary matches neither state."""
+
+
 def build(
     root: Path,
     mos: str,
@@ -237,7 +248,9 @@ def build(
 ) -> str:
     """Make ``exe`` current for ``sources``. Returns ``fresh``, ``restored`` or ``built``."""
     flags = cflags(profile)
-    key = build_key(root, [*sources, mos], flags, version_fn())
+    inputs = [*sources, mos]
+    digest = source_digest(root, inputs)
+    key = build_key(root, inputs, flags, version_fn(), digest=digest)
     exe_path = root / exe
     stamp = stamp_path(exe_path)
     # A matching stamp only counts if every required output is still there; a
@@ -252,7 +265,15 @@ def build(
         outcome = "restored"
         os.utime(entry)
     else:
+        # Drop the stamp first so a failed or rejected build never reads as fresh.
+        stamp.unlink(missing_ok=True)
         compile_fn(root / mos, exe_path, flags)
+        # omc reads the live tree, so an edit or regenerated record during the
+        # build would file a binary of the new sources under the old key.
+        if source_digest(root, inputs) != digest:
+            raise SourcesChangedError(
+                f"Sources changed while building {exe}; nothing was cached. Run the build again."
+            )
         store(entry, exe_path, key)
         outcome = "built"
     stamp.write_text(key + "\n", encoding="utf-8")
@@ -282,7 +303,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "key":
         print(build_key(root, [*sources, args.mos], cflags(profile), toolchain_version()))
         return 0
-    outcome = build(root, args.mos, args.exe, sources, cache_dir, profile)
+    try:
+        outcome = build(root, args.mos, args.exe, sources, cache_dir, profile)
+    except SourcesChangedError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     print(f"{args.exe}: {outcome} ({profile} C flags)", file=sys.stderr)
     return 0
 

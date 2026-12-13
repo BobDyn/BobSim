@@ -1,4 +1,5 @@
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -208,3 +209,67 @@ def test_an_unreadable_compiler_still_gives_a_stable_toolchain(monkeypatch):
     outputs = {"omc": "", "cc": FileNotFoundError("cc")}
     monkeypatch.setattr(mc.subprocess, "run", _fake_run(outputs, []))
     assert mc.c_compiler_version() == "cc (version unknown)"
+
+
+def test_sources_edited_during_a_build_are_not_cached(repo):
+    # Robert's repro: hash source A, the build reads source B, then A comes back.
+    frame = repo / "engines/boblib/BobLib/Chassis/Frame.mo"
+    original = frame.read_text()
+    omc = FakeOmc()
+
+    def edit_mid_build(mos, exe, flags):
+        frame.write_text("model Frame Real b; end Frame;")
+        omc(mos, exe, flags)
+
+    with pytest.raises(mc.SourcesChangedError):
+        _build(repo, edit_mid_build)
+    assert not (repo / ".cache/models" / Path(EXE).name).exists()
+    assert not mc.stamp_path(repo / EXE).exists()
+
+    frame.write_text(original)
+    for item in mc.required_outputs(repo / EXE):
+        item.unlink()
+    assert _build(repo, omc) == "built"
+    assert (repo / EXE).read_text().startswith("binary 2 ")
+
+
+def test_a_rejected_build_never_reads_as_fresh(repo):
+    # The old stamp could name the state the sources moved to mid-build.
+    frame = repo / "engines/boblib/BobLib/Chassis/Frame.mo"
+    original = frame.read_text()
+    omc = FakeOmc()
+    frame.write_text("model Frame Real b; end Frame;")
+    _build(repo, omc)
+    frame.write_text(original)
+
+    def edit_mid_build(mos, exe, flags):
+        frame.write_text("model Frame Real b; end Frame;")
+        omc(mos, exe, flags)
+        exe.write_text("mixed binary")
+
+    with pytest.raises(mc.SourcesChangedError):
+        _build(repo, edit_mid_build)
+    assert _build(repo, omc) == "restored"
+    assert (repo / EXE).read_text().startswith("binary 1 ")
+
+
+def test_a_staged_copy_outside_the_checkout_shares_the_submodule_key(repo, tmp_path_factory):
+    # BOBSIM_OUT can put the staged BobLib outside the repo.
+    staged = tmp_path_factory.mktemp("out") / "BuildBobLib/BobLib"
+    staged.parent.mkdir(parents=True)
+    shutil.copytree(repo / "engines/boblib/BobLib", staged)
+    args = ("-O3", "OpenModelica 1.27.1")
+    assert mc.build_key(repo, [str(staged), MOS], *args) == mc.build_key(repo, ["engines/boblib/BobLib", MOS], *args)
+    (staged / "Chassis/Frame.mo").write_text("model Frame Real c; end Frame;")
+    assert mc.build_key(repo, [str(staged), MOS], *args) != mc.build_key(repo, ["engines/boblib/BobLib", MOS], *args)
+
+
+def test_cli_reports_a_mid_build_edit_as_an_error(repo, monkeypatch, capsys):
+    def raise_changed(*args, **kwargs):
+        raise mc.SourcesChangedError("Sources changed while building x; nothing was cached. Run the build again.")
+
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(mc, "build", raise_changed)
+    monkeypatch.setattr(mc, "toolchain_version", lambda: "omc")
+    assert mc.main(["build", "--mos", MOS, "--exe", EXE]) == 1
+    assert "Run the build again" in capsys.readouterr().err
