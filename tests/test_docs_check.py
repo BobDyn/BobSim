@@ -104,6 +104,15 @@ class DocsCheckTest(unittest.TestCase):
         self.write(".gitignore", "simulations/mbd/BuildBobLib/\nresults/**\n")
         self.assertEqual(self.problems("Delete `BuildBobLib/VehicleSim/` and `results/run1/x.csv`."), [])
 
+    def test_output_root_folder_is_not_flagged(self):
+        # simulations/mbd/ holds only ignored outputs, so git tracks nothing in it.
+        self.write(".gitignore", "simulations/mbd/Build/\nsimulations/mbd/results/**\n")
+        self.assertEqual(self.problems("Outputs go under `simulations/mbd/`."), [])
+        self.assertEqual(
+            self.problems("`simulations/gone/`"),
+            [(1, "`simulations/gone/`: no such file or folder")],
+        )
+
     def test_placeholders_and_patterns_are_skipped(self):
         text = "`studies/<name>/run.py` `out/*/x.yml` `a/{b,c}.py` `$HOME/x.py` `KEY=a/b.py`"
         self.assertEqual(self.problems(text), [])

@@ -221,9 +221,15 @@ class Index:
         return any(rel == s or rel.startswith(s + "/") for s in self.submodules)
 
     def is_ignored(self, rel: str) -> bool:
-        """True if git ignores the path, or a path that ends with it. Those are run outputs."""
+        """True if git ignores the path, or a path that ends with it. Those are run outputs.
+
+        A folder that git ignores only parts of, such as an output root, also counts.
+        """
         parts = rel.strip("/").split("/")
         heads = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
+        folder = rel.strip("/") + "/"
+        if any(e.startswith(folder) for e in self.ignored):
+            return True
         return any(
             fnmatch.fnmatchcase(h, e) or fnmatch.fnmatchcase(h, "*/" + e) or e.endswith("/" + h)
             for e in self.ignored
