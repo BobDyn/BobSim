@@ -25,6 +25,7 @@ from common.vehicle_io import (  # noqa: E402
     output_path,
     parse_tir,
     repo_root,
+    report_metrics_path,
     require_key,
     require_mapping,
     require_section,
@@ -55,15 +56,9 @@ DEFAULT_CONFIG_PATH = repo_root() / "simulations/envelope/vehicle_review/vehicle
 DEFAULT_RESULTS_DIR = output_path(repo_root() / "simulations/envelope/results" / "VehicleReview")
 DEFAULT_PDF_NAME = "vehicle_review_report.pdf"
 DEFAULT_METRICS_NAME = "vehicle_review_report_metrics.csv"
-STEADY_STATE_METRICS_PATH = output_path(
-    repo_root() / "simulations/mbd" / "results" / "steady_state_eval_report_metrics.csv"
-)
-TRANSIENT_METRICS_PATH = output_path(
-    repo_root() / "simulations/mbd" / "results" / "transient_eval_report_metrics.csv"
-)
-FOUR_POST_METRICS_PATH = output_path(
-    repo_root() / "simulations/mbd" / "results" / "four_post_eval_report_metrics.csv"
-)
+STEADY_STATE_METRICS_NAME = "steady_state_eval_report_metrics.csv"
+TRANSIENT_METRICS_NAME = "transient_eval_report_metrics.csv"
+FOUR_POST_METRICS_NAME = "four_post_eval_report_metrics.csv"
 
 
 def _configured_ggv_csv_path() -> Path:
@@ -1315,9 +1310,13 @@ def _build_review(config: dict[str, Any]) -> dict[str, Any]:
         print("\nRegenerating YMD from the active vehicle configuration...")
         ymd_generation.main()
 
-    four_post_rows = _load_metric_rows(FOUR_POST_METRICS_PATH)
-    steady_rows = _load_metric_rows(STEADY_STATE_METRICS_PATH)
-    transient_rows = _load_metric_rows(TRANSIENT_METRICS_PATH)
+    # Look up the paths at run time: the standard reports may have just written them.
+    four_post_metrics_path = report_metrics_path(FOUR_POST_METRICS_NAME)
+    steady_state_metrics_path = report_metrics_path(STEADY_STATE_METRICS_NAME)
+    transient_metrics_path = report_metrics_path(TRANSIENT_METRICS_NAME)
+    four_post_rows = _load_metric_rows(four_post_metrics_path)
+    steady_rows = _load_metric_rows(steady_state_metrics_path)
+    transient_rows = _load_metric_rows(transient_metrics_path)
 
     ggv_report_config = ggv_generation.load_ggv_config()
     ymd_report_config = ymd_generation.load_ymd_config()
@@ -1617,9 +1616,9 @@ def _build_review(config: dict[str, Any]) -> dict[str, Any]:
         "tire_template_path": str(tire_template_path),
         "ggv_csv_path": str(GGV_CSV_PATH),
         "ymd_csv_path": str(YMD_CSV_PATH),
-        "four_post_metrics_path": str(FOUR_POST_METRICS_PATH),
-        "steady_state_metrics_path": str(STEADY_STATE_METRICS_PATH),
-        "transient_metrics_path": str(TRANSIENT_METRICS_PATH),
+        "four_post_metrics_path": str(four_post_metrics_path),
+        "steady_state_metrics_path": str(steady_state_metrics_path),
+        "transient_metrics_path": str(transient_metrics_path),
         "summary_sentence": (
             f"vehicle.yml + {active_inputs.lltd_source} LLTD + {active_inputs.aero_source} aero + fresh GGV/YMD outputs"
         ),

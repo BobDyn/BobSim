@@ -30,6 +30,7 @@ from common.vehicle_io import (
     output_root,
     repo_root,
     repo_vehicle_yaml_path,
+    report_metrics_path,
     vehicle_yaml_path,
 )
 
@@ -408,18 +409,65 @@ def test_envelope_outputs_move_but_their_inputs_stay(tmp_path: Path, monkeypatch
         assert resolve(config, tmp_path / "mine.pdf") == tmp_path / "mine.pdf"
 
 
-def test_vehicle_yaml_reads_four_post_metrics_from_the_output_folder(
+def _producer_metrics_path(module: str, config: str) -> Path:
+    """Where a standard report writes its metrics CSV, as its own config says."""
+    import importlib
+
+    loaded = importlib.import_module(module).load_config(repo_root() / "simulations/response/mbd" / config)
+    report = loaded["report"]
+    if report.get("metrics_csv_path"):
+        return output_path(report["metrics_csv_path"])
+    pdf = output_path(report["output_path"])
+    return pdf.with_name(f"{pdf.stem}_metrics.csv")
+
+
+def test_envelope_and_review_read_the_metrics_the_reports_write(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from simulations.envelope import vehicle_yaml
+    from simulations.envelope.vehicle_review import vehicle_review_sim as review
+    from simulations.response.mbd.four_post.four_post_eval_sim import write_metrics_csv
 
-    out = tmp_path / "out"
-    metrics = out / "results/four_post_eval_report_metrics.csv"
-    metrics.parent.mkdir(parents=True)
-    metrics.write_text("metric,value,unit,status\nroll_stiffness_front,123.0,Nm/deg,ok\n", encoding="utf-8")
-    assert vehicle_yaml._load_four_post_metrics(repo_root()) != vehicle_yaml.read_metrics(metrics)
-    monkeypatch.setenv(OUTPUT_ENV, str(out))
-    assert vehicle_yaml._load_four_post_metrics(repo_root()) == vehicle_yaml.read_metrics(metrics)
+    monkeypatch.setenv(OUTPUT_ENV, str(tmp_path / "out"))
+    four_post = _producer_metrics_path(
+        "simulations.response.mbd.four_post.four_post_eval_sim", "four_post/four_post_eval_config.yml"
+    )
+    steady = _producer_metrics_path(
+        "simulations.response.mbd.steady_state.steady_state_eval_sim", "steady_state/steady_state_eval_config.yml"
+    )
+    transient = _producer_metrics_path(
+        "simulations.response.mbd.transient.transient_eval_sim", "transient/transient_eval_config.yml"
+    )
+    for path in (four_post, steady, transient):
+        assert path.is_relative_to((tmp_path / "out").resolve())
+    four_post.parent.mkdir(parents=True, exist_ok=True)
+    write_metrics_csv({"roll_stiffness_front": 123.0}, four_post)
+    for path in (steady, transient):
+        path.write_text("metric,value,status\nlateral_g,1.5,ok\n", encoding="utf-8")
+
+    assert vehicle_yaml._load_four_post_metrics(repo_root())["roll_stiffness_front"] == 123.0
+    for name, written in (
+        (review.FOUR_POST_METRICS_NAME, four_post),
+        (review.STEADY_STATE_METRICS_NAME, steady),
+        (review.TRANSIENT_METRICS_NAME, transient),
+    ):
+        path = report_metrics_path(name)
+        assert path == written
+        assert review._load_metric_rows(path)
+
+
+def test_report_metrics_fall_back_to_the_older_results_folder(tmp_path: Path) -> None:
+    name = "four_post_eval_report_metrics.csv"
+    current = tmp_path / "simulations/mbd/generated_results" / name
+    legacy = tmp_path / "simulations/mbd/results" / name
+    # With neither file, readers get the path the reports write.
+    assert report_metrics_path(name, tmp_path) == current
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("metric,value\n", encoding="utf-8")
+    assert report_metrics_path(name, tmp_path) == legacy
+    current.parent.mkdir(parents=True)
+    current.write_text("metric,value\n", encoding="utf-8")
+    assert report_metrics_path(name, tmp_path) == current
 
 
 # These modules fix their paths when they load, so each check runs in a fresh
@@ -439,11 +487,7 @@ LOAD_TIME_PATHS = {
     "optimization.envelope._pipeline.sensitivity": ["BUILD_DIR", "RESULTS_DIR"],
     "optimization.envelope._pipeline.plot_envelope_sensitivities": ["DEFAULT_RAW_DIR", "DEFAULT_OUTPUT"],
     "optimization._shared.plot_sensitivity_tornado": ["DEFAULT_POPULATION", "DEFAULT_STANDARD_OUTPUT"],
-    "simulations.envelope.vehicle_review.vehicle_review_sim": [
-        "DEFAULT_RESULTS_DIR",
-        "FOUR_POST_METRICS_PATH",
-        "STEADY_STATE_METRICS_PATH",
-    ],
+    "simulations.envelope.vehicle_review.vehicle_review_sim": ["DEFAULT_RESULTS_DIR"],
 }
 
 

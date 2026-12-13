@@ -101,9 +101,12 @@ make standard-eval-all BOBSIM_VEHICLE=/path/to/vehicle.yml BOBSIM_OUT=/path/to/o
   each keeps its repo-relative path under the output folder. For example,
   `simulations/lap/results/` becomes `$BOBSIM_OUT/simulations/lap/results/`.
   Other paths stay as written.
-- These workflows read the FourPost metrics from the same place that
-  `standard-eval-four-post` writes them, so a run under `BOBSIM_OUT` uses the
-  metrics of your car and not the metrics in this checkout.
+- These workflows read the standard report metrics (FourPost, steady state,
+  transient) from where the reports write them: `generated_results/`, under
+  `BOBSIM_OUT` when it is set. If the file is not there, they read the older
+  `results/` folder (`report_metrics_path()` in `common/vehicle_io.py`). So a
+  run under `BOBSIM_OUT` uses the metrics of your car and not the metrics in
+  this checkout.
 - The optimization modules read `BOBSIM_OUT` when they load. `make` sets it
   before Python starts. If you import them in your own process, set it first.
 - The `clean-*` targets clean only this checkout. You own the output folder.

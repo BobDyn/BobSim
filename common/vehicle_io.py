@@ -176,6 +176,33 @@ def output_path(path: str | Path) -> Path:
     return candidate
 
 
+# The standard reports write their metrics CSV to the first folder. Older runs
+# wrote them to the second, so readers fall back to it.
+REPORT_METRICS_DIRS = (GENERATED_PREFIX / "generated_results", GENERATED_PREFIX / "results")
+
+
+def report_metrics_path(name: str, root: Path | None = None) -> Path:
+    """## Standard Report Metrics Location
+
+    Parameters
+    ----------
+    name : str
+        The metrics file name, such as ``four_post_eval_report_metrics.csv``.
+    root : Path | None
+        The checkout to look in. ``None`` means ``repo_root()``.
+
+    Returns
+    -------
+    Path
+        The first of ``REPORT_METRICS_DIRS`` under ``root`` that holds ``name``,
+        after ``output_path``. If neither holds it, the ``generated_results``
+        path, which is where the reports write it.
+    """
+    base = repo_root() if root is None else root
+    candidates = [output_path(base / folder / name) for folder in REPORT_METRICS_DIRS]
+    return next((path for path in candidates if path.is_file()), candidates[0])
+
+
 def load_yaml(path: str | Path) -> dict[str, Any]:
     yaml_path = Path(path)
     with yaml_path.open("r", encoding="utf-8") as handle:

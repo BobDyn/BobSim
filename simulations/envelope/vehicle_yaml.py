@@ -23,12 +23,13 @@ from engines.dynpy.parameters import project_powertrain_limits
 
 
 from common.metrics_csv import read_metrics
-from common.vehicle_io import output_path, repo_root, tire_template_name, vehicle_yaml_path
+from common.vehicle_io import repo_root, report_metrics_path, tire_template_name, vehicle_yaml_path
 
 REPO_ROOT = repo_root()
 DEFAULT_VEHICLE_YAML = REPO_ROOT / "vehicle.yml"
 DEFAULT_NOMINAL_RIDE_HEIGHT_M = 0.0762
-DEFAULT_FOUR_POST_METRICS = REPO_ROOT / "simulations/mbd/results/four_post_eval_report_metrics.csv"
+FOUR_POST_METRICS_NAME = "four_post_eval_report_metrics.csv"
+DEFAULT_FOUR_POST_METRICS = REPO_ROOT / "simulations/mbd/generated_results" / FOUR_POST_METRICS_NAME
 
 # FourPost roll stiffness fallbacks in Nm/deg, used when the metrics CSV is missing.
 NM_PER_DEG_TO_NM_PER_RAD = 1.0 / math.radians(1.0)
@@ -341,7 +342,7 @@ def _safe_stabar_rate(vehicle_data: dict[str, Any], axle: str, default: float) -
 
 
 def _load_four_post_metrics(repo_root: Path) -> dict[str, float]:
-    path = output_path(repo_root / DEFAULT_FOUR_POST_METRICS.relative_to(REPO_ROOT))
+    path = report_metrics_path(FOUR_POST_METRICS_NAME, repo_root)
     if not path.exists():
         return {}
     return read_metrics(path)
