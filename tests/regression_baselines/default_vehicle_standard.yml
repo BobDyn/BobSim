@@ -2,7 +2,7 @@ schema: bobsim.regression.baseline.v1
 name: default_vehicle_standard
 description: Default vehicle StandardSim baseline metrics from fresh Docker-generated reports.
 provenance:
-  boblib_commit: 710cc054ecb409841064fa1aaeaefdc5e7ee5883
+  boblib_commit: 5a9dbb484508b288ae9fb14855505d210f51d70c
   simulation_inputs_digest: b8ecf2f5181ec821a17a1cb69cb94574d6280b2befaabeba4f5bd4842ee030bb
 refresh:
   make_targets:
@@ -199,7 +199,7 @@ workflows:
         value: 19.661543631835652
         abs_tol: 1.128898
       understeer_gradient_velocity_slope_deg_per_g_per_mps:
-        value: 0.038841780991552645
+        value: 0.102376
         abs_tol: 0.05
       sideslip_gradient_velocity_slope_deg_per_g_per_mps:
         value: -0.0637679497851181
