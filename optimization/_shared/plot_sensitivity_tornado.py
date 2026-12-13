@@ -15,7 +15,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import os
-from common.vehicle_io import repo_root
+from common.vehicle_io import output_path, repo_root
 from pathlib import Path
 import textwrap
 from typing import TypedDict, cast
@@ -33,25 +33,28 @@ import pandas as pd
 
 ROOT = repo_root() / "optimization"
 REPO_ROOT = repo_root()
+# Generated inputs and reports. BOBSIM_OUT moves both folders.
+BUILD_ROOT = output_path(ROOT / "Build")
+RESULTS_ROOT = output_path(ROOT / "results")
 
 from optimization.response.pipeline.sampler import sample  # noqa: E402
 
 DEFAULT_DOE_CONFIG = ROOT / "response/configs/_doe_config.yaml"
 DEFAULT_STANDARD_INPUTS = (
-    ROOT / "Build/StandardSens/standard_sensitivity_inputs.csv"
+    BUILD_ROOT / "StandardSens/standard_sensitivity_inputs.csv"
 )
 DEFAULT_ENVELOPE_INPUTS = (
-    ROOT / "Build/EnvelopeSens/envelope_sensitivity_inputs.csv"
+    BUILD_ROOT / "EnvelopeSens/envelope_sensitivity_inputs.csv"
 )
-DEFAULT_POPULATION = ROOT / "Build/StandardSens/population"
+DEFAULT_POPULATION = BUILD_ROOT / "StandardSens/population"
 DEFAULT_ENVELOPE_METRICS = (
-    ROOT / "Build/EnvelopeSens/envelope_sensitivities/envelope_sensitivity_metrics.csv"
+    BUILD_ROOT / "EnvelopeSens/envelope_sensitivities/envelope_sensitivity_metrics.csv"
 )
 DEFAULT_STANDARD_OUTPUT = (
-    ROOT / "results/standard_sensitivity_report.pdf"
+    RESULTS_ROOT / "standard_sensitivity_report.pdf"
 )
 DEFAULT_ENVELOPE_OUTPUT = (
-    ROOT / "Build/EnvelopeSens/envelope_sensitivity_tornado.pdf"
+    BUILD_ROOT / "EnvelopeSens/envelope_sensitivity_tornado.pdf"
 )
 DEFAULT_STANDARD_EXCLUDE_INPUTS = ("*.spring_rate_n_per_m",)
 DEFAULT_STANDARD_METRICS = (

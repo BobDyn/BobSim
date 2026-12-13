@@ -24,7 +24,14 @@ from simulations.lap.core import (
 )
 from simulations.lap.core.racing_line import LineMode
 from common.physics_provenance import ggv_physics_sha256
-from common.vehicle_io import active_vehicle, load_yaml, repo_root, tire_template_name, tire_templates_root
+from common.vehicle_io import (
+    active_vehicle,
+    load_yaml,
+    output_path,
+    repo_root,
+    tire_template_name,
+    tire_templates_root,
+)
 
 
 DEFAULT_CONFIG = repo_root() / "simulations/lap/lap_time_eval_config.yml"
@@ -79,14 +86,14 @@ def run_lap_time_evaluation(
     configured_power_limit = event_config.get("drive_power_limit_w")
     if configured_power_limit is not None:
         vehicle = vehicle.with_power_limit(float(configured_power_limit))
-    ggv_path = _root_path(
+    ggv_path = output_path(_root_path(
         root,
         str(qss_config["ggv_csv"]).format_map(format_values),
-    )
-    output_directory = _root_path(
+    ))
+    output_directory = output_path(_root_path(
         root,
         str(output_config["directory"]).format_map(format_values),
-    )
+    ))
     if model_dof_override is not None and "{model_dof}" not in str(
         output_config["directory"]
     ):
@@ -328,8 +335,8 @@ def _ggv_provenance(
     # behavior. The projection also reads the repository baseline vehicle.
     optional_inputs = [
         root / "vehicle.yml",
-        root / "simulations/mbd/generated_results/four_post_eval_report_metrics.csv",
-        root / "simulations/mbd/results/four_post_eval_report_metrics.csv",
+        output_path(root / "simulations/mbd/generated_results/four_post_eval_report_metrics.csv"),
+        output_path(root / "simulations/mbd/results/four_post_eval_report_metrics.csv"),
     ]
     input_hashes = {}
     for source in sorted(tire_paths) + optional_inputs:

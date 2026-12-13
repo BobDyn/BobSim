@@ -8,9 +8,11 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+import json
 import os
 import shutil
 import subprocess
+import sys
 
 import pytest
 import yaml
@@ -151,8 +153,9 @@ def test_output_env_moves_generated_paths(tmp_path: Path, monkeypatch: pytest.Mo
     out = (tmp_path / "out").resolve()
     assert output_path("simulations/mbd/generated_results/x.pdf") == out / "generated_results/x.pdf"
     assert output_path(repo_root() / "simulations/mbd/BuildBobLib/VehicleSim") == out / "BuildBobLib/VehicleSim"
-    # Paths outside simulations/mbd/ are inputs or deliberate choices, not defaults to move.
+    # Paths outside the generated folders are inputs or deliberate choices, not defaults to move.
     assert output_path("simulations/lap/x.csv") == Path("simulations/lap/x.csv")
+    assert output_path("optimization/response/configs/a.yaml") == Path("optimization/response/configs/a.yaml")
     assert output_path(tmp_path / "elsewhere.pdf") == tmp_path / "elsewhere.pdf"
     # Moving twice is the same as moving once.
     once = output_path("simulations/mbd/results/z.csv")
@@ -363,6 +366,115 @@ def test_stage_and_write_cannot_be_combined(tmp_path: Path) -> None:
         modelica_generator.main(["vehicle.yml", "--write", "--stage", str(tmp_path)])
 
 
+@pytest.mark.parametrize(
+    "folder",
+    [
+        "simulations/envelope/Build",
+        "simulations/envelope/results",
+        "simulations/lap/results",
+        "optimization/Build",
+        "optimization/results",
+    ],
+)
+def test_output_env_moves_the_other_generated_folders_under_their_own_names(
+    folder: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(OUTPUT_ENV, str(tmp_path / "out"))
+    out = (tmp_path / "out").resolve()
+    assert output_path(f"{folder}/a/b.csv") == out / folder / "a/b.csv"
+    assert output_path(repo_root() / folder / "b.pdf") == out / folder / "b.pdf"
+    assert output_path(repo_root() / folder) == out / folder
+    once = output_path(f"{folder}/c.csv")
+    assert output_path(once) == once
+    # A folder that only shares the name's start is not the generated folder.
+    assert output_path(f"{folder}_old/c.csv") == Path(f"{folder}_old/c.csv")
+
+
+def test_envelope_outputs_move_but_their_inputs_stay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from simulations.envelope.ggv import ggv_generation
+    from simulations.envelope.ymd import ymd_generation
+
+    monkeypatch.setenv(OUTPUT_ENV, str(tmp_path / "out"))
+    out = (tmp_path / "out").resolve()
+    envelope = repo_root() / "simulations/envelope"
+    for module, resolve, kind in (
+        (ggv_generation, ggv_generation.resolve_ggv_output_path, "GGV"),
+        (ymd_generation, ymd_generation.resolve_ymd_output_path, "YMD"),
+    ):
+        config = envelope / kind.lower() / "config.yml"
+        assert resolve(config, f"../Build/{kind}/raw.csv") == out / f"simulations/envelope/Build/{kind}/raw.csv"
+        assert resolve(config, "../results/report.pdf") == out / "simulations/envelope/results/report.pdf"
+        assert resolve(config, "../../../vehicle.yml") == repo_root() / "vehicle.yml"
+        assert resolve(config, tmp_path / "mine.pdf") == tmp_path / "mine.pdf"
+
+
+def test_vehicle_yaml_reads_four_post_metrics_from_the_output_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from simulations.envelope import vehicle_yaml
+
+    out = tmp_path / "out"
+    metrics = out / "results/four_post_eval_report_metrics.csv"
+    metrics.parent.mkdir(parents=True)
+    metrics.write_text("metric,value,unit,status\nroll_stiffness_front,123.0,Nm/deg,ok\n", encoding="utf-8")
+    assert vehicle_yaml._load_four_post_metrics(repo_root()) != vehicle_yaml.read_metrics(metrics)
+    monkeypatch.setenv(OUTPUT_ENV, str(out))
+    assert vehicle_yaml._load_four_post_metrics(repo_root()) == vehicle_yaml.read_metrics(metrics)
+
+
+# These modules fix their paths when they load, so each check runs in a fresh
+# interpreter. make and the CLI set BOBSIM_OUT before Python starts.
+LOAD_TIME_PATHS = {
+    "optimization.response.pipeline.orchestration": ["STANDARD_BUILD_DIR", "POPULATION_DIR", "RESULTS_DIR"],
+    "optimization.response.pipeline.aggregator": ["POPULATION_DIR", "OUTPUT_PATH"],
+    "optimization.response.pipeline.search": ["DEFAULT_PARQUET"],
+    "optimization.response.pipeline.plot_results": ["DEFAULT_INPUT", "DEFAULT_OUTPUT"],
+    "optimization.response.pipeline.response_surfaces": ["DEFAULT_INPUT", "DEFAULT_REFINED_BUILD_DIR"],
+    "optimization.response.pipeline.refined_response_surface": [
+        "DEFAULT_REFINED_POPULATION",
+        "DEFAULT_SURFACE_PDF",
+    ],
+    "optimization.response.pipeline.generator": ["FOUR_POST_METRICS_CSV"],
+    "optimization.response.pre_screen_sensitivities": ["POPULATION_DIR", "RESULTS_DIR"],
+    "optimization.envelope._pipeline.sensitivity": ["BUILD_DIR", "RESULTS_DIR"],
+    "optimization.envelope._pipeline.plot_envelope_sensitivities": ["DEFAULT_RAW_DIR", "DEFAULT_OUTPUT"],
+    "optimization._shared.plot_sensitivity_tornado": ["DEFAULT_POPULATION", "DEFAULT_STANDARD_OUTPUT"],
+    "simulations.envelope.vehicle_review.vehicle_review_sim": [
+        "DEFAULT_RESULTS_DIR",
+        "FOUR_POST_METRICS_PATH",
+        "STEADY_STATE_METRICS_PATH",
+    ],
+}
+
+
+def _load_time_paths(out: Path | None) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k not in (VEHICLE_ENV, OUTPUT_ENV)}
+    if out is not None:
+        env[OUTPUT_ENV] = str(out)
+    script = (
+        "import importlib, json, sys\n"
+        "spec = json.loads(sys.argv[1])\n"
+        "print(json.dumps({f'{m}.{n}': str(getattr(importlib.import_module(m), n))"
+        " for m, names in spec.items() for n in names}))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script, json.dumps(LOAD_TIME_PATHS)],
+        cwd=repo_root(), env=env, check=True, capture_output=True, text=True,
+    )
+    return json.loads(result.stdout.splitlines()[-1])
+
+
+def test_workflow_paths_stay_in_the_checkout_without_the_env() -> None:
+    for name, value in _load_time_paths(None).items():
+        assert Path(value).is_relative_to(repo_root()), name
+
+
+def test_workflow_paths_follow_the_output_env(tmp_path: Path) -> None:
+    out = (tmp_path / "out").resolve()
+    for name, value in _load_time_paths(out).items():
+        assert Path(value).is_relative_to(out), name
+
+
 # --- Build scripts and make -------------------------------------------------
 
 
@@ -400,3 +512,15 @@ def test_make_stages_an_outside_vehicle_and_builds_under_the_output_folder(tmp_p
     assert f"{out_dir}/BuildBobLib/VehicleSim/" in out
     assert f"{out_dir}/BuildBobLib/FourPostSim/" in out
     assert "simulations/mbd/BuildBobLib" not in out
+
+
+def test_make_reads_four_post_metrics_from_the_output_folder(tmp_path: Path) -> None:
+    out_dir = tmp_path / "out"
+    show = "show-metrics: ; @echo metrics=$(FOUR_POST_METRICS)"
+    checkout = _dry_run("--eval", show, "show-metrics", "reduced-suspension-correlation")
+    assert "metrics=simulations/mbd/generated_results/four_post_eval_report_metrics.csv" in checkout
+    assert "--metrics simulations/mbd/generated_results/four_post_eval_report_metrics.csv" in checkout
+    moved = _dry_run(f"BOBSIM_OUT={out_dir}", "--eval", show, "show-metrics", "reduced-suspension-correlation")
+    assert f"metrics={out_dir}/generated_results/four_post_eval_report_metrics.csv" in moved
+    assert f"--metrics {out_dir}/generated_results/four_post_eval_report_metrics.csv" in moved
+    assert "simulations/mbd" not in moved

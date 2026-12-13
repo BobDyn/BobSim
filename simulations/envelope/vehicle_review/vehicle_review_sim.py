@@ -22,6 +22,7 @@ if __package__ in {None, ""}:
 
 from common.vehicle_io import (  # noqa: E402
     load_yaml,
+    output_path,
     parse_tir,
     repo_root,
     require_key,
@@ -51,16 +52,18 @@ from simulations.envelope.vehicle_loader import (  # noqa: E402
 
 G = 9.80665
 DEFAULT_CONFIG_PATH = repo_root() / "simulations/envelope/vehicle_review/vehicle_review_config.yml"
-DEFAULT_RESULTS_DIR = repo_root() / "simulations/envelope/results" / "VehicleReview"
+DEFAULT_RESULTS_DIR = output_path(repo_root() / "simulations/envelope/results" / "VehicleReview")
 DEFAULT_PDF_NAME = "vehicle_review_report.pdf"
 DEFAULT_METRICS_NAME = "vehicle_review_report_metrics.csv"
-STEADY_STATE_METRICS_PATH = (
+STEADY_STATE_METRICS_PATH = output_path(
     repo_root() / "simulations/mbd" / "results" / "steady_state_eval_report_metrics.csv"
 )
-TRANSIENT_METRICS_PATH = (
+TRANSIENT_METRICS_PATH = output_path(
     repo_root() / "simulations/mbd" / "results" / "transient_eval_report_metrics.csv"
 )
-FOUR_POST_METRICS_PATH = repo_root() / "simulations/mbd" / "results" / "four_post_eval_report_metrics.csv"
+FOUR_POST_METRICS_PATH = output_path(
+    repo_root() / "simulations/mbd" / "results" / "four_post_eval_report_metrics.csv"
+)
 
 
 def _configured_ggv_csv_path() -> Path:
@@ -1674,7 +1677,7 @@ def _build_review(config: dict[str, Any]) -> dict[str, Any]:
         "suspension": suspension,
         "coverage_rows": coverage_rows,
         "missing_items": missing_items,
-        "output_dir": _as_path(output_cfg["results_dir"], name="output.results_dir"),
+        "output_dir": output_path(_as_path(output_cfg["results_dir"], name="output.results_dir")),
         "pdf_filename": str(output_cfg["pdf_filename"]),
         "metrics_csv_filename": str(output_cfg["metrics_csv_filename"]),
     }
@@ -1776,7 +1779,7 @@ def main() -> None:
     report_cfg = _mapping(config, "report")
     output_cfg = _mapping(config, "output")
 
-    output_dir = _as_path(output_cfg["results_dir"], name="output.results_dir")
+    output_dir = output_path(_as_path(output_cfg["results_dir"], name="output.results_dir"))
     output_dir.mkdir(parents=True, exist_ok=True)
     pdf_path = output_dir / str(output_cfg["pdf_filename"])
     metrics_path = output_dir / str(output_cfg["metrics_csv_filename"])

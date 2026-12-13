@@ -23,7 +23,7 @@ from engines.dynpy.parameters import project_powertrain_limits
 
 
 from common.metrics_csv import read_metrics
-from common.vehicle_io import repo_root, tire_template_name, vehicle_yaml_path
+from common.vehicle_io import output_path, repo_root, tire_template_name, vehicle_yaml_path
 
 REPO_ROOT = repo_root()
 DEFAULT_VEHICLE_YAML = REPO_ROOT / "vehicle.yml"
@@ -341,7 +341,7 @@ def _safe_stabar_rate(vehicle_data: dict[str, Any], axle: str, default: float) -
 
 
 def _load_four_post_metrics(repo_root: Path) -> dict[str, float]:
-    path = repo_root / DEFAULT_FOUR_POST_METRICS.relative_to(REPO_ROOT)
+    path = output_path(repo_root / DEFAULT_FOUR_POST_METRICS.relative_to(REPO_ROOT))
     if not path.exists():
         return {}
     return read_metrics(path)
