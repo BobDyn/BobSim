@@ -370,38 +370,43 @@ sync-vehicle:
 sync-vehicle-write:
 	$(PYTHON) -m app.modelica_generator --write
 
-# Records and templates hold the hardpoints. Without them, make misses geometry changes.
-GENERATED_RECORDS := $(wildcard $(BOBLIB_PACKAGE_PATH)/Records/VehicleDefn/*.mo)
-GENERATED_TEMPLATES := $(wildcard $(BOBLIB_PACKAGE_PATH)/Experiments/Standards/BobSimTemplates/*.mo)
+# common/model_cache.py keys each build on every BobLib file, the build script,
+# the C flags, omc and its C compiler, so a BobLib change anywhere rebuilds and a
+# source state built before (another branch, a fresh clone) is restored from
+# .cache/bobsim/models instead of recompiled. It runs in the container so its
+# host-tuned flags match the container's architecture. FORCE because the key,
+# not file mtimes, decides. BOBSIM_CFLAGS_PROFILE=portable drops -march=native
+# so the build can be shared between machines.
+BOBSIM_CFLAGS_PROFILE ?= native
 
 # An outside vehicle builds against a staged BobLib copy. The stager runs every
-# time but only touches the stamp when a staged file changed, so an unchanged
-# car does not recompile.
+# time but only touches the stamp when a staged file changed. The model cache
+# then keys the build on the staged copy's content, so an unchanged car restores
+# instead of recompiling.
 ifneq ($(strip $(BOBSIM_VEHICLE)),)
-VEHICLE_SIM_DEPS := $(STAGED_BOBLIB_STAMP)
-FOUR_POST_SIM_DEPS := $(STAGED_BOBLIB_STAMP)
-BUILD_BOBLIB_ENV := export BOBSIM_BOBLIB="$(call in_workspace,$(STAGED_BOBLIB))";
+MODEL_SOURCE := $(STAGED_BOBLIB)
+MODEL_SOURCE_DEPS := $(STAGED_BOBLIB_STAMP)
 .PHONY: stage-boblib
 stage-boblib:
 	$(RUN) $(PYTHON) -m app.modelica_generator "$(BOBSIM_VEHICLE)" --stage "$(call in_workspace,$(STAGED_BOBLIB))"
 
 $(STAGED_BOBLIB_STAMP): stage-boblib ;
 else
-VEHICLE_SIM_DEPS := $(VEHICLE_SIM_MODEL) $(BOBLIB_PACKAGE_PATH)/package.mo $(GENERATED_RECORDS) $(GENERATED_TEMPLATES)
-FOUR_POST_SIM_DEPS := $(FOUR_POST_SIM_MODEL) $(BOBLIB_PACKAGE_PATH)/package.mo $(GENERATED_RECORDS) $(GENERATED_TEMPLATES)
-BUILD_BOBLIB_ENV :=
+MODEL_SOURCE := $(BOBLIB_PACKAGE_PATH)
+MODEL_SOURCE_DEPS :=
 endif
-BUILD_OUT_ENV := $(if $(BOBSIM_OUT),export BOBSIM_OUT="$(call in_workspace,$(BOBSIM_OUT))";,)
+# The cache sets BOBSIM_NATIVE_CFLAGS for the container's architecture itself.
+MODEL_CACHE_ENV := $(if $(BOBSIM_VEHICLE),BOBSIM_BOBLIB="$(call in_workspace,$(STAGED_BOBLIB))") $(if $(BOBSIM_OUT),BOBSIM_OUT="$(call in_workspace,$(BOBSIM_OUT))")
+MODEL_CACHE = $(RUN) env BOBSIM_CFLAGS_PROFILE=$(BOBSIM_CFLAGS_PROFILE) $(MODEL_CACHE_ENV) $(PYTHON) -m common.model_cache build --source "$(call in_workspace,$(MODEL_SOURCE))"
 
-# BOBSIM_NATIVE_CFLAGS is computed inside the container so it reflects the
-# container's actual architecture, not the host `make` runs on -- clang on
-# AArch64 (e.g. Apple Silicon under Docker Desktop) rejects -march=native,
-# an x86-ism, and needs -mcpu=native instead.
-$(VEHICLE_SIM_EXE): $(BUILD_VEHICLE_MOS) $(VEHICLE_SIM_DEPS)
-	$(RUN) bash -lc 'BOBSIM_NATIVE_CFLAGS="-O3 -march=native -mtune=native"; case "$$(uname -m)" in aarch64|arm64) BOBSIM_NATIVE_CFLAGS="-O3 -mcpu=native -mtune=native";; esac; export BOBSIM_NATIVE_CFLAGS; $(BUILD_BOBLIB_ENV) $(BUILD_OUT_ENV) mkdir -p "$$(dirname "$(call in_workspace,$(VEHICLE_SIM_EXE))")"; rm -f "$(call in_workspace,$(VEHICLE_SIM_EXE))" "$(call in_workspace,$(VEHICLE_SIM_EXE))_init.xml"; omc "$(WORKSPACE)/$(BUILD_VEHICLE_MOS)" && test -f "$(call in_workspace,$(VEHICLE_SIM_EXE))" && test -f "$(call in_workspace,$(VEHICLE_SIM_EXE))_init.xml"'
+$(VEHICLE_SIM_EXE): $(MODEL_SOURCE_DEPS) FORCE
+	$(MODEL_CACHE) --mos "$(call in_workspace,$(BUILD_VEHICLE_MOS))" --exe "$(call in_workspace,$(VEHICLE_SIM_EXE))"
 
-$(FOUR_POST_SIM_EXE): $(BUILD_FOUR_POST_MOS) $(FOUR_POST_SIM_DEPS)
-	$(RUN) bash -lc 'BOBSIM_NATIVE_CFLAGS="-O3 -march=native -mtune=native"; case "$$(uname -m)" in aarch64|arm64) BOBSIM_NATIVE_CFLAGS="-O3 -mcpu=native -mtune=native";; esac; export BOBSIM_NATIVE_CFLAGS; $(BUILD_BOBLIB_ENV) $(BUILD_OUT_ENV) mkdir -p "$$(dirname "$(call in_workspace,$(FOUR_POST_SIM_EXE))")"; rm -f "$(call in_workspace,$(FOUR_POST_SIM_EXE))" "$(call in_workspace,$(FOUR_POST_SIM_EXE))_init.xml"; omc "$(WORKSPACE)/$(BUILD_FOUR_POST_MOS)" && test -f "$(call in_workspace,$(FOUR_POST_SIM_EXE))" && test -f "$(call in_workspace,$(FOUR_POST_SIM_EXE))_init.xml"'
+$(FOUR_POST_SIM_EXE): $(MODEL_SOURCE_DEPS) FORCE
+	$(MODEL_CACHE) --mos "$(call in_workspace,$(BUILD_FOUR_POST_MOS))" --exe "$(call in_workspace,$(FOUR_POST_SIM_EXE))"
+
+.PHONY: FORCE
+FORCE:
 
 # SHARK is optional. Without it, the already-imported variant is overlaid.
 # Runs in the container because ARGS=--four-post needs the container-built simulator.
