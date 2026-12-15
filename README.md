@@ -18,7 +18,9 @@ make app
 ```
 
 Open **http://127.0.0.1:8765**. The container provides OpenModelica and the Python
-dependencies. Use `make app APP_PORT=8766` to change the port. With a local toolchain,
+dependencies. `make docker-build` reuses the image layers that `main`
+publishes to `ghcr.io/bobdyn/bobsim`, so a first build downloads them instead of
+rebuilding them. Use `make app APP_PORT=8766` to change the port. With a local toolchain,
 use `make app RUN= PYTHON=.venv/bin/python`.
 
 Configure a vehicle, run a study, and inspect its plots, reports, logs, and replay.

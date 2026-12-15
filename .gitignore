@@ -119,7 +119,12 @@ common/deploy/dist/
 *.gif
 *.mp4
 
-*.claude/
+*.claude/*
+!.claude/settings.json
+!.claude/skills/
 
 simulations/lap/results/
 simulations/reduced/results/
+
+# Compiled simulator cache (common/model_cache.py)
+.cache/

@@ -20,7 +20,8 @@ Don't read the whole folder. Route by task:
 | Touching physics / regression baselines | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | Editing Modelica models | `engines/boblib/AGENTS.md` (package boundary rules) |
 | Reading/writing `vehicle.yml` geometry, importing SHARK data | [`docs/conventions.md`](docs/conventions.md) |
-| Doing a repeated multi-step task by hand (SHARK import, baseline refresh) | [`skills/README.md`](skills/README.md) |
+| Doing a repeated multi-step task by hand (SHARK import, baseline refresh) | [`docs/skills/README.md`](docs/skills/README.md) |
+| Adding or changing a skill, or a doc check failed | [`docs/doc-checks.md`](docs/doc-checks.md) |
 
 `docs/` explains *why* and how layers connect. The makefile and `make help` are
 authoritative for *what commands exist* — prefer reading the makefile over
@@ -28,6 +29,11 @@ trusting a doc if they disagree, and fix the doc when they do.
 
 When you add a doc, add a row to the table in `docs/README.md` and to the table
 above. Keep the set small; a stale doc is worse than no doc.
+
+`make test` fails when a doc names a path, a link or a `make` target that does
+not exist (`tests/test_docs_check.py`). When you move or rename code, fix the
+docs that name it in the same PR. If a skill was wrong or missing a step when
+you used it, fix the skill in the same PR.
 
 ## Before you start
 
@@ -59,7 +65,10 @@ above. Keep the set small; a stale doc is worse than no doc.
   If simulated numbers disagree with `vehicle.yml`, suspect an unregenerated
   record before suspecting physics.
 - **Use `common/vehicle_io.py` for paths** (`repo_root()`, `vehicle_yaml_path()`)
-  instead of new `Path(__file__).parents[n]` chains.
+  instead of new `Path(__file__).parents[n]` chains. Read the vehicle through
+  `vehicle_yaml_path()` (or `active_vehicle()` for a config's path) and write
+  generated files through `output_path()`, so `BOBSIM_VEHICLE` and `BOBSIM_OUT`
+  keep working. See [Bring your own car](docs/workflows.md#bring-your-own-car-and-output-folder).
 - **BobLib changes are a separate repo.** They need a PR in `BobDyn/BobLib` plus
   a pin bump here — not an edit committed from inside the submodule directory.
 
@@ -78,17 +87,19 @@ above. Keep the set small; a stale doc is worse than no doc.
   (`common/shark_import.py:datum_gate`). Don't treat missing z-metrics as a
   bug before checking the datum sidecar — see
   [`docs/conventions.md`](docs/conventions.md#vertical-datum-z) and
-  [`skills/shark-import/SKILL.md`](skills/shark-import/SKILL.md).
+  [`docs/skills/shark-import/SKILL.md`](docs/skills/shark-import/SKILL.md).
 
-- **An OpenModelica `-override` can be accepted and do nothing.** Static toe and
-  camber feed the wheel's `toHub.R_rel` rotation matrix. OpenModelica evaluates
-  that matrix at compile time. Every mass and CG value fails in the same way
-  through `combineMassRecords`. The parameter still reports
+- **An OpenModelica `-override` can be accepted and do nothing.** A parameter
+  that OpenModelica folds into the executable still reports
   `isValueChangeable="true"`, the override gives no warning, and the simulated
-  car does not change. Only the variables in `RUNTIME_SAFE_PATHS`
+  car does not change. Before BobLib #71 that was static toe and camber (the
+  wheel's `toHub.R_rel`) and every mass and CG (`combineMassRecords`); #71
+  builds both at initialisation. Only the variables in `RUNTIME_SAFE_PATHS`
   (`optimization/response/pipeline/overrides.py`) are proven to follow an
-  override. Compile every other variable. Before you trust a new override,
-  read the comment in that file on how to check one. The runner catches the
+  override. Compile every other variable. When the BobLib pin moves, run
+  `python -m optimization.response.pipeline.vet_runtime --check` against the new
+  build, and before adding a knob compare an override run with a compiled
+  variant, as the comment in that file says. The runner catches the
   other failures. Before any case runs, it rejects a name that is not in the
   init XML, a parameter that is not changeable, a name with no start value, and
   a value of the wrong kind. After each run, it fails unless `run.log` reads

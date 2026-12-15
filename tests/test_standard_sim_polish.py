@@ -224,6 +224,8 @@ def test_compose_services_match_workflow_language() -> None:
     build = services["bobsim"]["build"]
     assert (compose_dir / build["context"]).resolve() == ROOT.resolve()
     assert (ROOT / build["dockerfile"]).is_file()
+    # image.yml and lhre build ./Dockerfile, so it must not move.
+    assert build["dockerfile"] == "Dockerfile"
     mount = services["bobsim"]["volumes"][0].split(":")[0]
     assert (compose_dir / mount).resolve() == ROOT.resolve()
 
