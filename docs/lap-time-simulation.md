@@ -192,4 +192,8 @@ The calibration pass measures tracking error along the line. The second pass use
 
 Each run uses a new output directory. The two crossings of the finite timing stripe define the lap. The study checks forward progress, marker sides and rectangular body and wheel envelopes against circular marker footprints at ten subdivisions per step. Estimated clearance depends on those dimensions and the accuracy of the plan. The vehicle calibration, station limits and footprint are specific to this example.
 
-The local results include `timing.json`, `commands.csv` with the approach, `telemetry.csv` around the timed interval and both NPZ traces. A failed clearance check leaves the trace available for analysis and returns a failure status. BobDIL's `tools/export_replay.py` consumes a clean study and the matching FMU.
+The local results include `timing.json`, `commands.csv` with the approach, `telemetry.csv` around the timed interval and both NPZ traces. A failed clearance check leaves the trace available for analysis and returns a failure status. The BobDIL replay exporter consumes a clean study and the matching FMU.
+
+```sh
+python ../BobDIL/tools/export_replay.py Build/lap Build/driving/LiteDirect.fmu
+```
