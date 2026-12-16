@@ -176,3 +176,20 @@ evidence, `summary.json` declares `competition_points_supported: false`.
 `python -m simulations.lap.driver.line ../BobDIL/Assets/BobDIL/Config/Tracks/michigan-2019-sae.json Build/line.npz` fits a periodic rear axle path. The destination directory must exist. The input is the BobDIL marker format in metres, with a progress guide, independent markers and a finite timing stripe.
 
 The spline optimizer penalizes curvature, length, irregular spacing and nearby markers at both axles. The optional `--wheelbase` and `--margin` arguments are in metres. The margin is a soft target. The output includes the line and projected marker gaps. Tire trajectories and overhang clearance still depend on the trajectory that the vehicle actually drives.
+
+## Michigan flying lap
+
+The Michigan controller uses the practice EV, the 2019 SAE course and the 120 Hz BobDIL native host. The Linux build needs a trusted local LiteDirect export, FMPy in the Python environment, the BobLib submodule and the BobDIL checkout alongside BobSim. With the line above, a two-pass run from BobSim is
+
+```sh
+cmake -S ../BobDIL/native -B ../BobDIL/build/native -DCMAKE_BUILD_TYPE=Release
+cmake --build ../BobDIL/build/native
+make build-lite LITE_LOW_SPEED=1 LITE_OUTPUT_DIR=Build/driving
+python -m simulations.lap.driver.study ../BobDIL/Assets/BobDIL/Config/Tracks/michigan-2019-sae.json Build/line.npz Build/driving Build/lap --plugin ../BobDIL/build/native/libbobdil_fmi.so
+```
+
+The calibration pass measures tracking error along the line. The second pass uses a fresh FMU and a speed limit fitted to that error, with local caps at selected stations on this course. Both passes start with an 8 m/s approach. Steering uses curvature preview with heading, yaw rate and cross-track feedback. The default handwheel limit is 90 degrees in each direction with 300 degrees/s slew. The options `--baseline-rate` and `--rate` set the two slew limits. Both speed envelopes default to 94 percent and scale independently with `--baseline-pace` and `--pace`.
+
+Each run uses a new output directory. The two crossings of the finite timing stripe define the lap. The study checks forward progress, marker sides and rectangular body and wheel envelopes against circular marker footprints at ten subdivisions per step. Estimated clearance depends on those dimensions and the accuracy of the plan. The vehicle calibration, station limits and footprint are specific to this example.
+
+The local results include `timing.json`, `commands.csv` with the approach, `telemetry.csv` around the timed interval and both NPZ traces. A failed clearance check leaves the trace available for analysis and returns a failure status. BobDIL's `tools/export_replay.py` consumes a clean study and the matching FMU.
