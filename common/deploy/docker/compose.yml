@@ -1,7 +1,8 @@
 services:
   bobsim: &bobsim-base
     build:
-      context: .
+      context: ../../..
+      # The Dockerfile stays at the repository root. image.yml and lhre build it there.
       dockerfile: Dockerfile
       # main publishes the image with its layer cache (.github/workflows/image.yml).
       # Unchanged layers come from there instead of rebuilding OpenModelica's
@@ -11,7 +12,7 @@ services:
         - ghcr.io/bobdyn/bobsim:latest
     image: bobdyn/bobsim:latest
     volumes:
-      - .:/workspace
+      - ../../..:/workspace
     working_dir: /workspace
     network_mode: none
     environment:
