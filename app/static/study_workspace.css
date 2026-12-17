@@ -110,6 +110,20 @@ body.study-docked .study-head .study-command-bar { margin:0; }
 #vehicle-studies .study-command-bar > #run-log-menu { align-self:center; margin:0; }
 
 /* Study planning, sweep design, and measured parameter response. */
+/* Study has one phase navigation; configuration lives in Setup. */
+.study-docked-workspace { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+#study-outline { padding: 0 24px; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+.study-workflow-nav { display: flex; gap: 24px; }
+#study-outline .study-workflow-nav button { border: 0; border-radius: 0; border-bottom: 2px solid transparent; padding: 12px 4px; background: transparent; color: var(--muted); min-width: 64px; }
+#study-outline .study-workflow-nav button[aria-current=page] { border-bottom-color: var(--blue); color: var(--blue); }
+#study-outline .study-workflow-nav button:disabled { opacity: .5; }
+#study-outline .study-workflow-nav button:hover:not(:disabled) { color: var(--ink); }
+.workflow-list-compact { display: grid; grid-template-columns: minmax(0,1fr); gap: 0; }
+.simulation-choice { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.simulation-choice h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.simulation-choice p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.simulation-choice > button { flex-shrink: 0; }
+
 .study-dashboard, .study-sweep { max-width:1160px; margin:0 auto; padding:8px 0 28px; }
 .study-section-head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin:8px 0 18px; }
 .study-section-head h2 { margin:5px 0 8px; font-size:24px; letter-spacing:-.03em; font-weight:600; }

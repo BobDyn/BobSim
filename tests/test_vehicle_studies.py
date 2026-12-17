@@ -682,7 +682,7 @@ def test_native_analysis_settings_and_runs_are_study_scoped(runtime, monkeypatch
     for _ in range(2):
         studies.request(dict(action='attach-operating-run', id=first['id'], run_id=run_id))
     saved = studies.request(dict(id=first['id']))['operating_points']
-    assert saved == dict(source_id='source', speeds=[10, 20], workers=2, run_ids=[run_id])
+    assert saved == dict(source_id='source', speeds=[10, 20], workers=2, run_ids=[run_id], enabled=True)
     assert 'operating_points' not in studies.request(dict(id=second['id']))
     with pytest.raises(ValueError, match='Speeds'):
         studies.request(dict(settings, speeds=[float('nan')]))

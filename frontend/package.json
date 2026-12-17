@@ -1,0 +1,31 @@
+{
+  "name": "@bobdyn/bobsim-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "check": "tsc --noEmit",
+    "test": "playwright test",
+    "test:update": "playwright test --update-snapshots",
+    "preview": "python3 tests/serve.py"
+  },
+  "dependencies": {
+    "@blueprintjs/core": "6.23.3",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "^22.0.0",
+    "@types/react": "18.3.32",
+    "@types/react-dom": "18.3.7",
+    "@vitejs/plugin-react": "6.3.0",
+    "postcss-prefix-selector": "2.1.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.0"
+  }
+}

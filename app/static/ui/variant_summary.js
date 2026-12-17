@@ -28,5 +28,5 @@
     return `<table class="study-analysis-table variant-configurations"><thead><tr><th>Variant</th><th>Configuration</th></tr></thead><tbody>${variants.map(v =>
       `<tr><td>${esc(v.name)}${v.changes?.length ? `<small>From ${esc(v.source)}</small>` : ''}</td><td>${changes(v.changes)}</td></tr>`).join('')}</tbody></table>`;
   }
-  window.BobSimVariantSummary = Object.freeze({changes, table, label, parameter, fieldLabel, value});
+  window.BobSimVariantSummary = Object.freeze({changes, table, label, parameter, fieldLabel, value, unit});
 })();
