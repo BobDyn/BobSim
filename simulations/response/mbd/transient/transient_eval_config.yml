@@ -13,7 +13,11 @@ simulation:
   extra_args:
     - -jacobian=internalNumerical
   
-  no_grid: true
+  # Uniform samples give each portion of a sine cycle equal weight in the fit.
+  no_grid: false
+  step_size: 0.001
+  # Average across the complete VehicleSim step-steer settling hold.
+  measurement_window_s: 0.5
   no_event_emit: true
 
 execution:

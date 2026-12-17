@@ -12,7 +12,9 @@ simulation:
   extra_args:
   - -jacobian=internalNumerical
   - -ls=totalpivot
-  no_grid: true
+  # Equal time intervals keep solver iteration density out of the ramp fits.
+  no_grid: false
+  step_size: 0.0025
   no_event_emit: true
   init_parameters:
     steerStart: 2.0

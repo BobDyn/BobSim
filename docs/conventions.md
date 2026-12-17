@@ -220,3 +220,17 @@ for a settling start with the supplied fixed-gear vehicle. The reusable native
 binary supports a fixed reduction. GGV and the reduced acceleration limits
 use the strongest available gear below the motor speed limit at each speed.
 Their force envelope omits shift timing and hysteresis.
+
+## Vehicle response measurements
+
+The standard transient study samples the model every millisecond for the
+sine fit. The solver still chooses its internal integration steps. Step
+response endpoints use the time average over the final 0.5 seconds,
+matching the settling hold. A positive `simulation.measurement_window_s`
+sets this interval in seconds. Older step configurations that omit the field
+use their final 20 samples.
+
+In steady-state studies, `simulation.steady_state_strategy: continuation`
+keeps the vehicle running through successive lateral acceleration targets
+at the same speed. Each accepted target has its own settling event. A limit
+at a later target leaves previously accepted results available.
