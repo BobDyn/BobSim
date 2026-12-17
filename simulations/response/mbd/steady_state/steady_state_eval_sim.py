@@ -401,12 +401,35 @@ class SteadyStateEvalSim:
     def run(self) -> dict[str, Any]:
         cases = self.build_cases()
 
-        results = self.runner.run(
-            signals=STEADY_STATE_EVAL_SIGNALS,
-            mode="steady" if "measurement_window_s" in self.config.get("simulation", {}) else "last",
-            cases=cases,
-            execution=self.config.get("execution", {}),
-        )
+        strategy = self.config.get("simulation", {}).get("steady_state_strategy", "independent")
+        if strategy == "continuation":
+            from simulations.response.mbd.steady_state.continuation import sequence_cases, extract_points
+            simulation = self.config["simulation"]
+            duration = float(simulation.get("measurement_window_s", 0.5))
+            if not np.isfinite(duration) or duration <= 0:
+                raise ValueError("measurement_window_s must be finite and positive.")
+            sequences = sequence_cases(cases, simulation, self.runner.init_variables())
+            execution = dict(self.config.get("execution", {}), cleanup=False)
+            # A regular output grid bounds the gap before each acceptance event.
+            capture = dict(self.runner.simulation, no_grid=False, no_event_emit=False,
+                           step_size=min(0.002, duration/100))
+            capture["extra_args"] = [arg for arg in capture.get("extra_args", [])
+                                     if not str(arg).startswith(("-noEquidistantTimeGrid", "-noEventEmit"))]
+            runner = ModelicaRunner(self.runner.build_dir, self.runner.exec_name, capture)
+            runner.cancel_event = getattr(self.runner, "cancel_event", None)
+            runs = runner.run(signals=STEADY_STATE_EVAL_SIGNALS, mode="raw",
+                              cases=sequences, execution=execution)
+            results = []
+            for sequence, run in zip(sequences, runs, strict=True):
+                results.extend(extract_points(sequence, run, STEADY_STATE_EVAL_SIGNALS, duration))
+        elif strategy == "independent":
+            results = self.runner.run(
+                signals=STEADY_STATE_EVAL_SIGNALS, cases=cases,
+                mode="steady" if "measurement_window_s" in self.config.get("simulation", {}) else "last",
+                execution=self.config.get("execution", {}),
+            )
+        else:
+            raise ValueError("steady_state_strategy must be independent or continuation.")
 
         return self.summarize(results)
 
@@ -501,7 +524,10 @@ class SteadyStateEvalSim:
         settled = _float_or_nan(result.get("steadyStateConditionsMet"))
         if not np.isfinite(settled) or settled < 0.5:
             return "closed-loop steady-state conditions were not met"
-        if result.get("_termination_message") != (
+        point = result.get("_acceptance_event", {})
+        accepted_point = (point.get("kind") == "sequence_point" and
+                          np.isfinite(_float_or_nan(point.get("time"))))
+        if not accepted_point and result.get("_termination_message") != (
             "Reached closed-loop steady-state lateral-acceleration target"
         ):
             return "closed-loop steady-state hold was not confirmed by the Modelica termination event"

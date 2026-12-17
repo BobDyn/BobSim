@@ -34,6 +34,7 @@ MODELICA_OVERRIDE_ALIASES = {
     "enableNormalLoadSteerLimiter": "driver.enableNormalLoadSteerLimiter",
     "tireNormalLoadMin": "driver.tireNormalLoadMin",
     "steadyStateAyRampRate": "driver.steadyStateAyRampRate",
+    "steadyStateMaxHandwheelRate": "driver.steadyStateMaxHandwheelRate",
     "steadyStateMaxHandwheel": "driver.steadyStateMaxHandwheel",
     "steadyStateAyGain": "driver.steadyStateAyGain",
     "steadyStateAyTi": "driver.steadyStateAyTi",

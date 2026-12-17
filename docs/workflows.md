@@ -348,3 +348,19 @@ acceptance flag and Modelica termination event determine eligibility. The
 step-channel metrics include the window duration, response spread and drift.
 Omitting the setting preserves the calibrated final-value and 20-sample
 protocols used by the existing regression reports.
+
+### Steady-state continuation
+
+With a sequence-capable VehicleSim, `simulation.steady_state_strategy: continuation`
+runs one process per speed. A zero lateral-acceleration hold precedes up to 63
+requested targets in sweep order. Each transition retains the vehicle and
+controller states. The target order can affect the measured result. The
+default strategy, `independent`, starts each point separately.
+
+Each point needs an ordered acceptance event and a complete settled window
+immediately before the event. The window defaults to 0.5 s and the output
+interval is at most 2 ms. The hold must cover that window. The sequence
+inherits the case wall timeout unless `simulation.sequence_timeout_s` is set.
+A normal vehicle limit preserves previously accepted rows and marks the
+remaining requests incomplete. The raw run directory includes
+`sequence_points.json` with event times and per-channel measurements.
