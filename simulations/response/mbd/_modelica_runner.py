@@ -256,7 +256,7 @@ class ModelicaRunner:
                             "Automatic vehicle.yml damper tables own this parameter. Set "
                             "simulation.runtime_damper_tables=false to supply manual table overrides.",
                         )
-                        for key in ("useRuntimeDamperTables", "damperTableFile") if key in case
+                        for key in ("useRuntimeDamperTables", "useCornerDamperTables", "damperTableFile") if key in case
                     ]
                     if conflicts:
                         raise OverrideError(conflicts)
@@ -273,8 +273,10 @@ class ModelicaRunner:
 
     def run(self, signals, mode, cases, execution=None):
         if self._uses_runtime_damper_tables():
-            data = load_yaml(vehicle_yaml_path())
-            vehicle_damper_provenance(data)  # Reject unsupported settings before queueing cases.
+            data = self.simulation.get("_configured_damper_data") or load_yaml(vehicle_yaml_path())
+            curves = vehicle_damper_provenance(data)
+            if "frontLeft" in curves and "useCornerDamperTables" not in self.init_variables():
+                raise RuntimeError("This executable predates corner damper tables. Rebuild VehicleSim.")
             self.simulation = {**self.simulation, "_runtime_damper_data": data}
         execution = dict(execution or {})
         from common.compute_budget import worker_budget
@@ -535,6 +537,10 @@ class ModelicaRunner:
             data = self.simulation.get("_runtime_damper_data") or load_yaml(vehicle_yaml_path())
             table_file = write_runtime_damper_file(data, run_dir)
             damper_provenance = vehicle_damper_provenance(data)
+            if "frontLeft" in damper_provenance:
+                if "useCornerDamperTables" not in defaults:
+                    raise RuntimeError("This executable predates corner damper tables. Rebuild VehicleSim.")
+                overrides["useCornerDamperTables"] = True
             (run_dir / "damper_curves.json").write_text(
                 json.dumps(damper_provenance, indent=2) + "\n", encoding="utf-8"
             )

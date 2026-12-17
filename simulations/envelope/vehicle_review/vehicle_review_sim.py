@@ -20,6 +20,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+from common.damper_curves import resolve_axle_damper_curves  # noqa: E402
 from common.vehicle_io import (  # noqa: E402
     load_yaml,
     parse_tir,
@@ -495,10 +496,6 @@ def _corner_fraction_from_cg(
 def _side_table(axle_name: str, side: dict[str, Any], key: str) -> FloatArray:
     actuation = require_section(side, axle_name, "actuation")
     shock = require_section(actuation, f"{axle_name}.actuation", "shock")
-    if key == "damper_table":
-        from common.damper_curves import resolve_damper_curve
-
-        return _table_array(resolve_damper_curve(shock).table)
     table = shock.get(key)
     if isinstance(table, dict):
         table = table.get("table")
@@ -564,12 +561,15 @@ def _corner_modal_summary(
             axle_unsprung_mass += float(require_key(mass_section, f"{axle_name}.masses.{mass_name}", "mass_kg"))
 
         spring_table = _side_table(axle_name, side, "spring_table")
-        damper_table = _side_table(axle_name, side, "damper_table")
+        actuation = require_section(side, axle_name, "actuation")
+        shock = require_section(actuation, f"{axle_name}.actuation", "shock")
+        curves = dict(zip(("left", "right"), resolve_axle_damper_curves(shock), strict=True))
         tire_rate = float(require_key(tire_section, f"{axle_name}.tire", "vertical_stiffness_n_per_m"))
         tire_damping = float(require_key(tire_section, f"{axle_name}.tire", "vertical_damping_n_s_per_m"))
         installed_length = _installed_length(axle_name, side)
 
         for corner_name, lateral_fraction in (("left", left_fraction), ("right", right_fraction)):
+            damper_table = _table_array(curves[corner_name].table)
             sprung_corner_mass = sprung_mass * axle_fraction * lateral_fraction
             sprung_corner_load = sprung_corner_mass * G
             spring_force = sprung_corner_load * motion_ratio

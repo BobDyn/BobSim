@@ -70,6 +70,12 @@ Standard VehicleSim studies resolve the active `vehicle.yml`
 damper settings at launch. Each simulation case receives its own
 `damper_tables.txt` and `damper_curves.json` under its ignored run directory.
 BobLib reads the named front and rear tables during simulation initialization.
+For independent settings, `shock.damper_by_side` contains both `left` and `right`.
+Each side accepts the same `damper` or `damper_table` mapping as the axle.
+The axle curve remains the embedded fallback. If one axle has side settings,
+the other axle supplies its shared curve to both wheels. These studies require
+a VehicleSim build with corner table support. The fitted Compact suspension
+uses its own damping calibration and rejects runtime curve replacement.
 After one initial build with runtime-table support, changing supported damper
 settings reuses the same executable. No record write, submodule commit, or
 rebuild is needed for a damper-only change. Changes apply to the next study;
