@@ -102,7 +102,7 @@ def run_step_steer(
         error = speed_mps - current_speed
         requested = trim_force + parameters.mass_kg * (5.0 * error + 10.0 * integral[0])
         limit = min(parameters.peak_drive_force_n, parameters.peak_drive_power_w / max(current_speed, 1.0))
-        if parameters.drive_envelope is not None:
+        if getattr(parameters, "drive_envelope", None) is not None:
             limit = min(limit, parameters.drive_envelope.force(current_speed))
         if current_speed > parameters.maximum_drive_speed_mps:
             limit = 0.0

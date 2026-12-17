@@ -139,7 +139,7 @@ def simulate_transient_lap(
                     model.parameters.peak_drive_force_n,
                     model.parameters.peak_drive_power_w / max(speed, 1.0),
                 )
-            if model.parameters.drive_envelope is not None:
+            if getattr(model.parameters, "drive_envelope", None) is not None:
                 drive_force_limit = min(drive_force_limit, model.parameters.drive_envelope.force(speed))
             total_force = min(requested_force, drive_force_limit)
         else:
