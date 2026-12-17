@@ -29,6 +29,21 @@ def test_architecture_cache_changes_for_structural_choices_not_setup():
     assert native.artifact_dir(native.architecture(vehicle), "knc-front") != original
 
 
+def test_rotor_effects_always_on_ignores_retired_choice():
+    vehicle = {"architecture": {"front": "direct", "rear": "bellcrank"}}
+    enabled = native.architecture(vehicle)
+    assert enabled["rotor_effects"] is True
+    vehicle["architecture"]["rotor_effects"] = False
+    disabled = native.architecture(vehicle)
+    assert disabled["rotor_effects"] is True
+    assert native.identity(enabled, "maneuver") == native.identity(disabled, "maneuver")
+    legacy = {**enabled, "rotor_effects": False}
+    assert native.identity(enabled, "maneuver") == native.identity(legacy, "maneuver")
+    assert "final includeRotorEffects=true" in native.wrapper(legacy, "maneuver")[1]
+    for kind in ("knc-front", "knc-rear", "knc-rear-traction"):
+        assert native.identity(enabled, kind) == native.identity(disabled, kind)
+
+
 def test_runtime_bundle_integrity(tmp_path: Path):
     executable = tmp_path / "simulation"
     executable.write_bytes(b"example executable")
@@ -352,13 +367,14 @@ def test_knc_catalog_covers_all_app_architectures_without_duplicates():
     from common.knc_catalog import entries
     plan = entries()
     keys = {native.artifact_dir(item["selection"], item["kind"]) for item in plan}
-    assert len(keys) == len(plan) == 15
+    assert len(keys) == len(plan) == 30
     for front, rear, diff, front_brake, rear_brake, rotor in product(
             ("direct", "bellcrank", "stabar"), ("direct", "bellcrank", "stabar"),
             ("Open", "ClutchLSD", "TorqueBiasing", "Locked"), ("Outboard", "Inboard"),
             ("Outboard", "Inboard", "DifferentialInput"), (False, True)):
         selection = {"front": front, "rear": rear, "differential": diff,
-                     "front_brakes": front_brake, "rear_brakes": rear_brake, "rotor_effects": rotor}
+                     "front_brakes": front_brake, "rear_brakes": rear_brake, "rotor_effects": rotor,
+                     "front_rod_to": "lower", "rear_rod_to": "lower"}
         for kind in ("knc-front", "knc-rear", "knc-rear-traction"):
             # Avoid fingerprinting all sources for every alias; canonical model
             # identity must map to exactly one catalog entry.

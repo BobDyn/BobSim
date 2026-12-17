@@ -158,7 +158,10 @@ help:
 	  'Fidelity: REDUCED_DOF for transients, generation.model_dof for envelopes, LAP_DOF for laps.' \
 		'BobSim targets:' \
 		'' \
-		'  knc-catalog               Build/reuse and package all 15 axle KnC variants (KNC_JOBS=2)' \
+		'  binaries-plan             List native and DAE build configurations' \
+		'  binaries-build            Build the local vehicle catalog' \
+		'  binaries-publish-plan     Preview a catalog upload' \
+		'  knc-catalog               Build/reuse and package all 30 axle KnC variants (KNC_JOBS=2)' \
 		'  knc-catalog-plan          List KnC variants without compiling' \
 		'  init                      Initialize submodules' \
 		'  docker-build              Build the Docker development image' \
@@ -638,3 +641,23 @@ clean-all: clean clean-app clean-visual clean-standard clean-lap clean-envelope 
 .PHONY: build-lite
 build-lite:
 	$(PYTHON) -m common.lite_build $(if $(LITE_OUTPUT_DIR),--output "$(LITE_OUTPUT_DIR)") $(if $(LITE_CONFIG),--config "$(LITE_CONFIG)") $(if $(filter 1,$(LITE_LOW_SPEED)),--low-speed-relaxation)
+
+# Native catalog runs on the host: its compiler ABI and AWS credentials are used.
+BINARY_JOBS ?= 2
+BINARY_BUCKET ?= bobdyn-binaries-prod
+BINARY_PROFILE ?= $(if $(AWS_PROFILE),$(AWS_PROFILE),default)
+BINARY_PREFIX ?= native/v1
+BINARY_OUTPUT ?= app/user_data/cache/binary_catalog
+BINARY_FORMATS ?= native dae
+BINARY_ARGS = --output "$(BINARY_OUTPUT)" --bucket "$(BINARY_BUCKET)" --prefix "$(BINARY_PREFIX)" --formats $(BINARY_FORMATS)
+.PHONY: binaries-plan binaries-build binaries-publish binaries-publish-plan binaries-release
+binaries-plan:
+	$(PYTHON) -m common.binary_catalog plan --formats $(BINARY_FORMATS)
+binaries-build:
+	$(PYTHON) -m common.binary_catalog build $(BINARY_ARGS) --jobs $(BINARY_JOBS)
+binaries-publish:
+	AWS_PROFILE="$(BINARY_PROFILE)" $(PYTHON) -m common.binary_catalog publish $(BINARY_ARGS)
+binaries-publish-plan:
+	$(PYTHON) -m common.binary_catalog publish $(BINARY_ARGS) --dry-run
+binaries-release: binaries-build
+	$(MAKE) binaries-publish
