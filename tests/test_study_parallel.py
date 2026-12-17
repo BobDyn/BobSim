@@ -9,8 +9,22 @@ from app.jobs import JobStore
 from common import compute_budget
 
 
+@pytest.mark.parametrize('process_count', [None, 6])
+def test_cpu_budget_honors_available_python_api(monkeypatch, tmp_path, process_count):
+    monkeypatch.setattr(compute_budget.os, 'cpu_count', lambda: 16)
+    monkeypatch.setattr(compute_budget.os, 'sched_getaffinity', lambda _: set(range(8)), raising=False)
+    monkeypatch.setattr(compute_budget, 'Path', lambda _: tmp_path / 'cpu.max')
+    if process_count is None:
+        monkeypatch.delattr(compute_budget.os, 'process_cpu_count', raising=False)
+    else:
+        monkeypatch.setattr(compute_budget.os, 'process_cpu_count', lambda: process_count, raising=False)
+    assert compute_budget.available_cpus() == (process_count or 8)
+    (tmp_path / 'cpu.max').write_text('300000 100000')
+    assert compute_budget.available_cpus() == 3
+
+
 def test_budget_reserves_memory_and_caps_nested_pools(monkeypatch):
-    monkeypatch.setattr(compute_budget.os, 'process_cpu_count', lambda: 16)
+    monkeypatch.setattr(compute_budget, 'available_cpus', lambda: 16)
     monkeypatch.setattr(compute_budget, 'available_memory', lambda: 5 * compute_budget.GIB)
     monkeypatch.setenv('BOBSIM_MAX_WORKERS', '8')
     assert compute_budget.worker_budget(100)['workers'] == 2
