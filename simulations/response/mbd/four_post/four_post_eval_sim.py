@@ -161,8 +161,12 @@ def _normalize_four_post_report_config(config: dict[str, Any]) -> dict[str, Any]
         if np.isclose(roll_magnitude, FOUR_POST_LEGACY_ROLL_MAGNITUDE_RAD):
             procedure_cfg["rollMagnitude"] = FOUR_POST_DEFAULT_ROLL_MAGNITUDE_RAD
     plots_cfg = config.setdefault("plots", {})
-    if isinstance(plots_cfg, dict):
-        plots_cfg.update(_seed_plot_configs())
+    if isinstance(plots_cfg, dict) and isinstance(report_cfg, dict) and not report_cfg.get("custom_plots"):
+        for name, plot in _seed_plot_configs().items():
+            previous = plots_cfg.get(name)
+            if isinstance(previous, dict) and "enabled" in previous:
+                plot["enabled"] = previous["enabled"]
+            plots_cfg[name] = plot
     return config
 
 
@@ -412,8 +416,10 @@ def _design_pose_jacking_coefficients(
     return -cp_slope, -wc_slope
 
 
-def _configured_suspension_setup(config: dict[str, Any]) -> dict[str, Any]:
-    vehicle = _load_active_vehicle_yaml()
+def _configured_suspension_setup(
+    config: dict[str, Any], vehicle: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    vehicle = _load_active_vehicle_yaml() if vehicle is None else vehicle
     front_side = _side_data(vehicle, "front")
     rear_side = _side_data(vehicle, "rear")
     front_vehicle_table = _side_spring_table(front_side)
@@ -939,12 +945,12 @@ class FourPostEvalSim:
 
         return setup
 
-    def run(self) -> dict[str, Any]:
+    def run(self, runner: Any = None) -> dict[str, Any]:
         simulation_cfg = _as_mapping(self.config.get("simulation"), name="simulation")
         execution_cfg = _as_mapping(self.config.get("execution"), name="execution")
         report_cfg = _as_mapping(self.config.get("report"), name="report")
 
-        runner = ModelicaRunner(
+        runner = runner if runner is not None else ModelicaRunner(
             build_dir=simulation_cfg.get("build_dir", DEFAULT_BUILD_DIR),
             exec_name=simulation_cfg.get("exec_name", DEFAULT_EXEC_NAME),
             simulation={
@@ -1005,7 +1011,9 @@ class FourPostEvalSim:
             "n_failed_cases": 0,
         }
 
-    def summarize(self, result: dict[str, Any]) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
+    def summarize(
+        self, result: dict[str, Any], *, vehicle: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
         t = _plausible_array(result["time"])
 
         def sig(prefix: str, name: str) -> np.ndarray:
@@ -1269,9 +1277,9 @@ class FourPostEvalSim:
             max_abs=FOUR_POST_RATIO_ABS_LIMIT,
         )
 
-        vehicle = _load_active_vehicle_yaml()
+        vehicle = _load_active_vehicle_yaml() if vehicle is None else vehicle
         _, sprung_cg_m = _combine_sprung_mass(vehicle)
-        suspension_setup = _configured_suspension_setup(self.config)
+        suspension_setup = _configured_suspension_setup(self.config, vehicle)
         front_side = suspension_setup["front_side"]
         rear_side = suspension_setup["rear_side"]
         front_wc = np.asarray(_nested_value(front_side, "suspension", "wheel_center_m"), dtype=float)

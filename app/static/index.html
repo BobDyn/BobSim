@@ -17,31 +17,14 @@
           </div>
         </div>
         <nav class="rail-stack" aria-label="Main navigation">
-          <button class="rail-item active" data-view="setup" type="button">Setup</button>
+          <button class="rail-item active" data-view="architecture" type="button">Architecture</button>
+          <button class="rail-item" data-view="setup" type="button">Setup</button>
           <button class="rail-item" data-view="standard" type="button">Simulation</button>
         </nav>
         <details class="model-menu settings-menu">
           <summary>Settings</summary>
           <div class="model-menu-body">
-            <h3>MBD status</h3>
-            <div id="modelica-stack-panel" class="modelica-stack-panel" aria-label="Modelica stack status">
-              <div id="boblib-initialized-step" class="modelica-stack-step">
-                <span class="status-dot"></span>
-                <span>BobLib</span>
-              </div>
-              <div id="modelica-write-step" class="modelica-stack-step">
-                <span class="status-dot"></span>
-                <span>Vehicle Definition</span>
-              </div>
-              <div id="modelica-vehicle-build-step" class="modelica-stack-step">
-                <span class="status-dot"></span>
-                <span>VehicleSim</span>
-              </div>
-              <div id="modelica-four-post-build-step" class="modelica-stack-step">
-                <span class="status-dot"></span>
-                <span>FourPostSim</span>
-              </div>
-            </div>
+            <a href="https://bobdyn.com/bobsim/section-reference#settings-and-files" target="_blank" rel="noopener noreferrer">Settings reference ↗</a><p>Simulation binaries are built and checked in Architecture.</p>
             <div class="settings-actions">
               <button id="toolchain-settings-btn" class="ghost-button" type="button">OpenModelica</button>
               <button id="theme-toggle-btn" class="ghost-button" type="button">Light theme</button>
@@ -65,7 +48,7 @@
               <details class="model-menu">
                 <summary>Files</summary>
                 <div class="model-menu-body">
-                  <button id="rail-secondary-btn" class="ghost-button" type="button">Write to MBD</button>
+                  <button id="rail-secondary-btn" class="ghost-button" type="button">Simulation binaries</button>
                   <button id="open-vehicle-start-btn" class="run-button menu-primary" type="button">Open / Create Vehicle</button>
                   <div class="vehicle-source">
                     <select id="vehicle-library-picker" class="config-picker"></select>
@@ -92,6 +75,7 @@
           </div>
 
           <div id="parameter-tabs" class="parameter-tabs"></div>
+          <section id="native-artifacts" aria-label="Architecture binaries" hidden></section>
 
           <div class="setup-workspace">
             <aside class="editor-pane">
@@ -122,6 +106,28 @@
                     <button id="geometry-add-plot-btn" class="ghost-button" type="button">Add</button>
                   </div>
                 </div>
+                <details class="geometry-plot-notes">
+                  <summary>Plot definitions <span id="geometry-plot-status" role="status"></span></summary>
+                  <p>Heave is chassis displacement, positive upward. Heave and roll use zero steering;
+                    steering uses seven front pinion angles at neutral heave and roll. The rear rack is locked.
+                    Alignment, trail, and scrub curves refer to the left wheel.</p>
+                  <p>Geometric RC is the front-view projection of the native wishbone positions, measured above
+                    the contact plane. Force-based RC is an equivalent centerline height from the total incremental reaction moment,
+                    including front steering support, referenced to the contact plane. The default roll sweep uses equal lateral forces;
+                    the force-share slider combines independently measured left/right lateral-load responses at each roll sample.</p>
+                  <p>Jacking subtracts the unloaded response from a 1000 N contact-force pulse, with the stabilizer removed.
+                    Force-based anti-roll is equivalent force-based RC height / posed sprung CG height,
+                    with both heights above the same contact plane and the selected lateral-force split;
+                    negative values mean a below-ground RC. Net jacking can be zero while the roll moment is nonzero.
+                    Anti plots apply the selected front/rear brake-force share to front anti-dive and rear anti-lift
+                    at each heave sample; RWD anti-squat uses 100% rear drive.
+                    Brake-force share means actual tire force, which need not equal hydraulic pressure bias.
+                    Roll-axis reaction is the suspension load onto the rig about world +X through the origin,
+                    opposite the actuator holding torque. Its load-induced curve subtracts the same-pose unloaded
+                    reaction; dividing by lateral load gives a signed moment arm, not an RC height.
+                    The front rig also carries the steering-actuator support reaction.
+                    Rear braking anti-lift is shown; acceleration anti-squat needs a drive-load test.</p>
+                </details>
                 <div class="geometry-plots">
                   <canvas id="geometry-plot-canvas"></canvas>
                   <div id="geometry-plot-close-buttons"></div>
@@ -160,11 +166,20 @@
                       <path d="m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9"/>
                     </svg>
                   </button>
+                  <button id="travel-toggle" class="ghost-button" type="button" aria-expanded="false" aria-controls="travel-controls" hidden>Travel</button>
                   <button id="geometry-expand-btn" class="ghost-button camera-home-button" type="button" aria-label="Expand geometry" title="Expand geometry" aria-expanded="false" hidden>
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/></svg>
                   </button>
                 </div>
               </div>
+              <section id="travel-controls" class="travel-controls" aria-label="Imposed suspension travel" hidden>
+                <div class="travel-heading"><strong>Suspension travel</strong><button id="travel-reset" type="button" class="ghost-button">Reset</button></div>
+                <label for="travel-heave_mm">Heave · chassis up<output id="travel-heave_mm-value">0 mm</output><input id="travel-heave_mm" type="range" min="-38.1" max="38.1" step="0.1" value="0"></label>
+                <label for="travel-roll_deg">Roll · about +X<output id="travel-roll_deg-value">0 °</output><input id="travel-roll_deg" type="range" min="-1.25" max="1.25" step="0.05" value="0"></label>
+                <label for="travel-steer_deg">Front steering · pinion<output id="travel-steer_deg-value">0 °</output><input id="travel-steer_deg" type="range" min="-90" max="90" step="1" value="0"></label>
+                <p>Unloaded KnC · stabilizer removed · rear rack locked. Setup stays unchanged.</p>
+                <p id="travel-status" role="status" aria-live="polite"></p>
+              </section>
               <div id="geometry-axle-toggles" class="geometry-axle-toggles" hidden>
                 <label>
                   <input id="geometry-show-front" type="checkbox" checked>
@@ -218,6 +233,7 @@
                 <button id="simulation-next-btn" class="ghost-button" type="button" hidden>Go to setup</button>
               </div>
             </div>
+            <div class="simulation-header-actions">
             <details id="run-log-menu" class="model-menu run-log-menu">
               <summary><span id="run-status" role="status"></span><span>Run log</span></summary>
               <div class="model-menu-body run-log-body">
@@ -228,6 +244,7 @@
                 </div>
               </div>
             </details>
+            </div>
           </div>
 
           <div class="standard-workspace simulation-workspace">
@@ -235,6 +252,8 @@
               <header class="simulation-tree-toolbar"><span>Outline</span></header>
               <div id="simulation-context-menu" class="simulation-context-menu" role="menu" aria-label="Simulation actions" hidden>
                 <button type="button" role="menuitem" data-action="add" hidden>Add simulation</button>
+                <button type="button" role="menuitem" data-action="move-up">Move up</button>
+                <button type="button" role="menuitem" data-action="move-down">Move down</button>
                 <button type="button" role="menuitem" data-action="duplicate">Duplicate analysis</button>
                 <button type="button" role="menuitem" data-action="replay">Add animation</button>
                 <button type="button" role="menuitem" data-action="signals">Signal Explorer</button>
@@ -253,13 +272,12 @@
             <div id="simulation-detail" class="simulation-detail">
             <section id="simulation-overview" hidden></section>
             <section id="simulation-empty" class="simulation-home" aria-label="Analysis guide">
-              <h3>Simulation workspace</h3><p>Analyses for the active vehicle.</p>
               <div class="simulation-goals">
-                <button type="button" data-analysis-guide="kinematic"><span><strong>Suspension motion</strong><small>Four post: camber, toe, motion ratios and stiffness through heave and roll.</small></span><span class="simulation-goal-category">Kinematics <span aria-hidden="true">→</span></span></button>
-                <button type="button" data-analysis-guide="steady-state"><span><strong>Grip and balance</strong><small>GGV for acceleration and braking limits. YMD for yaw moment across steering and sideslip.</small></span><span class="simulation-goal-category">Performance envelopes <span aria-hidden="true">→</span></span></button>
-                <button type="button" data-analysis-guide="transient"><span><strong>Steering response</strong><small>Ramp, step or sine maneuvers with a selected vehicle model.</small></span><span class="simulation-goal-category">Vehicle response <span aria-hidden="true">→</span></span></button>
+                <button type="button" data-analysis-guide="kinematic"><span><strong>Suspension motion</strong><small>Suspension geometry and loads through heave and roll.</small></span><span class="simulation-goal-category">Kinematics <span aria-hidden="true">→</span></span></button>
+                <button type="button" data-analysis-guide="steady-state"><span><strong>Grip and balance</strong><small>Acceleration limits and yaw balance.</small></span><span class="simulation-goal-category">Performance envelopes <span aria-hidden="true">→</span></span></button>
+                <button type="button" data-analysis-guide="transient"><span><strong>Steering response</strong><small>Ramp, step and sine steering maneuvers.</small></span><span class="simulation-goal-category">Vehicle response <span aria-hidden="true">→</span></span></button>
                 <button type="button" data-analysis-guide="track"><span><strong>Track geometry</strong><small>A reusable racing line from boundary cones and vehicle clearance.</small></span><span class="simulation-goal-category">Track <span aria-hidden="true">→</span></span></button>
-                <button type="button" data-analysis-guide="lap"><span><strong>Lap performance</strong><small>QSS for a speed profile on a fixed line. Transient for the driver-controlled response.</small></span><span class="simulation-goal-category">Laptime <span aria-hidden="true">→</span></span></button>
+                <button type="button" data-analysis-guide="lap"><span><strong>Lap performance</strong><small>Speed profiles and driver-controlled laps.</small></span><span class="simulation-goal-category">Laptime <span aria-hidden="true">→</span></span></button>
               </div>
               <div class="simulation-home-flow" aria-label="QSS lap dependencies"><span>GGV + Racing line</span><span aria-hidden="true">→</span><span>QSS lap</span><span aria-hidden="true">→</span><span>Results</span></div>
             </section>
@@ -292,6 +310,7 @@
             <div class="replay-controls">
               <select id="replay-run" class="replay-select" aria-label="Captured run"></select>
               <button id="replay-export" class="ghost-button" type="button">Export video</button>
+              <a href="https://bobdyn.com/bobsim/section-reference#replay" target="_blank" rel="noopener noreferrer">Replay reference ↗</a>
               <button id="replay-help-btn" class="ghost-button" type="button">Controls</button>
             </div>
           </div>
@@ -380,6 +399,7 @@
             </aside>
             <section class="result-plot-shell">
               <div class="result-plot-head"><h3 id="result-plot-title">Signals</h3><p id="result-plot-subtitle"></p></div>
+              <label id="ymd-speed-control" class="form-field" hidden><span>Velocity <output id="ymd-speed-value"></output></span><input id="ymd-speed-slider" type="range" min="0" step="1" aria-label="YMD velocity slice"><small id="ymd-load-info"></small></label>
               <div id="result-selected-signals" class="signal-row"></div>
               <canvas id="result-plot-canvas" tabindex="0" aria-label="Selected signals plot. Click to select a sample, or use left and right arrows. Matching replay uses the selected time." title="Click to select a sample. Matching views follow the selection."></canvas>
             </section>
@@ -392,7 +412,7 @@
                 <summary>Saved runs</summary>
                 <div id="saved-result-list" class="study-catalog-grid"></div>
               </details>
-              <h3 id="study-selected-title">Results</h3>
+              <h3 id="study-selected-title">Results</h3><a href="https://bobdyn.com/bobsim/section-reference#results-and-archive" target="_blank" rel="noopener noreferrer">Results reference ↗</a>
               <div class="archive-details">
                 <details><summary>Run details</summary>
                   <div id="result-summary-panel" class="result-summary-panel"></div>
@@ -485,7 +505,6 @@
           <div class="sim-setup-shell">
             <div class="sim-config-row">
               <button id="apply-sim-config-btn" class="ghost-button" type="button" hidden>Apply edits</button>
-              <button id="sim-prepare-mbd" class="ghost-button" type="button" hidden>Prepare MBD model</button>
             </div>
             <p id="sim-readiness" class="field-help" role="status"></p>
             <span id="sim-config-status" class="sim-config-status" role="status"></span>
@@ -560,6 +579,7 @@
           </div>
           <button id="kinematic-plot-close" class="ghost-button" type="button">Close</button>
         </div>
+        <div id="kinematic-plot-pose" hidden></div>
         <div class="plot-modal-body">
           <canvas id="kinematic-plot-modal-canvas"></canvas>
         </div>
@@ -569,6 +589,8 @@
     <script src="/static/vendor/katex/katex.min.js"></script>
     <script src="/static/simulation_diagrams.js"></script>
     <script src="/static/app.js"></script>
+    <script src="/static/report_metrics.js"></script>
+    <script src="/static/report_editor.js"></script>
     <script src="/static/visual.js"></script>
     <script src="/static/visual_panel.js"></script>
   </body>

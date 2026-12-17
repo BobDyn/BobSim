@@ -175,6 +175,13 @@ class ModelicaRunner:
         detail = f"No init XML at {self.init_xml}. Rebuild the model."
         return OverrideError([OverrideRejection("", "", "missing_init_xml", None, detail)])
 
+    def _plan_case(self, case, init_variables) -> OverridePlan:
+        """Validate the architecture calibration and maneuver through one override plan."""
+        settings = getattr(self, "simulation", {})
+        aliases = {**MODELICA_OVERRIDE_ALIASES, **settings.get("override_aliases", {})}
+        values = {**settings.get("runtime_overrides", {}), **case}
+        return plan_overrides(values, init_variables, aliases=aliases)
+
     def plan_cases(self, cases) -> list[OverridePlan]:
         """Plan every case, or raise one OverrideError that lists every rejection."""
         init_variables = self.init_variables()
@@ -193,7 +200,7 @@ class ModelicaRunner:
                     ]
                     if conflicts:
                         raise OverrideError(conflicts)
-                plans.append(plan_overrides(case, init_variables))
+                plans.append(self._plan_case(case, init_variables))
             except OverrideError as exc:
                 where = f"case {index} ({case.get('_case_label') or self._case_label(case)})"
                 rejections.extend(
@@ -414,7 +421,7 @@ class ModelicaRunner:
             )
             overrides.update(useRuntimeDamperTables=True, damperTableFile=table_file.as_posix())
         if self._uses_runtime_damper_tables():
-            plan = plan_overrides(overrides, self.init_variables())
+            plan = self._plan_case(overrides, self.init_variables())
         override_sha256 = self._write_override_file(override_file, plan)
         cmd = self._build_command(
             override_file=override_file,
@@ -870,7 +877,13 @@ class ModelicaRunner:
 
         variable_filter = self.simulation.get("variable_filter")
         if variable_filter:
+            from visualization.from_results import variable_filter as geometry_filter
+            prefix = self.simulation.get("geometry_prefix", "chassis.detailedChassis.")
+            variable_filter += "|" + geometry_filter(prefix=prefix)
             cmd.append(f"-variableFilter={variable_filter}")
+        # Geometry is captured alongside scalar outputs for automatic replay.
+        if "-emit_protected" not in self.simulation.get("extra_args", []):
+            cmd.append("-emit_protected")
 
         if self.simulation.get("no_grid", False):
             cmd.append("-noEquidistantTimeGrid")

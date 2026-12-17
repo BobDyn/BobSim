@@ -32,7 +32,7 @@ from app.registry import (
     build_modelica_build_targets,
     build_workflows,
 )
-from engines.kinpy import kinematic_curves_payload
+from app.native_runs import kinematic_curves_payload
 from app.modelica_generator import modelica_stack_status_payload
 
 OutputSpec = app_contracts.OutputSpec
@@ -155,14 +155,8 @@ PYTHON_MODULE_ARG = "--run-module" if FROZEN_APP else "-m"
 ACTION_SPECS = build_action_specs(ROOT, PYTHON, PYTHON_MODULE_ARG)
 MODELICA_BUILD_TARGETS = build_modelica_build_targets()
 MODELICA_BUILD_TARGETS_BY_ACTION = {target.action_id: target for target in MODELICA_BUILD_TARGETS.values()}
-MODELICA_RUN_TARGETS_BY_ACTION = {
-    "run-ramp-steer": MODELICA_BUILD_TARGETS["vehicle"],
-    "run-steady-state": MODELICA_BUILD_TARGETS["vehicle"],
-    "run-transient": MODELICA_BUILD_TARGETS["vehicle"],
-    "run-mbd-step-steer": MODELICA_BUILD_TARGETS["vehicle"],
-    "run-mbd-maneuver": MODELICA_BUILD_TARGETS["vehicle"],
-    "run-four-post": MODELICA_BUILD_TARGETS["four_post"],
-}
+MODELICA_RUN_TARGETS_BY_ACTION: dict[str, BuildTargetSpec] = {}
+
 WORKFLOWS = build_workflows()
 
 
@@ -286,10 +280,30 @@ def external_toolchain_payload() -> dict[str, Any]:
     return openmodelica_toolchain_payload()
 
 def action_available(action: ActionSpec) -> bool:
-    return not action.requires_external_toolchain or external_toolchain_available()
+    from app.native_response import ACTIONS
+    if action.id == "run-four-post" or action.id in ACTIONS:
+        return not unavailable_action_reason(action)
+    return (action.id not in app_registry.LEGACY_RESPONSE_ACTIONS
+            and (not action.requires_external_toolchain or external_toolchain_available()))
 
 
 def unavailable_action_reason(action: ActionSpec) -> str:
+    from app.native_response import ACTIONS, unavailable_reason as response_reason
+    if action.id in ACTIONS:
+        from common.vehicle_io import load_yaml
+        try:
+            return response_reason(load_yaml(ROOT / "vehicle.yml"))
+        except (OSError, ValueError, TypeError):
+            return "Save a vehicle and build its maneuver binary in Architecture first."
+    if action.id == "run-four-post":
+        from app.native_four_post import unavailable_reason
+        from common.vehicle_io import load_yaml
+        try:
+            return unavailable_reason(load_yaml(ROOT / "vehicle.yml"))
+        except (OSError, ValueError, TypeError):
+            return "Save a vehicle and build its KnC binaries in Architecture first."
+    if action.id in app_registry.LEGACY_RESPONSE_ACTIONS:
+        return app_registry.MODELICA_RESPONSE_REASON
     if action_available(action):
         return ""
     return external_toolchain_payload()["reason"]
@@ -782,7 +796,8 @@ def workflow_payload(workflow: WorkflowSpec) -> dict[str, Any]:
         "model": app_data_services.workflow_model(workflow, root=ROOT),
         "requires_mbd": any(action.requires_external_toolchain for action in actions),
         "available": available,
-        "unavailable_reason": "" if available else external_toolchain_payload()["reason"],
+        "unavailable_reason": "" if available else next(
+            (unavailable_action_reason(action) for action in actions if not action_available(action)), ""),
         "config": _path_payload(workflow.config) if workflow.config else None,
         "config_id": workflow.id if workflow.id in specs else None,
         "actions": [
@@ -1166,6 +1181,8 @@ def start_workflow(*args: Any, **kwargs: Any) -> Any:
 
 
 def _sync_server_runtime() -> None:
+    _sync_actions_runtime()
+    _sync_data_services_runtime()
     app_server.ROOT = ROOT
     app_server.STATIC_ROOT = STATIC_ROOT
     app_server.JOBS = JOBS

@@ -9,6 +9,7 @@ from itertools import islice
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import threading
 import time
 from typing import Any
@@ -238,7 +239,11 @@ def result_source_payload(raw_path: str) -> dict[str, Any]:
     path = _safe_repo_path(raw_path)
     if not _is_result_source_path(path):
         raise ValueError("Result source must be a CSV file under a results directory")
-    return _csv_source_summary(path)
+    source = _csv_source_summary(path)
+    if {"speed_mps", "beta_deg", "hwa_deg", "ay_g", "mz_nm", "converged"} <= set(source["columns"]):
+        from app.ymd_view import speed_slices
+        source["ymd"] = speed_slices(path)
+    return source
 
 
 def _extrema_rows(reader, columns: list[str], bucket_size: int):
@@ -688,6 +693,12 @@ def _vehicle_with_architecture_defaults(data: Any, *, prune_inactive: bool = Fal
     rear = str(architecture.get("rear") or "direct")
     architecture["front"] = front
     architecture["rear"] = rear
+    lsd = data.get("powertrain", {}).get("pDriveline", {}).get("diff_use_lsd", True)
+    architecture.setdefault("differential", "ClutchLSD" if lsd else "Open")
+    architecture.setdefault("front_brakes", "Outboard")
+    architecture.setdefault("rear_brakes", "Outboard")
+    architecture.setdefault("rotor_effects", False)
+    data.setdefault("native", {}).setdefault("halfshaft_inertia_kg_m2", 0.02)
 
     templates = _vehicle_template_data()
     combined_defaults = _vehicle_template_for_architecture(front, rear, templates)
@@ -789,6 +800,29 @@ def _config_fields(spec: ConfigSpec, data: Any) -> list[dict[str, Any]]:
         fields.append(field)
     payloads = [_field_payload(field, data) for field in fields]
     if spec.id == "four-post":
+        from app.native_four_post import force_settings, report_plots
+        vehicle_path = ROOT / "vehicle.yml"
+        vehicle = yaml.safe_load(vehicle_path.read_text()) if vehicle_path.is_file() else {}
+        shares = force_settings(vehicle, data)
+        labels = {"front_brake_share": "Front brake-force share",
+                  "front_left_lateral_share": "Front: left (+) lateral-force share",
+                  "rear_left_lateral_share": "Rear: left (+) lateral-force share"}
+        for name, label in labels.items():
+            payloads.append({**_field_payload(FieldSpec(
+                path=("force_based", name), label=label, kind="number", group="Force-based",
+                help_text=("Weights anti-dive by the front share of total braking force. Anti-squat assumes RWD."
+                           if name == "front_brake_share" else
+                           "Share of this axle's lateral force applied on the left (+Y). Not vertical load transfer."),
+            ), {"force_based": shares}), "display_unit": "%", "display_scale": 100})
+        for name, plot in report_plots(data).items():
+            label = {"jacking_roll": "Force-based anti-roll vs roll",
+                     "fbrc_roll": "Force-based equivalent RC height vs roll",
+                     "jacking_heave": "Anti-dive / anti-squat vs heave"}.get(
+                         name, plot.get("title", _humanize_path_part(name)))
+            payloads.append(_field_payload(FieldSpec(
+                path=("plots", name, "enabled"), label=label,
+                kind="boolean", group="Report", help_text="Include this plot in the report.",
+            ), {"plots": {name: {"enabled": plot.get("enabled", True)}}}))
         for payload in payloads:
             display = {"m": ("mm", 1000), "rad": ("deg", 180 / math.pi)}.get(payload["unit"])
             if display:
@@ -877,7 +911,13 @@ def _vehicle_config_fields(data: Any) -> list[dict[str, Any]]:
     overrides = {_field_key(field.path): field for field in VEHICLE_FIELDS}
     fields: list[FieldSpec] = []
     seen: set[str] = set()
+    retired_driveline_fields = {
+        "diff_use_lsd", "diff_T_capacity_max", "diff_clutchEffectiveRadius", "diff_w_transition", "diff_c_viscous",
+        "halfshaftLeftJEquivalent", "halfshaftRightJEquivalent", "halfshaftLeftD", "halfshaftRightD",
+    }
     for field in _discover_fields(data):
+        if field.path[:2] == ("powertrain", "pDriveline") and field.path[-1] in retired_driveline_fields:
+            continue
         if not field.path or field.path[0] in {"schema", "paths"}:
             continue
         key = _field_key(field.path)
@@ -969,6 +1009,16 @@ def patch_config(config_id: str, values: dict[str, Any]) -> dict[str, Any]:
         data = _vehicle_with_powertrain_defaults(data)
         data = _vehicle_with_architecture_defaults(data, prune_inactive=True)
     _validate_model_dof(data)
+    if config_id == "ymd":
+        if not isinstance(data, dict):
+            raise ValueError("YMD settings must be a mapping.")
+        from simulations.envelope.ymd.ymd_generation import config_to_ymd_config
+        config_to_ymd_config(data)
+    if config_id == "four-post":
+        from app.native_four_post import force_settings
+        if not isinstance(data, dict):
+            raise ValueError("Four Post settings must be a mapping.")
+        force_settings({}, data)
     if config_id in {"maneuver", "mbd-maneuver"}:
         from simulations.response.maneuver import validate_maneuver
         if not isinstance(data, dict):
@@ -985,6 +1035,16 @@ def save_raw_config(config_id: str, text: str) -> dict[str, Any]:
     if not isinstance(data, (dict, list)):
         raise TypeError("Config must contain a YAML mapping or list")
     _validate_model_dof(data)
+    if config_id == "ymd":
+        if not isinstance(data, dict):
+            raise ValueError("YMD settings must be a mapping.")
+        from simulations.envelope.ymd.ymd_generation import config_to_ymd_config
+        config_to_ymd_config(data)
+    if config_id == "four-post":
+        from app.native_four_post import force_settings
+        if not isinstance(data, dict):
+            raise ValueError("Four Post settings must be a mapping.")
+        force_settings({}, data)
     if config_id in {"maneuver", "mbd-maneuver"}:
         from simulations.response.maneuver import validate_maneuver
         if not isinstance(data, dict):
@@ -1378,9 +1438,34 @@ def _simulation_analysis_group(workflow_id: str) -> str:
         return "track"
     if workflow_id == "four-post":
         return "kinematic"
-    if workflow_id in {"steady-state", "ggv", "ymd", "lap-qss"}:
+    if workflow_id in {"ggv", "ymd"}:
         return "steady-state"
+    if workflow_id in {"lap-qss", "lap-transient"}:
+        return "lap"
     return "transient"
+
+
+def _reorder_workspace_ids(order: list[str], selected: str, payload: dict[str, Any]) -> list[str]:
+    """Reorder siblings by one step or relative to a validated insertion target."""
+    if selected not in order:
+        raise ValueError("Workspace item not found.")
+    result = list(order)
+    index = result.index(selected)
+    if "direction" in payload:
+        direction = payload["direction"]
+        if direction not in {"up", "down"}:
+            raise ValueError("Choose up or down.")
+        destination = index + (-1 if direction == "up" else 1)
+        if 0 <= destination < len(result):
+            result[index], result[destination] = result[destination], result[index]
+    else:
+        target, position = payload.get("target_id"), payload.get("position")
+        if target not in result or position not in {"before", "after"}:
+            raise ValueError("Choose an insertion position within the same group.")
+        if target != selected:
+            result.remove(selected)
+            result.insert(result.index(target) + (position == "after"), selected)
+    return result
 
 
 def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -1389,7 +1474,30 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
         raise ValueError("The active vehicle changed. Reopen the simulation.")
     path = _vehicle_workspace_dir(key) / "simulations.json"
     items = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
+    outputs_migrated = False
     for entry in items:
+        if entry["workflow_id"] == "ymd":
+            config = yaml.safe_load(entry["config_text"])
+            if config.setdefault("generation", {}).get("model_dof") != 14:
+                config["generation"]["model_dof"] = 14
+                entry["config_text"] = yaml.safe_dump(config, sort_keys=False)
+                entry.setdefault("model", {}).update(model_dofs=[14], fidelity="14 DOF QSS")
+                outputs_migrated = True
+        model = entry.get("model") or {}
+        known_engine = bool(model.get("engine"))
+        modelica = model.get("engine") == "BobLib"
+        if known_engine:
+            entry["supports_animation"] = modelica
+        if known_engine and not entry.get("output_defaults_initialized"):
+            children = entry.setdefault("visualizations", [])
+            if not modelica:
+                children[:] = [child for child in children if child["kind"] != "replay"]
+            kind = "replay" if modelica else "signals"
+            if not any(child["kind"] == kind for child in children):
+                children.append({"id": uuid4().hex, "kind": kind,
+                                 "name": "Animation" if modelica else "Signal Explorer 1", "run_id": None})
+            entry["output_defaults_initialized"] = True
+            outputs_migrated = True
         children = entry.get("visualizations", [])
         for child in children:
             if child["kind"] == "replay":
@@ -1404,17 +1512,36 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
                         number += 1
                     child["name"] = f"Signal Explorer {number}"
     groups_path = path.with_name("analysis_groups.json")
-    group_order = ("track", "kinematic", "steady-state", "transient")
+    group_order: tuple[str, ...] = ("kinematic", "steady-state", "transient", "track", "lap")
+    order_path = path.with_name("group_order.json")
+    saved_order = json.loads(order_path.read_text(encoding="utf-8")) if order_path.is_file() else []
+    group_order = tuple(dict.fromkeys([group for group in saved_order if group in group_order] + list(group_order)))
     saved_groups = json.loads(groups_path.read_text(encoding="utf-8")) if groups_path.is_file() else []
     groups = {group for group in saved_groups if isinstance(group, str) and group in group_order}
     groups.update(_simulation_analysis_group(entry["workflow_id"]) for entry in items)
     _inherit_ggv_fidelity(items)
     item = next((item for item in items if item["id"] == payload.get("id")), None)
     result: dict[str, Any] = {}
-    if action in {"add-analysis", "remove-analysis"}:
+    if action == "move":
+        scope = payload.get("scope", "simulation")
+        if scope == "group":
+            group_order = tuple(_reorder_workspace_ids(list(group_order), str(payload.get("id", "")), payload))
+        elif scope == "simulation":
+            if item is None:
+                raise ValueError("Simulation not found for this vehicle.")
+            group = _simulation_analysis_group(item["workflow_id"])
+            indices = [i for i, entry in enumerate(items)
+                       if _simulation_analysis_group(entry["workflow_id"]) == group]
+            siblings = {items[i]["id"]: items[i] for i in indices}
+            order = _reorder_workspace_ids(list(siblings), item["id"], payload)
+            for index, identity in zip(indices, order):
+                items[index] = siblings[identity]
+        else:
+            raise ValueError("Choose an analysis group or simulation.")
+    elif action in {"add-analysis", "remove-analysis"}:
         group = payload.get("group")
         if group not in group_order:
-            raise ValueError("Choose Track, Kinematic, Steady state or Transient.")
+            raise ValueError("Choose Kinematics, Performance envelopes, Vehicle response, Track or Laptime.")
         if action == "remove-analysis":
             if any(_simulation_analysis_group(entry["workflow_id"]) == group for entry in items):
                 raise ValueError("Remove the simulations in this analysis first.")
@@ -1423,6 +1550,8 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
             groups.add(group)
     elif action == "create":
         workflow = _workflow_by_id(str(payload.get("workflow_id", "")))
+        if workflow.id in app_registry.LEGACY_RESPONSE_WORKFLOWS:
+            raise ValueError(app_registry.MODELICA_RESPONSE_REASON)
         if workflow.group not in {"standard", "response", "envelope", "lap", "track"}:
             raise ValueError("Choose a simulation workflow.")
         spec = _sim_config_spec(workflow.id)
@@ -1430,6 +1559,12 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
                 "name": str(payload.get("name") or workflow.label).strip()[:120],
                 "model": workflow_model(workflow, root=ROOT),
                 "config_text": _config_file_path(spec).read_text(encoding="utf-8")}
+        modelica = item["model"].get("engine") == "BobLib"
+        item["supports_animation"] = modelica
+        if item["model"].get("engine"):
+            item["visualizations"] = [{"id": uuid4().hex, "kind": "replay" if modelica else "signals",
+                                       "name": "Animation" if modelica else "Signal Explorer 1", "run_id": None}]
+            item["output_defaults_initialized"] = True
         items.append(item)
     elif action in {"duplicate", "set-baseline", "comparison"}:
         if item is None:
@@ -1453,6 +1588,14 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
             item["baseline_run_id"] = run_id
         else:
             result["comparison"] = _simulation_comparison(item, runs, payload.get("run_id"))
+    elif action == "report-layout":
+        from common.reporting.editable import validate_plots
+        if item is None:
+            raise ValueError("Simulation not found.")
+        config = yaml.safe_load(item["config_text"])
+        config["plots"] = validate_plots(payload.get("plots"))
+        config.setdefault("report", {})["custom_plots"] = True
+        item["config_text"] = yaml.safe_dump(config, sort_keys=False)
     elif action == "rename":
         if item is None:
             raise ValueError("Simulation not found for this vehicle.")
@@ -1461,16 +1604,8 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
         if item is None or item["workflow_id"] not in {"maneuver", "mbd-maneuver"}:
             raise ValueError("Choose a maneuver analysis.")
         model = str(payload.get("model", ""))
-        if model not in {"3", "6", "10", "14", "mbd"}:
-            raise ValueError("Choose 3, 6, 10, 14 DOF or MBD.")
-        item["workflow_id"] = "mbd-maneuver" if model == "mbd" else "maneuver"
-        data = yaml.safe_load(item["config_text"])
-        if model != "mbd":
-            data["model_dof"] = int(model)
-        item["config_text"] = yaml.safe_dump(data, sort_keys=False)
-        item["model"] = workflow_model(_workflow_by_id(item["workflow_id"]), root=ROOT)
-        if model != "mbd":
-            item["model"].update(model_dofs=[int(model)], fidelity=f"{model} DOF Transient")
+        if model != "mbd" or item["workflow_id"] != "mbd-maneuver":
+            raise ValueError(app_registry.MODELICA_RESPONSE_REASON)
     elif action == "set-racing-line":
         if item is None or item["workflow_id"] != "lap-qss":
             raise ValueError("Racing-line connections require a QSS lap.")
@@ -1499,6 +1634,8 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
         children = item.setdefault("visualizations", [])
         if action == "add-visualization":
             kind = payload.get("kind", "report")
+            if kind == "replay" and (item.get("model") or {}).get("engine") not in {None, "", "BobLib"}:
+                raise ValueError("Animation is available only for Modelica simulations. Use Signal Explorer.")
             if kind == "replay" and any(child["kind"] == "replay" for child in children):
                 raise ValueError("This simulation already has an animation.")
             default_name = "Animation" if kind == "replay" else "Visualization"
@@ -1558,6 +1695,8 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
     elif action in {"load", "prepare-run", "save", "delete"}:
         if item is None:
             raise ValueError("Simulation not found for this vehicle.")
+        if action == "prepare-run" and item["workflow_id"] in app_registry.LEGACY_RESPONSE_WORKFLOWS:
+            raise ValueError(app_registry.MODELICA_RESPONSE_REASON)
         if payload.get("workflow_id", item["workflow_id"]) != item["workflow_id"]:
             raise ValueError("Simulation workflow does not match.")
         spec = _sim_config_spec(item["workflow_id"])
@@ -1612,7 +1751,9 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
     _inherit_ggv_fidelity(items)
     groups.update(_simulation_analysis_group(entry["workflow_id"]) for entry in items)
     analysis_groups = [group for group in group_order if group in groups]
-    if action in {"add-analysis", "remove-analysis", "create", "save", "rename", "delete", "duplicate", "set-baseline",
+    if outputs_migrated or action in {"report-layout", "move", "add-analysis", "remove-analysis",
+                                     "create", "save", "rename", "delete",
+                  "duplicate", "set-baseline",
                   "set-ggv", "set-racing-line", "set-maneuver-model", "add-visualization", "delete-visualization",
                   "update-visualization", "rename-visualization"}:
         temporary = path.with_suffix(".tmp")
@@ -1621,6 +1762,10 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
         temporary = groups_path.with_suffix(".tmp")
         temporary.write_text(json.dumps(analysis_groups, indent=2), encoding="utf-8")
         temporary.replace(groups_path)
+        if action == "move" and payload.get("scope") == "group":
+            temporary = order_path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(group_order), encoding="utf-8")
+            temporary.replace(order_path)
     summaries = [{k: v for k, v in item.items() if k != "config_text"} for item in items]
     for summary, entry in zip(summaries, items):
         if entry["workflow_id"] == "lap-qss":
@@ -1635,13 +1780,16 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
             latest = next((run for run in runs if (run.get("simulation") or {}).get("id") == summary["id"]), None)
             for child in summary.get("visualizations", []):
                 if child["kind"] == "replay":
+                    child["error"] = ((latest or {}).get("animation") or {}).get("error")
                     child["run_id"] = next((run["id"] for run in captures
                         if run.get("simulation_id") == summary["id"] and run.get("vehicle_key") == key
+                        and (not run.get("result_id") or latest and run["result_id"] == latest["id"])
                         and (not run["id"].startswith("saved-")
                              or latest and run["id"] == "saved-" + latest["id"])), None)
                 else:
                     child["run_id"] = latest["id"] if latest else None
-    result.update(vehicle_key=key, simulations=summaries, analysis_groups=analysis_groups)
+    result.update(vehicle_key=key, simulations=summaries, analysis_groups=analysis_groups,
+                  group_order=list(group_order))
     if item is not None and action != "delete":
         result["simulation"] = {k: v for k, v in item.items() if k != "config_text"}
     return result
@@ -1861,6 +2009,16 @@ def _workflow_run_target(workflow: WorkflowSpec) -> BuildTargetSpec | None:
 
 
 def _workflow_run_roots(workflow: WorkflowSpec) -> tuple[Path, ...]:
+    from app.native_response import ACTIONS
+    if any(action in ACTIONS for action in workflow.actions):
+        from common import native_artifacts
+        from common.vehicle_io import load_yaml
+        try:
+            selection = native_artifacts.architecture(load_yaml(ROOT / "vehicle.yml"))
+            directory = native_artifacts.artifact_dir(selection, "maneuver")
+            return (directory / "results", directory / "runs")
+        except (OSError, ValueError, KeyError):
+            return ()
     target = _workflow_run_target(workflow)
     if not target:
         return ()
@@ -2247,6 +2405,15 @@ def save_active_results(
             }
         )
 
+    for output, source in existing_outputs:
+        bundle = source.with_suffix(".report-data.json")
+        if output.kind == "pdf" and bundle.is_file() and (since is None or bundle.stat().st_mtime >= since):
+            target = files_dir / "report-data.json"
+            shutil.copy2(bundle, target)
+            file_entries.append({"label": "Report Data", "kind": "json", "source_path": "",
+                                 "path": target.relative_to(ROOT).as_posix()})
+            break
+
     vehicle_snapshot = None
     if vehicle_text is not None:
         snapshot = result_dir / "vehicle.yml"
@@ -2362,6 +2529,15 @@ def save_active_results(
     if isinstance(workspace_manifest.get("analysis"), dict) and workspace_manifest["analysis"].get("archive_path"):
         workspace_manifest["analysis"]["archive_path"] = f"{workspace_rel}/files/signals.zip"
     (workspace_result_dir / "manifest.json").write_text(json.dumps(workspace_manifest, indent=2), encoding="utf-8")
+    if (inputs.get("model") or {}).get("engine") == "BobLib":
+        from visualization.saved_modelica import capture_saved
+        try:
+            capture_saved(workspace_result_dir, root=ROOT)
+            workspace_manifest["animation"] = {"status": "ready"}
+        except (ValueError, OSError, RuntimeError, KeyError, subprocess.SubprocessError) as exc:
+            # Preserve successful simulation outputs even if visualization fails.
+            workspace_manifest["animation"] = {"status": "failed", "error": str(exc)}
+        (workspace_result_dir / "manifest.json").write_text(json.dumps(workspace_manifest, indent=2), encoding="utf-8")
     return {
         "saved": _result_manifest_payload(workspace_result_dir / "manifest.json"),
         **saved_results_payload(),

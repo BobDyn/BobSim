@@ -59,11 +59,13 @@ const state = {
   tireStatusMessage: "",
   kinematicsPayload: null,
   kinematicsStatus: "idle",
-  kinematicsRequestId: 0,
+  kinematicsInFlight: null,
+  kinematicsPending: null,
+  kinematicsLoadedKey: null,
   kinematicsRefreshTimer: null,
   tirePayloadRequestId: 0,
   tirePayloadRefreshTimer: null,
-  view: "setup",
+  view: "architecture",
   selectedVehicleSource: "active",
   selectedWorkflowId: null,
   simulationWorkspace: null,
@@ -164,6 +166,7 @@ const state = {
   geometryPlotSelections: savedGeometryPlotSelections,
   geometryPlotDraftX: "jounce_mm",
   geometryPlotDraftY: "",
+  geometryPlotForceShares: {},
   geometryPlotScene: null,
   geometryPlotHover: null,
   massScene: null,
@@ -193,7 +196,6 @@ const state = {
   suppressUndo: false,
   referenceOpen: false,
   busyAction: null,
-  modelicaWriting: false,
   dark: localStorage.getItem("bobsim-theme") !== "light",
 };
 
@@ -323,6 +325,53 @@ const STUDY_GROUPS = [
   { id: "report", label: "Review", accent: "green" },
   { id: "opt", label: "Optimization", accent: "amber" },
 ];
+
+// Every setup area and registered workflow has an explicit documentation topic.
+const SETUP_DOC_TOPICS = {
+  vehicle: "architecture", hardpoints: "geometry", mass: "mass", suspension: "suspension",
+  compliances: "compliances", tires: "tires", aero: "aero", powertrain: "powertrain-and-brakes",
+};
+const WORKFLOW_DOC_TOPICS = {
+  "four-post": "kinematics-and-four-post", "ramp-steer": "vehicle-response",
+  "steady-state": "vehicle-response", transient: "vehicle-response",
+  "mbd-step-steer": "vehicle-response", "mbd-maneuver": "vehicle-response",
+  maneuver: "vehicle-response", "reduced-ramp-steer": "vehicle-response",
+  "reduced-step-steer": "vehicle-response", ggv: "ggv", ymd: "yaw-moment-diagram",
+  "racing-line": "track-and-racing-line", "lap-qss": "qss-lap", "lap-transient": "transient-lap",
+  "vehicle-review": "studies-and-vehicle-review", "standard-sens": "studies-and-vehicle-review",
+  "envelope-sens": "studies-and-vehicle-review",
+};
+function documentationUrl(url) {
+  const preview = localStorage.getItem("bobsim-docs-origin") || "";
+  // A local preview override never redirects unrelated links or permits script URLs.
+  if (/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?$/.test(preview)
+      && url.startsWith("https://bobdyn.com/")) {
+    return preview + url.slice("https://bobdyn.com".length);
+  }
+  return url;
+}
+function configureDocumentationLinks() {
+  document.querySelectorAll('a[href^="https://bobdyn.com/"]').forEach(link => {
+    link.href = documentationUrl(link.href);
+  });
+}
+
+function sectionDocsUrl(topic) {
+  return documentationUrl(`https://bobdyn.com/bobsim/section-reference#${topic}`);
+}
+function docsLink(url, label = "Read in BobDocs ↗") {
+  return `<a class="info-docs-link" href="${escapeHtml(documentationUrl(url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
+}
+function workflowDocsUrl(id) {
+  return sectionDocsUrl(WORKFLOW_DOC_TOPICS[id] || "numerics-and-execution");
+}
+function configGroupDocsUrl(group) {
+  if (/report|plot/i.test(group)) return sectionDocsUrl("report");
+  if (/force-based/i.test(group)) return sectionDocsUrl("force-based");
+  if (/numeric|execution|closed loop|fit/i.test(group)) return sectionDocsUrl("numerics-and-execution");
+  const workflow = state.view === "studies" ? selectedStudyWorkflow() : selectedWorkflow();
+  return workflowDocsUrl(workflow?.id);
+}
 
 const SETUP_GUIDE = {
   vehicle: {
@@ -485,29 +534,47 @@ function queueTirePayloadRefresh() {
 }
 
 async function refreshKinematicsPayload(vehicle = state.vehiclePayload?.data || {}) {
-  const requestId = state.kinematicsRequestId + 1;
-  state.kinematicsRequestId = requestId;
-  state.kinematicsStatus = state.kinematicsPayload ? "refreshing" : "loading";
-  try {
-    const payload = await api("/api/kinematics/curves", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ vehicle }),
-    });
-    if (requestId !== state.kinematicsRequestId) return;
-    state.kinematicsPayload = payload;
+  const key = JSON.stringify(vehicle);
+  if (!state.kinematicsInFlight && key === state.kinematicsLoadedKey
+      && state.kinematicsPayload?.available && !state.kinematicsPayload.warnings?.length) {
     state.kinematicsStatus = "ready";
-  } catch (error) {
-    if (requestId !== state.kinematicsRequestId) return;
-    state.kinematicsPayload = {
-      model: error.message,
-      available: false,
-      sweep_m: [],
-      axles: {},
-      warnings: [error.message],
-    };
-    state.kinematicsStatus = "error";
+    return;
   }
+  state.kinematicsPending = { key, vehicle: JSON.parse(key) };
+  if (state.kinematicsInFlight) return state.kinematicsInFlight;
+  state.kinematicsInFlight = (async () => {
+    while (state.kinematicsPending) {
+      const request = state.kinematicsPending;
+      state.kinematicsPending = null;
+      if (request.key === state.kinematicsLoadedKey && state.kinematicsPayload?.available && !state.kinematicsPayload.warnings?.length) continue;
+      state.kinematicsStatus = state.kinematicsPayload ? "refreshing" : "loading";
+      const status = document.getElementById("geometry-plot-status");
+      if (status) status.textContent = " · Updating…";
+      try {
+        const payload = await api("/api/kinematics/curves", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ vehicle: request.vehicle }),
+        });
+        if (state.kinematicsPending && state.kinematicsPending.key !== request.key) continue;
+        state.kinematicsPayload = payload;
+        state.kinematicsLoadedKey = request.key;
+        state.kinematicsStatus = "ready";
+      } catch (error) {
+        if (state.kinematicsPending && state.kinematicsPending.key !== request.key) continue;
+        state.kinematicsPayload = { model: error.message, available: false, sweep_m: [], axles: {}, warnings: [error.message] };
+        state.kinematicsStatus = "error";
+      }
+      if (status) status.textContent = state.kinematicsPayload?.warnings?.length
+        ? ` · ${state.kinematicsPayload.warnings.join("; ")}` : " · Ready";
+      // Paint as soon as KnC finishes, independently of slower tire diagnostics.
+      if (isKinematicPlotArea()) {
+        renderGeometryPlotControls();
+        drawGeometryPlotPanel();
+      }
+    }
+  })();
+  try { await state.kinematicsInFlight; }
+  finally { state.kinematicsInFlight = null; }
 }
 
 function queueKinematicsRefresh({ force = false } = {}) {
@@ -709,27 +776,11 @@ function workflowUnavailableMessage(workflow) {
     || "Simulation runner unavailable.";
 }
 
-function vehicleDefinitionCurrent() {
-  return Boolean(state.vehiclePayload) && !state.dirtyVehicle && state.vehicleDefinitionState === "current";
-}
-
-function vehicleDefinitionPending() {
-  return Boolean(state.vehiclePayload) && !state.dirtyVehicle && state.vehicleDefinitionState === "pending";
-}
-
-function canWriteMbd() {
-  return boblibInitialized() && activeVehicleConfigReady() && vehicleDefinitionPending() && !state.modelicaWriting;
-}
-
-function canUseStandardSim() {
-  return externalToolchainAvailable() && vehicleDefinitionCurrent() && activeVehicleConfigReady();
-}
-
 function canRunStandardWorkflow(workflow = selectedWorkflow()) {
   if (!workflow || !activeVehicleConfigReady() || state.dirtyVehicle) return false;
   if (workflow.id === "lap-qss" && selectedSimulation() &&
       [selectedSimulation().ggv_input, selectedSimulation().racing_line_input].some(input => input?.status !== "Ready")) return false;
-  return (!workflow.requires_mbd || canUseStandardSim()) && workflowAvailable(workflow);
+  return workflowAvailable(workflow);
 }
 
 function canSaveActiveResults() {
@@ -892,53 +943,6 @@ function render() {
   renderArchitectureConnectionModal();
 }
 
-function renderTopbar() {
-  renderRunLog();
-  const toolchainButton = document.getElementById("toolchain-settings-btn");
-  if (toolchainButton) {
-    const toolchain = openmodelicaToolchain();
-    toolchainButton.title = toolchain.reason || "OpenModelica toolchain";
-  }
-  renderModelicaStack();
-}
-
-function renderModelicaStack() {
-  const stack = state.status?.modelica || {};
-  const definitionCurrent = vehicleDefinitionCurrent() && activeVehicleConfigReady();
-  setModelicaStep(
-    "boblib-initialized-step",
-    boblibInitialized() ? "BobLib submodule initialized" : "BobLib submodule missing",
-    boblibInitialized() ? "ok" : "warn",
-  );
-  setModelicaStep(
-    "modelica-write-step",
-    modelicaDefinitionTitle(stack),
-    modelicaDefinitionTone(stack),
-  );
-
-  const vehicleBuild = stack.builds?.vehicle || {};
-  const fourPostBuild = stack.builds?.four_post || {};
-  const buildReadyTone = (build) => (["built", "cached"].includes(build.state) ? "ok" : "warn");
-  setModelicaStep(
-    "modelica-vehicle-build-step",
-    definitionCurrent ? `VehicleSim ${vehicleBuild.label || "status unknown"}` : "Save and write the vehicle config first",
-    definitionCurrent ? buildReadyTone(vehicleBuild) : "disabled",
-  );
-  setModelicaStep(
-    "modelica-four-post-build-step",
-    definitionCurrent ? `FourPostSim ${fourPostBuild.label || "status unknown"}` : "Save and write the vehicle config first",
-    definitionCurrent ? buildReadyTone(fourPostBuild) : "disabled",
-  );
-
-  renderRailActions();
-}
-
-function setModelicaStep(stepId, title, tone) {
-  const step = document.getElementById(stepId);
-  if (step) step.className = `modelica-stack-step ${tone}`;
-  if (step) step.title = title;
-}
-
 function modelicaDefinitionTitle(stack) {
   if (state.dirtyVehicle || state.vehicleDefinitionState === "invalid") {
     return "Save the vehicle before writing the vehicle definition to MBD";
@@ -959,6 +963,20 @@ function modelicaDefinitionTone(stack) {
   if (stack.warnings?.length) return "warn";
   if (state.vehicleDefinitionState === "current") return "ok";
   return "warn";
+}
+
+function renderTopbar() {
+  renderRunLog();
+  const toolchainButton = document.getElementById("toolchain-settings-btn");
+  if (toolchainButton) {
+    const toolchain = openmodelicaToolchain();
+    const stack = state.status?.modelica;
+    const detail = stack && (stack.state === "error" || stack.warnings?.length)
+      ? modelicaDefinitionTitle(stack) : "";
+    toolchainButton.title = [toolchain.reason || "OpenModelica toolchain", detail].filter(Boolean).join("\n");
+    toolchainButton.dataset.definition = stack ? modelicaDefinitionTone(stack) : "disabled";
+  }
+  renderRailActions();
 }
 
 function renderThemeButton() {
@@ -992,8 +1010,8 @@ function renderVehicleMenuActions() {
     label: "Save As",
     busy: state.vehicleSaving && actionBusy("menu-save-vehicle"),
     busyLabel: "Saving",
-    disabled: state.vehicleSaving || state.modelicaWriting || !state.vehiclePayload,
-    title: state.vehicleSaving ? "Vehicle save in progress." : state.modelicaWriting ? "MBD preparation in progress." : !state.vehiclePayload ? "No vehicle is loaded." : "",
+    disabled: state.vehicleSaving || !state.vehiclePayload,
+    title: state.vehicleSaving ? "Vehicle save in progress." : !state.vehiclePayload ? "No vehicle is loaded." : "",
   });
 }
 
@@ -1159,17 +1177,9 @@ function applySetupPaneWidth(width = state.setupPaneWidth, min, max) {
   }
 }
 
-function simulationLockedMessage() {
-  if (!activeVehicleConfigReady()) return "Save this vehicle to your library before running a simulation.";
-  if (!vehicleDefinitionCurrent()) return "Prepare the multibody (MBD) model from your saved vehicle before running a simulation.";
-  if (!externalToolchainAvailable()) return state.status?.external_toolchain?.reason || "Simulation runner unavailable.";
-  return "Simulation is available.";
-}
-
 function standardWorkflowLockedMessage(workflow = selectedWorkflow()) {
   if (!activeVehicleConfigReady()) return "Save this vehicle to your library first.";
   if (state.dirtyVehicle) return "Save your vehicle changes first.";
-  if (workflow?.requires_mbd && !canUseStandardSim()) return simulationLockedMessage();
   if (workflow?.id === "lap-qss" && selectedSimulation()) {
     const blocked = [selectedSimulation().ggv_input, selectedSimulation().racing_line_input].find(input => input?.status !== "Ready");
     if (blocked) return blocked.message;
@@ -1180,6 +1190,8 @@ function standardWorkflowLockedMessage(workflow = selectedWorkflow()) {
 }
 
 function renderMode() {
+  document.getElementById("native-artifacts").hidden = state.view !== "architecture";
+  document.getElementById("setup-view").classList.toggle("architecture-view", state.view === "architecture");
   renderSimulationWorkspace();
   document.querySelectorAll(".rail-item").forEach((button) => {
     const active = button.dataset.view === state.view || (button.dataset.view === "standard" && ["replay", "studies"].includes(state.view));
@@ -1188,7 +1200,7 @@ function renderMode() {
     else button.removeAttribute("aria-current");
   });
   document.querySelectorAll(".screen").forEach((screen) => {
-    screen.classList.toggle("active", screen.id === `${state.view}-view` || (screen.id === "standard-view" && ["replay", "studies"].includes(state.view)));
+    screen.classList.toggle("active", screen.id === `${state.view}-view` || (screen.id === "setup-view" && state.view === "architecture") || (screen.id === "standard-view" && ["replay", "studies"].includes(state.view)));
   });
   document.dispatchEvent(new Event("bobsim-view-change"));
 }
@@ -1196,7 +1208,7 @@ function renderMode() {
 function renderRailActions() {
   const primary = document.getElementById("rail-primary-btn");
   const secondary = document.getElementById("rail-secondary-btn");
-  if (state.view === "setup") {
+  if (["architecture", "setup"].includes(state.view)) {
     secondary.classList.add("ghost-button");
     secondary.classList.remove("run-button");
     const needsVehicleConfig = !activeVehicleConfigReady();
@@ -1205,9 +1217,8 @@ function renderRailActions() {
       label: "Save Vehicle",
       busy: state.vehicleSaving && actionBusy("rail-save-vehicle"),
       busyLabel: "Saving",
-      disabled: !canSaveVehicle || state.modelicaWriting || state.vehicleSaving,
+      disabled: !canSaveVehicle || state.vehicleSaving,
       title: state.vehicleSaving ? "Vehicle save in progress."
-        : state.modelicaWriting ? "MBD preparation in progress."
         : !state.vehiclePayload ? "No vehicle is loaded."
         : state.dirtyVehicle
         ? "Save active vehicle edits and update the saved config"
@@ -1216,11 +1227,10 @@ function renderRailActions() {
         : "Vehicle has no unsaved edits",
     });
     setActionButton(secondary, {
-      label: "Write to MBD",
-      busy: state.modelicaWriting && actionBusy("rail-write-mbd"),
-      busyLabel: "Writing",
-      disabled: !canWriteMbd() || state.vehicleSaving,
-      title: state.vehicleSaving ? "Vehicle save in progress." : mbdWriteDisabledReason(),
+      label: "Simulation binaries",
+      busy: false,
+      disabled: !state.vehiclePayload,
+      title: "Select an architecture and build or reuse its native binaries",
     });
     return;
   }
@@ -1246,21 +1256,12 @@ function renderRailActions() {
   });
 }
 
-function mbdWriteDisabledReason() {
-  if (state.modelicaWriting) return "Writing vehicle definition to MBD";
-  if (!boblibInitialized()) return "Initialize the BobLib submodule first";
-  if (!state.vehiclePayload) return "Load or create a vehicle first";
-  if (!activeVehicleConfigReady()) return "Save this vehicle config before writing to MBD";
-  if (state.dirtyVehicle || state.vehicleDefinitionState === "invalid") return "Save the vehicle before writing to MBD";
-  if (state.vehicleDefinitionState === "current") return "Vehicle definition is already current in MBD";
-  return "Write the saved vehicle definition to MBD";
-}
-
 function renderSetup() {
   renderVehicleLibrary();
   renderVehicleEditor();
-  renderModelicaStack();
+  renderRailActions();
   renderVehiclePreview(state.vehiclePayload?.data || {});
+  if (state.view === "setup" && isKinematicPlotArea()) queueKinematicsRefresh();
 }
 
 function renderVehicleLibrary() {
@@ -1320,7 +1321,9 @@ function renderVehicleEditor() {
   const areaIds = areas.map((area) => area.id);
   if (!areaIds.includes(state.activeParamGroup)) state.activeParamGroup = areaIds[0] || null;
   renderSetupFocus();
-  renderParameterTabs(areas);
+  if (state.view === "architecture") state.activeParamGroup = "vehicle";
+  else if (state.activeParamGroup === "vehicle") state.activeParamGroup = "hardpoints";
+  renderParameterTabs(areas.filter((area) => state.view === "architecture" ? area.id === "vehicle" : area.id !== "vehicle"));
   form.innerHTML = areas.map((area) => `
     <section class="config-section ${area.id === state.activeParamGroup ? "active" : ""}" data-param-group="${escapeHtml(area.id)}">
       ${parameterAreaFields(area)}
@@ -1346,6 +1349,7 @@ function renderVehicleEditor() {
   };
   form.onclick = handleArrayEditorClick;
   wireArchitectureTools();
+  refreshNativeArtifacts();
   wireTireTabs();
   wireSuspensionSelection();
   wireTireAssignments();
@@ -1385,6 +1389,7 @@ function setupGuide(areaId = state.activeParamGroup) {
 
 function renderSetupFocus() {
   const guide = setupGuide();
+  document.getElementById("setup-focus").textContent = state.view === "architecture" ? "Vehicle architecture" : "Vehicle setup";
   const nameInput = document.getElementById("vehicle-name-input");
   if (nameInput && document.activeElement !== nameInput) nameInput.value = activeVehicleName();
   document.getElementById("vehicle-preview-title").textContent = guide.figure.replace(/\.$/, "");
@@ -1393,7 +1398,8 @@ function renderSetupFocus() {
 }
 
 function setupAreas() {
-  return state.vehiclePayload?.fields ? buildParameterAreas(state.vehiclePayload.fields) : PARAMETER_AREAS;
+  const areas = state.vehiclePayload?.fields ? buildParameterAreas(state.vehiclePayload.fields) : PARAMETER_AREAS;
+  return areas.filter((area) => state.view === "architecture" ? area.id === "vehicle" : area.id !== "vehicle");
 }
 
 function activeParameterIndex(areas = setupAreas()) {
@@ -1424,6 +1430,7 @@ function renderWorkflowGuide(guide = setupGuide()) {
     <div class="guide-row"><span>Why</span><strong>${escapeHtml(guide.purpose || guide.focus)}</strong></div>
     <div class="guide-row"><span>View</span><strong>${escapeHtml(guide.figure || "")}</strong></div>
     <div class="guide-row"><span>Check</span><strong>${escapeHtml(guide.check || "")}</strong></div>
+    ${docsLink(sectionDocsUrl(SETUP_DOC_TOPICS[guide.id] || "architecture"))}
   `;
   panel.hidden = !state.referenceOpen;
   const button = document.getElementById("reference-toggle-btn");
@@ -1508,7 +1515,7 @@ function updateDirtyState() {
   setSaveStatus("");
   renderMode();
   renderRailActions();
-  renderModelicaStack();
+  renderRailActions();
 }
 
 function applyVehicleDataToPayload(data) {
@@ -1568,7 +1575,7 @@ function redoVehicleEdit() {
 function handleUndoShortcut(event) {
   if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "z") return;
   if (shouldUseNativeUndo(event)) return;
-  if (state.view !== "setup" || document.querySelector('[role="dialog"]:not([hidden]), dialog[open]')) return;
+  if (!["architecture", "setup"].includes(state.view) || document.querySelector('[role="dialog"]:not([hidden]), dialog[open]')) return;
   event.preventDefault();
   if (event.shiftKey) redoVehicleEdit();
   else undoVehicleEdit();
@@ -1582,6 +1589,7 @@ function markVehicleDirty(target = null) {
   syncArchitectureDependentControls();
   renderArchitectureTemplateMatches();
   renderArchitectureConnectionModal();
+  if (configPathFromTarget(target)?.[0] === "architecture") refreshNativeArtifacts();
   drawVehicleFromForm();
   renderParameterTabCanvases();
   if (!isTireSetupFieldTarget(target)) queueKinematicsRefresh();
@@ -1639,6 +1647,8 @@ function parameterAreaForField(field) {
   const path = fieldPathString(field);
   const group = String(field.group || "").toLowerCase();
   const label = String(field.label || "").toLowerCase();
+  if (path.startsWith("native.")) return "powertrain";
+  if (path.startsWith("architecture.")) return "vehicle";
   if (path.startsWith("aero.")) return "aero";
   if (path === "body.torsional_stiff_n_m_per_rad") return "suspension";
   if (path.startsWith("brake.")) return "powertrain";
@@ -1738,7 +1748,7 @@ function parameterAreaFields(area) {
       + (chassis.length ? `<details class="component-details"><summary>Chassis</summary>${chassis.map(fieldControl).join("")}</details>` : "");
   }
   if (area.id === "tires") return tireSectionHtml(area);
-  if (area.id === "powertrain") return powertrainSectionHtml(area);
+  if (area.id === "powertrain") return fieldGroupSections(area.fields.filter((field) => field.path?.[0] === "native"), area.id) + powertrainSectionHtml(area);
   if (area.id === "aero") return aeroSectionHtml(area);
   const extra = area.id === "tires"
     ? tireToolsHtml()
@@ -1797,7 +1807,7 @@ function vehicleComponentEditorHtml(area) {
       ${area.id === "mass" ? "" : `<div class="form-field"><div class="field-heading"><label for="${area.id}-assembly">${area.id === "mass" ? "Assembly" : "Axle"}</label></div><select id="${area.id}-assembly" data-component-group aria-label="${area.id === "mass" ? "Mass assembly" : "Geometry axle"}">
         ${groups.map((group) => `<option${group === selected?.group ? " selected" : ""}>${escapeHtml(group)}</option>`).join("")}
       </select></div>`}
-      <div class="form-field"><div class="field-heading"><label for="${area.id}-component">Component</label>${area.id === "hardpoints" ? infoHint("Geometry controls and coordinates", [["Move point", "Drag along the highlighted axis"], ["Change axis", "Tab"], ["Deselect", "Esc or click empty space"], ["Rotate / pan", "Drag empty space / Ctrl-drag"], ["Undo / redo", "Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z"], ["Coordinates", "+X forward, +Y left, +Z up"], ["Mirroring", "Left-side points define the right side"]]) : ""}</div><select id="${area.id}-component" data-component-select aria-label="${area.id === "mass" ? "Mass component" : "Geometry component"}">
+      <div class="form-field"><div class="field-heading"><label for="${area.id}-component">Component</label>${area.id === "hardpoints" ? infoHint("Geometry controls and coordinates", [["Move point", "Drag along the highlighted axis"], ["Change axis", "Tab"], ["Deselect", "Esc or click empty space"], ["Rotate / pan", "Drag empty space / Ctrl-drag"], ["Undo / redo", "Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z"], ["Coordinates", "+X forward, +Y left, +Z up"], ["Mirroring", "Left-side points define the right side"]], sectionDocsUrl("geometry")) : ""}</div><select id="${area.id}-component" data-component-select aria-label="${area.id === "mass" ? "Mass component" : "Geometry component"}">
         ${entries.map((entry) => `<option value="${escapeHtml(entry.key)}" data-component-group-name="${escapeHtml(entry.group)}"${entry.key === selected?.key ? " selected" : ""}>${escapeHtml(area.id === "mass" && entry.group !== "Vehicle" ? `${entry.group.replace(" suspension", "")} ${entry.label.toLowerCase()}` : entry.label)}</option>`).join("")}
       </select></div>
     </div>
@@ -1881,7 +1891,7 @@ function tireSectionHtml(area) {
     </div>
   `;
   if (state.activeTireTab === "load-maps") {
-    return `${tabs}${axleSelectorHtml(state.activeTireAxle || "front", "data-tire-axle")}${tireFitSelectorsHtml()}<section class="tire-preview-conditions"><div class="inspector-label">Preview conditions ${infoHint("Preview conditions", "These controls change the plots only. Vehicle properties are unchanged.")}</div>${tireLoadMapControlsHtml()}</section><details class="tire-model-editor"><summary>Edit tire model</summary>${tireParameterToolsHtml()}${tirParameterPanelHtml()}</details>`;
+    return `${tabs}${axleSelectorHtml(state.activeTireAxle || "front", "data-tire-axle")}${tireFitSelectorsHtml()}<section class="tire-preview-conditions"><div class="inspector-label">Preview conditions ${infoHint("Preview conditions", "These controls change the plots only. Vehicle properties are unchanged.", sectionDocsUrl("tires"))}</div>${tireLoadMapControlsHtml()}</section><details class="tire-model-editor"><summary>Edit tire model</summary>${tireParameterToolsHtml()}${tirParameterPanelHtml()}</details>`;
   }
   return `${tabs}${axleSelectorHtml(state.activeTireAxle || "front", "data-tire-axle")}${["front", "rear"].map((side) => `<section data-tire-axle-panel="${side}"${side === (state.activeTireAxle || "front") ? "" : " hidden"}>
       ${tireAssignmentHtml(side)}${tireSetupFieldsHtml(area.fields.filter((field) => field.path?.[0] === side).map((field) => ({ ...field, label: field.label.replace(/^(Front|Rear) /, "").replace(/^./, (letter) => letter.toUpperCase()) })))}
@@ -2113,7 +2123,7 @@ function syncTireLoadCamberFromPayload() {
 
 function fieldGroupSections(fields, areaId = "") {
   const grouped = groupFields(["sim-config", "study-config"].includes(areaId)
-    ? fields.map(field => ({...field, coordinate: false})) : fields);
+    ? fields.map(field => ({...field, coordinate: false, docsUrl: configGroupDocsUrl(field.group)})) : fields);
   if (areaId === "suspension") {
     return suspensionFieldSections(grouped);
   }
@@ -2197,14 +2207,29 @@ function axleFieldBlock(axle, grouped) {
 }
 
 function fieldSubsectionHtml(group, fields, { nested = false } = {}) {
+  const pages = fields.filter(field => field.path?.[0] === "plots"
+    && field.path?.at(-1) === "enabled" && field.kind === "boolean");
+  const settings = fields.filter(field => !pages.includes(field));
   return `
     <section class="field-subsection expanded ${fieldGroupClass(group)}${nested ? " nested-subsection" : ""}">
       <div class="field-subsection-title">
-        <span>${escapeHtml(humanizeToken(group))}</span>
+        <span>${escapeHtml(humanizeToken(group))}</span>${infoHint(`${humanizeToken(group)} information`, "Inputs, outputs, assumptions and design considerations for this section.", fields[0]?.docsUrl || sectionDocsUrl(SETUP_DOC_TOPICS[state.activeParamGroup] || "architecture"))}
       </div>
-      <div class="field-grid">${fields.map(fieldControl).join("")}</div>
+      ${settings.length ? `<div class="field-grid">${settings.map(fieldControl).join("")}</div>` : ""}
+      ${group === "Report" ? `<button type="button" class="ghost-button" data-edit-report="setup">Edit report layout</button>` : ""}
+      ${pages.length ? `<details class="component-details report-page-picker">
+        <summary>Pages <span data-report-page-count>${pages.filter(field => field.value).length} selected</span></summary>
+        <div class="field-grid report-page-options">${pages.map(fieldControl).join("")}</div>
+      </details>` : ""}
     </section>
   `;
+}
+
+function updateReportPageCounts(form) {
+  form.querySelectorAll(".report-page-picker").forEach(picker => {
+    const count = picker.querySelectorAll('input[type="checkbox"]:checked').length;
+    picker.querySelector("[data-report-page-count]").textContent = `${count} selected`;
+  });
 }
 
 function fieldGroupAxle(group, fields) {
@@ -2248,6 +2273,7 @@ function architectureToolsHtml(fields) {
       <div class="architecture-control-grid">
         ${architectureSelectHtml(frontField, "architecture-front-select", "Front")}
         ${architectureSelectHtml(rearField, "architecture-rear-select", "Rear")}
+        ${fields.filter((field) => isArchitectureField(field) && !["architecture.front", "architecture.rear"].includes(fieldPathString(field))).map(fieldControl).join("")}
         ${powertrains.length > 1 ? `<label class="form-field compact-field">
           <span>Powertrain</span>
           <select id="architecture-powertrain-select" data-config-path="${escapeHtml(JSON.stringify(["powertrain", "implementation"]))}" data-kind="select">
@@ -2258,10 +2284,11 @@ function architectureToolsHtml(fields) {
         </label>` : `<div class="vehicle-model-label"><span>Powertrain</span><strong>Electric drivetrain</strong></div>`}
       </div>
       <div class="architecture-match-head">
-        <span>Templates</span>
+        <span>Starting configurations</span>
         <strong id="architecture-match-count"></strong>
       </div>
       <div id="architecture-template-list" class="architecture-template-list"></div>
+
     </div>
     ${hiddenOrderFields}
   `;
@@ -2317,7 +2344,7 @@ function aeroSectionHtml(area) {
       </div>
       <details class="component-details"><summary>Edit map table</summary>${aeroTableControl(area.fields)}</details>
       </div><section data-aero-reference-editor${state.aeroReferenceView ? "" : " hidden"}>
-        ${infoHint("Aero coordinates and controls", [["Coordinates", "+X forward, +Y left, +Z up"], ["Origin", "Average of the front contact patches"], ["Input", "Left-side points. Right side mirrors Y"], ["Rotate", "Drag"], ["Zoom", "Scroll"], ["Pan", "Ctrl-drag"], ["Reset", "Double-click"]])}
+        ${infoHint("Aero coordinates and controls", [["Coordinates", "+X forward, +Y left, +Z up"], ["Origin", "Average of the front contact patches"], ["Input", "Left-side points. Right side mirrors Y"], ["Rotate", "Drag"], ["Zoom", "Scroll"], ["Pan", "Ctrl-drag"], ["Reset", "Double-click"]], sectionDocsUrl("aero"))}
         <div class="field-grid">${references.map(fieldControl).join("")}</div>
       </section>
     </div>
@@ -2744,6 +2771,7 @@ function fieldDisplayGroup(field) {
 
 function renderParameterTabs(areas) {
   const tabs = document.getElementById("parameter-tabs");
+  tabs.hidden = state.view === "architecture";
   tabs.innerHTML = areas.map((area) => `
     <button class="parameter-tab ${area.id === state.activeParamGroup ? "active" : ""}" data-param-group="${escapeHtml(area.id)}" type="button" title="${escapeHtml(setupGuide(area.id).focus)}">
       <span class="step-name">${escapeHtml(setupGuide(area.id).title)}</span>
@@ -2853,12 +2881,12 @@ function infoIcon() {
 
 let infoHintId = 0;
 
-function infoHint(label, text) {
+function infoHint(label, text, docsUrl = "https://bobdyn.com/bobsim/app") {
   const id = `info-popup-${++infoHintId}`;
   const rows = Array.isArray(text) ? text : null;
   const plain = rows ? rows.map(([key, value]) => `${key}: ${value}`).join(". ") : text;
   const content = rows ? `<dl>${rows.map(([key, value]) => `<dt>${escapeHtml(key)}</dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl>` : `<p>${escapeHtml(text)}</p>`;
-  return `<span class="info-hint"><button type="button" class="info-button" data-info-popup="${id}" aria-controls="${id}" aria-haspopup="dialog" aria-label="${escapeHtml(label)}" title="${escapeHtml(plain)}">${infoIcon()}</button></span><dialog id="${id}" class="info-popup" aria-label="${escapeHtml(label)}"><button type="button" class="info-close" aria-label="Close help">×</button>${content}</dialog>`;
+  return `<span class="info-hint"><button type="button" class="info-button" data-info-popup="${id}" aria-controls="${id}" aria-haspopup="dialog" aria-label="${escapeHtml(label)}" title="${escapeHtml(plain)}">${infoIcon()}</button></span><dialog id="${id}" class="info-popup" aria-label="${escapeHtml(label)}"><button type="button" class="info-close" aria-label="Close help">×</button>${content}<a class="info-docs-link" href="${escapeHtml(documentationUrl(docsUrl))}" target="_blank" rel="noopener noreferrer">Read in BobDocs ↗</a></dialog>`;
 }
 
 function handleInfoPopupClick(event) {
@@ -2883,10 +2911,51 @@ function positionInfoPopup(popup) {
   popup.style.top = `${Math.max(8, top)}px`;
 }
 
+const PLOT_DOC_ANCHORS = {
+  camber_heave: "camber", camber_roll: "camber",
+  toe_heave: "toe", toe_roll: "toe",
+  caster_heave: "caster", caster_roll: "caster",
+  kpi_heave: "kingpin-inclination", kpi_roll: "kingpin-inclination",
+  trail_heave: "mechanical-trail", trail_roll: "mechanical-trail",
+  scrub_heave: "scrub-radius", scrub_roll: "scrub-radius",
+  motion_ratio: "spring-and-damper-motion-ratio",
+  stabar_motion_ratio: "anti-roll-bar-motion-ratio",
+  jacking_heave: "braking-and-acceleration",
+  jacking_roll: "force-based-anti-roll", fbrc_roll: "force-based-equivalent-rc-height",
+  lltd_roll: "lateral-load-transfer-distribution",
+  geometric_rc_height_roll: "geometric-rc-height",
+  geometric_rc_lateral_roll: "geometric-rc-lateral-position",
+  jacking_ratio_roll: "jacking-per-applied-force",
+  moment_ratio_roll: "moment-per-applied-force",
+  geometric_anti_roll: "geometric-anti-roll",
+};
+
+function fieldDocsUrl(field) {
+  const path = field.path || [];
+  const key = path.join(".").toLowerCase();
+  const dynamics = documentationUrl("https://bobdyn.com/reference/vehicle-dynamics");
+  if (path[0] === "force_based") {
+    return `${dynamics}#${path[1] === "front_brake_share" ? "front-anti-dive" : "choosing-the-lateral-force-split"}`;
+  }
+  if (path[0] === "plots" && PLOT_DOC_ANCHORS[path[1]]) {
+    return `${dynamics}#${PLOT_DOC_ANCHORS[path[1]]}`;
+  }
+  if (field.docsUrl) return field.docsUrl;
+  if (/powertrain|^brake/.test(key)) return sectionDocsUrl("powertrain-and-brakes");
+  if (/damp/.test(key)) return `${dynamics}#damping`;
+  if (/tire/.test(key)) return `${dynamics}#tires`;
+  if (/aero/.test(key)) return `${dynamics}#aero`;
+  if (/mass|brake.*bias/.test(key)) return `${dynamics}#load-transfer`;
+  if (/stabar/.test(key)) return `${dynamics}#anti-roll-bar-motion-ratio`;
+  if (/spring|shock/.test(key)) return `${dynamics}#spring-and-damper-motion-ratio`;
+  if (/suspension/.test(key)) return sectionDocsUrl("geometry");
+  return sectionDocsUrl(SETUP_DOC_TOPICS[state.activeParamGroup] || "settings-and-files");
+}
+
 function fieldHelpHtml(field) {
   const help = field.disabled ? field.placeholder : fieldHelpText(field);
   return help
-    ? infoHint(`${field.label} information`, help)
+    ? infoHint(`${field.label} information`, help, fieldDocsUrl(field))
     : "";
 }
 
@@ -3367,43 +3436,6 @@ async function saveVehicleAs({ useNameInput = true, actionKey = "rail-save-vehic
     state.vehicleSaving = false;
     if (state.busyAction === actionKey) state.busyAction = null;
     renderBusyActionSurfaces();
-  }
-}
-
-async function generateModelicaFromVehicle({ actionKey = "rail-write-mbd" } = {}) {
-  if (!canWriteMbd()) {
-    const saveStatus = document.getElementById("save-status");
-    if (saveStatus) saveStatus.textContent = mbdWriteDisabledReason();
-    renderRailActions();
-    return;
-  }
-  state.modelicaWriting = true;
-  state.busyAction = actionKey;
-  renderBusyActionSurfaces();
-  renderModelicaStack();
-  try {
-    const generated = await api("/api/modelica/generate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    state.vehicleDefinitionState = "current";
-    state.status = await api("/api/status");
-    await refreshSavedResults();
-    await refreshResultSources();
-    await refreshProcessingWorkflows();
-    setSaveStatus(`Wrote ${generated.record?.name || "vehicle definition"} to MBD`);
-    renderTopbar();
-    renderModelicaStack();
-    setView("standard");
-  } catch (error) {
-    setSaveStatus(error.message);
-    renderModelicaStack();
-  } finally {
-    state.modelicaWriting = false;
-    if (state.busyAction === actionKey) state.busyAction = null;
-    renderBusyActionSurfaces();
-    renderModelicaStack();
   }
 }
 
@@ -4478,6 +4510,7 @@ function openSimulationVisualization(child) {
   state.simModalOpen = false;
   state.simulationGgvEditor = false;
   if (child.kind === "replay") {
+    if (child.error && !child.run_id) { window.alert(child.error); return; }
     document.getElementById("replay-view").dataset.capture = child.run_id || `pending:${state.selectedSimulationId}`;
     setView("replay");
   } else {
@@ -4617,12 +4650,83 @@ function wireSimulationSplitter() {
   new ResizeObserver(() => apply(width)).observe(workspace);
 }
 
+function orderedSimulationGroups() {
+  const ids = [...new Set([...(state.simulationWorkspace?.group_order || []), ...SIMULATION_GROUPS.map(group => group.id)])];
+  return ids.map(id => SIMULATION_GROUPS.find(group => group.id === id)).filter(Boolean);
+}
+
+function simulationSiblingIds(id, scope) {
+  if (scope === "group") return orderedSimulationGroups().map(group => group.id);
+  const items = state.simulationWorkspace?.simulations || [];
+  const item = items.find(item => item.id === id);
+  return item ? items.filter(other => simulationAnalysisGroup({id: other.workflow_id})
+    === simulationAnalysisGroup({id: item.workflow_id})).map(other => other.id) : [];
+}
+
+async function moveWorkspaceItem(id, scope, placement) {
+  const pane = document.querySelector(".simulation-tree-pane");
+  const scrollTop = pane.scrollTop;
+  await simulationRequest("move", {id, scope, ...placement});
+  renderSimulationWorkspace();
+  pane.scrollTop = scrollTop;
+  const attribute = scope === "group" ? "data-analysis-menu" : "data-simulation-menu";
+  [...document.querySelectorAll(`[${attribute}]`)].find(node => node.getAttribute(attribute) === id)?.focus({preventScroll: true});
+}
+
+function wireSimulationReorder() {
+  const tree = document.getElementById("simulation-tree");
+  const pane = document.querySelector(".simulation-tree-pane");
+  let source = null;
+  let insertion = null;
+  const clear = () => {
+    tree.querySelectorAll(".reorder-before, .reorder-after").forEach(node => node.classList.remove("reorder-before", "reorder-after"));
+    insertion = null;
+  };
+  tree.addEventListener("dragstart", event => {
+    const handle = event.target.closest("[data-reorder-id]");
+    if (!handle || state.simulationNavigating) return;
+    source = {id: handle.dataset.reorderId, scope: handle.dataset.reorderScope};
+    event.dataTransfer.setData("application/x-bobsim-order", JSON.stringify(source));
+    event.dataTransfer.effectAllowed = "move";
+    document.getElementById("simulation-context-menu").hidden = true;
+  });
+  tree.addEventListener("dragover", event => {
+    if (!source) return;
+    clear();
+    const bounds = pane.getBoundingClientRect();
+    if (event.clientY < bounds.top + 32) pane.scrollTop -= 16;
+    else if (event.clientY > bounds.bottom - 32) pane.scrollTop += 16;
+    const selector = source.scope === "group" ? "[data-analysis-group]" : "[data-simulation-branch]";
+    const target = event.target.closest(selector);
+    const id = source.scope === "group" ? target?.dataset.analysisGroup : target?.dataset.simulationBranch;
+    if (!id || id === source.id || !simulationSiblingIds(source.id, source.scope).includes(id)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const box = target.getBoundingClientRect();
+    const position = event.clientY < box.top + box.height / 2 ? "before" : "after";
+    target.classList.add(`reorder-${position}`);
+    insertion = {target_id: id, position};
+  });
+  tree.addEventListener("dragleave", event => { if (!tree.contains(event.relatedTarget)) clear(); });
+  tree.addEventListener("drop", event => {
+    if (!source || !insertion) return;
+    event.preventDefault();
+    const item = source, placement = insertion;
+    source = null;
+    clear();
+    workspaceAction(() => moveWorkspaceItem(item.id, item.scope, placement));
+  });
+  tree.addEventListener("dragend", () => { source = null; clear(); });
+  tree.addEventListener("keydown", event => { if (event.key === "Escape") { source = null; clear(); } });
+}
+
 function wireSimulationContextMenu() {
   const tree = document.getElementById("simulation-tree");
   const menu = document.getElementById("simulation-context-menu");
   const pane = document.querySelector(".simulation-tree-pane");
   let menuScrollTop = 0;
   let target = null;
+  let targetScope = "simulation";
   let trigger = null;
   const close = (restoreFocus = false) => {
     menu.hidden = true;
@@ -4631,19 +4735,26 @@ function wireSimulationContextMenu() {
   };
   const open = (id, x, y, element, scope = "simulation") => {
     target = id;
+    targetScope = scope;
     menuScrollTop = pane.scrollTop;
     trigger?.setAttribute("aria-expanded", "false");
     trigger = element;
     const simulation = state.simulationWorkspace?.simulations?.find(item => item.id === id);
-    const envelope = ["ggv", "ymd", "racing-line"].includes(simulation?.workflow_id);
-    const lap = simulation?.workflow_id === "lap-qss";
+    const modelica = Boolean(simulation?.supports_animation);
     for (const button of menu.querySelectorAll("button")) {
-      const actions = scope === "group" ? ["add"] : scope === "results" ? ["replay", "signals"] : ["duplicate", "delete"];
-      button.hidden = !actions.includes(button.dataset.action);
+      const actions = scope === "group" ? ["add", "move-up", "move-down"] : scope === "results" ? ["replay", "signals"] : ["move-up", "move-down", "duplicate", "delete"];
+      button.hidden = !actions.includes(button.dataset.action) || (button.dataset.action === "replay" && !modelica);
       const hasAnimation = Boolean(simulation?.visualizations?.some(child => child.kind === "replay"));
-      button.disabled = button.dataset.action === "replay" && (envelope || lap || hasAnimation);
+      button.disabled = button.dataset.action === "replay" && (!modelica || hasAnimation);
       button.title = button.disabled ? hasAnimation ? "This simulation already has an animation."
-        : "This analysis produces steady-state results, not an animation." : "";
+        : "Animation is available for Modelica simulations." : "";
+    }
+    const siblings = simulationSiblingIds(id, scope);
+    const index = siblings.indexOf(id);
+    for (const [action, blocked] of [["move-up", index <= 0], ["move-down", index < 0 || index === siblings.length - 1]]) {
+      const button = menu.querySelector(`[data-action="${action}"]`);
+      button.disabled = blocked;
+      button.title = blocked ? "Already at the end of this group." : "";
     }
     menu.hidden = false;
     menu.style.left = `${clamp(x, 8, window.innerWidth - menu.offsetWidth - 8)}px`;
@@ -4668,20 +4779,24 @@ function wireSimulationContextMenu() {
     if (!branch && !group) return;
     event.preventDefault();
     if (branch) open(branch.dataset.simulationBranch, event.clientX, event.clientY, branch.querySelector("[data-simulation-menu]"));
-    else open(group.dataset.analysisGroup, event.clientX, event.clientY, group.querySelector("[data-simulation-add-group]"), "group");
+    else open(group.dataset.analysisGroup, event.clientX, event.clientY, group.querySelector("[data-analysis-menu]"), "group");
   });
   tree.addEventListener("click", event => {
-    const button = event.target.closest("[data-simulation-menu]");
+    const button = event.target.closest("[data-simulation-menu], [data-analysis-menu]");
     if (!button) return;
     const rect = button.getBoundingClientRect();
-    open(button.dataset.simulationMenu, rect.left, rect.bottom, button);
+    open(button.dataset.simulationMenu || button.dataset.analysisMenu, rect.left, rect.bottom, button, button.dataset.analysisMenu ? "group" : "simulation");
   });
   menu.addEventListener("click", event => {
     const button = event.target.closest("[data-action]");
     const action = button?.dataset.action;
     if (!action || button.disabled) return;
-    const id = target;
+    const id = target, scope = targetScope;
     close();
+    if (action.startsWith("move-")) {
+      workspaceAction(() => moveWorkspaceItem(id, scope, {direction: action.slice(5)}));
+      return;
+    }
     workspaceAction(() => action === "duplicate" ? duplicateSimulation(id)
       : action === "add" ? showSimulationCatalog(id) : action === "delete" ? removeSimulation(id) : addSimulationVisualization(id, action));
   });
@@ -4696,7 +4811,7 @@ function wireSimulationContextMenu() {
     }
   });
   document.addEventListener("pointerdown", event => {
-    if (!menu.contains(event.target) && !event.target.closest("[data-simulation-menu]")) close();
+    if (!menu.contains(event.target) && !event.target.closest("[data-simulation-menu], [data-analysis-menu]")) close();
   });
   window.addEventListener("resize", () => close());
   pane.addEventListener("scroll", () => {
@@ -4725,6 +4840,7 @@ function mountSimulationWorkspace() {
   wireSimulationCatalog();
   wireSimulationSplitter();
   wireSimulationGgvDrag();
+  wireSimulationReorder();
   new ResizeObserver(drawSimulationGgvConnections).observe(document.getElementById("simulation-tree"));
   wireSimulationContextMenu();
   new ResizeObserver(renderResultPlotCanvas).observe(document.getElementById("result-plot-canvas"));
@@ -4853,14 +4969,15 @@ function renderSimulationWorkspace() {
   if (!tree || document.activeElement?.classList?.contains("simulation-tree-name")) return;
   const simulations = state.simulationWorkspace?.vehicle_key === activeVehicleKey()
     ? state.simulationWorkspace.simulations : [];
-  tree.innerHTML = `<button type="button" class="simulation-tree-root simulation-tree-item ${state.view === "standard" && !state.selectedSimulationId ? "active" : ""}" data-simulation-home title="Simulation workspace">${simulationTreeIcon("vehicle")}<strong title="${escapeHtml(activeVehicleName())}">${escapeHtml(activeVehicleName())}</strong></button><div class="simulation-tree-children">` + SIMULATION_GROUPS.map(group => {
+  tree.innerHTML = `<button type="button" class="simulation-tree-root simulation-tree-item ${state.view === "standard" && !state.selectedSimulationId ? "active" : ""}" data-simulation-home title="Simulation workspace">${simulationTreeIcon("vehicle")}<strong title="${escapeHtml(activeVehicleName())}">${escapeHtml(activeVehicleName())}</strong></button><div class="simulation-tree-children">` + orderedSimulationGroups().map(group => {
     const groupId = `group:${group.id}`;
     const expanded = !state.collapsedSimulations.has(groupId);
     return `<section class="simulation-analysis-group" data-analysis-group="${group.id}">
       <div class="simulation-tree-row">
         <button type="button" class="simulation-tree-toggle" data-simulation-toggle="${groupId}" aria-expanded="${expanded}" aria-label="${expanded ? "Collapse" : "Expand"} ${group.label}">${simulationTreeIcon("chevron")}</button>
-        <span class="simulation-tree-item simulation-analysis-label">${group.label}</span>
+        <span class="simulation-tree-item simulation-analysis-label" draggable="true" data-reorder-id="${group.id}" data-reorder-scope="group" title="Drag to reorder analysis groups">${group.label}</span>
         <button type="button" class="simulation-tree-add" data-simulation-add-group="${group.id}" aria-label="Add ${group.label.toLowerCase()} simulation" title="Add simulation">+</button>
+        <button type="button" class="simulation-tree-more" data-analysis-menu="${group.id}" aria-label="Actions for ${group.label}" aria-haspopup="menu" title="Analysis actions">⋮</button>
       </div>
       <div class="simulation-tree-children"${expanded ? "" : " hidden"}>${(simulations || []).filter(item => simulationAnalysisGroup({id: item.workflow_id}) === group.id).map(item => {
     const runs = savedResults().filter(run => run.vehicle_key === activeVehicleKey() && run.simulation?.id === item.id).slice(0, 1);
@@ -4873,7 +4990,7 @@ function renderSimulationWorkspace() {
     return `<div class="simulation-tree-branch" data-simulation-branch="${escapeHtml(item.id)}">
       <div class="simulation-tree-row">
         <button type="button" class="simulation-tree-toggle" data-simulation-toggle="${escapeHtml(item.id)}" aria-expanded="${expanded}" aria-label="${expanded ? "Collapse" : "Expand"} ${escapeHtml(item.name)}">${simulationTreeIcon("chevron")}</button>
-        <button type="button" data-simulation-id="${escapeHtml(item.id)}" data-simulation-overview="${escapeHtml(item.id)}" class="simulation-tree-item ${state.view === "standard" && state.simulationOverview?.id === item.id ? "active" : ""}" title="${escapeHtml(item.name)} · ${escapeHtml(model)}">
+        <button type="button" data-simulation-id="${escapeHtml(item.id)}" data-simulation-overview="${escapeHtml(item.id)}" draggable="true" data-reorder-id="${escapeHtml(item.id)}" data-reorder-scope="simulation" class="simulation-tree-item ${state.view === "standard" && state.simulationOverview?.id === item.id ? "active" : ""}" title="${escapeHtml(item.name)} · ${escapeHtml(model)}">
           ${simulationTreeIcon(icon)}<span class="simulation-tree-label">${escapeHtml(item.name)}</span><span class="simulation-tree-model">${escapeHtml(item.model?.model_dofs?.length ? item.model.model_dofs.join("/") + " DOF" : item.model?.fidelity || "")}</span>
         </button>
         <button type="button" class="simulation-tree-more" data-simulation-menu="${escapeHtml(item.id)}" aria-label="Actions for ${escapeHtml(item.name)}" aria-haspopup="menu" aria-expanded="false" title="Simulation actions">⋮</button>
@@ -4903,9 +5020,6 @@ function renderSimulationWorkspace() {
     button.setAttribute("aria-pressed", String(selected));
   }
   const overviewVisible = renderSimulationOverview();
-  const empty = document.getElementById("simulation-empty");
-  empty.querySelector("h3").textContent = "Simulation workspace";
-  empty.querySelector("p").textContent = "Analyses for the active vehicle.";
   document.getElementById("simulation-empty").hidden = state.view !== "standard" || state.simModalOpen || overviewVisible || state.simulationGgvEditor;
   renderSimulationCatalog();
   document.getElementById("simulation-detail").classList.toggle("scoped-run", Boolean(state.selectedSimulationId));
@@ -4936,40 +5050,20 @@ const RESPONSE_MODEL_VARIANTS = {
   "ramp-steer": ["reduced-ramp-steer", "ramp-steer"],
   "step-steer": ["reduced-step-steer", "mbd-step-steer"],
 };
-const responseModelSelections = {};
-const responseModelDofs = {};
-const responseModelErrors = {};
 
 function responseFamily(workflow) {
   return Object.keys(RESPONSE_MODEL_VARIANTS).find((family) => RESPONSE_MODEL_VARIANTS[family].includes(workflow.id));
 }
 
 function simulationCards() {
-  const workflows = standardWorkflows().filter(w => !["ramp-steer", "reduced-ramp-steer", "reduced-step-steer", "mbd-step-steer", "transient", "steady-state"].includes(w.id));
-  const emitted = new Set();
-  return workflows.flatMap((workflow) => {
-    const family = responseFamily(workflow);
-    if (!family) return [workflow];
-    if (emitted.has(family)) return [];
-    emitted.add(family);
-    const id = responseModelSelections[family] || RESPONSE_MODEL_VARIANTS[family][0];
-    return [workflows.find((item) => item.id === id) || workflow];
-  });
+  return standardWorkflows().filter(workflow => ![
+    "maneuver", "reduced-ramp-steer", "reduced-step-steer",
+    "ramp-steer", "mbd-step-steer", "transient", "steady-state",
+  ].includes(workflow.id));
 }
 
 function responseModelPicker(workflow) {
-  const family = responseFamily(workflow);
-  if (!family) return `<span class="model-label">${escapeHtml(workflowModelLabel(workflow))}</span>`;
-  const [reduced, mbd] = RESPONSE_MODEL_VARIANTS[family];
-  const current = workflow.id === mbd ? mbd : `${reduced}:${responseModelDofs[family] || workflow.model.model_dofs[0]}`;
-  const options = [3, 6, 10, 14].map((dof) => [`${reduced}:${dof}`, `DynPy · ${dof} DOF`]);
-  options.push([mbd, "BobLib · MBD"]);
-  return `<label class="simulation-model-picker">Model
-    <select data-response-model="${family}" aria-label="${escapeHtml(workflow.label)} model">
-      ${options.map(([value, label]) => `<option value="${value}"${value === current ? ' selected' : ''}>${label}</option>`).join('')}
-    </select><span class="card-meta">${escapeHtml(workflow.model.runtime)}</span>
-    ${responseModelErrors[family] ? `<span role="alert">${escapeHtml(responseModelErrors[family])}</span>` : ""}
-  </label>`;
+  return `<span class="model-label">${escapeHtml(workflow.model?.engine === "BobLib" ? "Modelica" : workflowModelLabel(workflow))}</span>`;
 }
 
 let activeSimulationGroup = "transient";
@@ -4996,6 +5090,7 @@ function renderWorkflows() {
     return index < 0 ? order.length : index;
   };
   const workflows = simulationCards().sort((a, b) => rank(a) - rank(b));
+  document.querySelector("#simulation-catalog .model-guide").hidden = !["steady-state", "lap"].includes(activeSimulationGroup);
   const grid = document.getElementById("workflow-grid");
   const expanded = new Set(Array.from(grid.querySelectorAll(".simulation-details[open]"),
     (details) => details.closest("[data-workflow]").dataset.workflow));
@@ -5003,15 +5098,6 @@ function renderWorkflows() {
   grid.innerHTML = workflows.filter(workflow => simulationAnalysisGroup(workflow) === activeSimulationGroup).map(workflowCard).join("");
   grid.querySelectorAll("[data-workflow]").forEach((card) => {
     card.querySelector(".simulation-details").open = expanded.has(card.dataset.workflow);
-  });
-  grid.querySelectorAll("[data-response-model]").forEach(select => {
-    select.addEventListener("change", () => {
-      const [workflowId, dof] = select.value.split(":");
-      responseModelSelections[select.dataset.responseModel] = workflowId;
-      if (dof) responseModelDofs[select.dataset.responseModel] = Number(dof);
-      renderWorkflows();
-      grid.querySelector(`[data-response-model="${select.dataset.responseModel}"]`)?.focus();
-    });
   });
   grid.querySelectorAll("[data-configure-workflow]").forEach(button => {
     button.addEventListener("click", event => {
@@ -5045,12 +5131,6 @@ async function configureSimulationWorkflow(workflowId) {
   await saveSimulationEdits();
   const workflow = standardWorkflows().find(item => item.id === workflowId);
   if (!workflow) return;
-  const family = responseFamily(workflow);
-  const dof = responseModelDofs[family];
-  if (family && dof && workflow.id === RESPONSE_MODEL_VARIANTS[family][0]) {
-    await api(`/api/configs/${workflowId}`, {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({values: {[JSON.stringify(["model_dof"])]: dof}})});
-  }
   const count = (state.simulationWorkspace?.simulations || []).filter(item => item.workflow_id === workflowId).length;
   const payload = await simulationRequest("create", {workflow_id: workflowId,
     name: `${simWorkflowMeta(workflow).title || workflow.label}${count ? ` ${count + 1}` : ""}`});
@@ -5127,7 +5207,7 @@ function workflowCard(workflow) {
     <article class="simulation-card" data-workflow="${escapeHtml(workflow.id)}">
       <div class="simulation-card-body">
         <div class="simulation-card-heading">
-          <h3>${escapeHtml(meta.title || workflow.label)}</h3>
+          <h3>${escapeHtml(meta.title || workflow.label)}</h3>${infoHint("Simulation information", meta.summary || "Method, inputs, outputs and assumptions.", workflowDocsUrl(workflow.id))}
           ${responseModelPicker(workflow)}
         </div>
         <p class="card-meta">${escapeHtml(meta.summary)}</p>
@@ -5246,23 +5326,25 @@ function simulationMethodGuide(workflowId) {
     "inputs": [
       "Heave and roll amplitudes, handwheel angle and applied contact-patch force. The handwheel input drives the rack pinion through the vehicle C-factor.",
       "Vehicle hardpoints, masses, springs, anti-roll bars and tire vertical properties.",
-      "Spring and anti-roll-bar properties come from Setup. The runner handles static balancing and contact-load validation."
+      "Spring and anti-roll-bar properties come from Setup. The runner handles static balancing and contact-load validation.",
+      "Force-based settings specify front brake-force share and independent front/rear left lateral-force shares; these are not vertical load-transfer fractions."
     ],
     "outputs": [
       "Camber, toe, caster, kingpin inclination, trail and scrub through heave and roll.",
       "Motion ratios, wheel and roll stiffness, static loads and suspension frequency estimates.",
-      "Anti-dive, anti-squat, geometric anti-roll, load-transfer distribution and force-based roll-center height.",
+      "Anti-dive at the selected brake-force share, RWD anti-squat, force-based anti-roll, load-transfer distribution and equivalent roll-center height.",
       "PDF report and metrics CSV."
     ],
     "limits": [
       "Heave and roll are chassis actuator coordinates. Wheel travel is solved from the suspension and contact constraints. The imposed roll axis is global x through the world origin, distinct from the reported force-based roll center.",
       "The sweep schedule is built into the Modelica rig. Front and rear share heave and roll commands, so there is no independent pitch input.",
       "Contact loss can invalidate roll-force metrics and is rejected when contact validation is enabled.",
-      "This rig sets world gravity to zero and uses configured spring preload and applied test forces. It is not a free-running vehicle simulation. Vehicle changes must be present in the compiled model."
+      "This rig sets world gravity to zero and uses configured spring preload and applied test forces. It is not a free-running vehicle simulation. Saved calibration is applied to the cached architecture binaries at runtime."
     ],
     "sources": [
+      "app/native_four_post.py",
       "simulations/response/mbd/four_post/four_post_eval_sim.py",
-      "engines/boblib/BobLib/Experiments/Standards/BaseClasses/PartialDoubleWishboneFourPost.mo",
+      "engines/boblib/BobLib/Experiments/Standards/BaseClasses/PartialKnC.mo",
       "engines/boblib/BobLib/Utilities/Mechanics/MultiBody/Actuators/ChassisActuator.mo",
       "engines/boblib/BobLib/Utilities/Mechanics/MultiBody/Actuators/ContactPatchFixture.mo"
     ]
@@ -5479,21 +5561,21 @@ function simulationMethodGuide(workflowId) {
   },
   "ymd": {
     "method": [
-      "A sideslip and nominal roadwheel-angle grid defines operating points at the selected speed and prescribed yaw rate. KinPy converts the steering command to rack displacement and individual wheel poses.",
+      "A sideslip and nominal roadwheel-angle grid defines operating points at nine automatic speeds up to the vehicle drivetrain speed limit and prescribed yaw rate. KinPy converts the steering command to rack displacement and individual wheel poses.",
       "Longitudinal and vertical equilibrium are solved at each point. Lateral acceleration and yaw moment remain outputs.",
       "Successful neighboring solutions provide initial guesses. Each point retains its convergence status.",
-      "Interpolated zero-yaw-moment crossings form a continuous trim branch. An enabled speed sweep adds maps at the other requested speeds."
+      "Interpolated zero-yaw-moment crossings form a continuous trim branch. Every run computes the full speed sweep and sampled outer yaw-moment limits."
     ],
     "inputs": [
-      "Vehicle definition and selected DynPy 3, 6, 10 or 14 DOF model, evaluated in Python.",
-      "Speed, sideslip and roadwheel-angle ranges, grid resolution and prescribed yaw rate.",
-      "Solver iteration and tolerance settings, tire-load-range enforcement, and optional speed sweep.",
+      "Vehicle definition and the DynPy 14DOF equilibrium model, evaluated in Python.",
+      "Automatic vehicle-speed coverage, sideslip and roadwheel-angle ranges, grid resolution and prescribed yaw rate.",
+      "Solver iteration and tolerance settings, tire-load extrapolation tags, and automatic full-speed coverage.",
       "DynPy uses four tire contact patches. 3 DOF covers planar body motion, 6 adds heave, roll and pitch, 10 adds wheel rotation, and 14 adds unsprung vertical motion."
     ],
     "outputs": [
       "Lateral acceleration and yaw moment for each sideslip and steering pair, with convergence flags.",
       "Zero-yaw-moment trim curve, lateral and yaw-authority metrics, plots and a PDF report.",
-      "Speed-dependent maps and summary metrics when the speed sweep is enabled."
+      "Speed-dependent maps, sampled limit surfaces, and zero-yaw-moment trim metrics."
     ],
     "limits": [
       "Most map points intentionally have nonzero yaw moment. They are not all steady cornering equilibria.",
@@ -5653,6 +5735,10 @@ function simulationMathHtml(id) {
 }
 
 function simulationMethodHtml(workflow) {
+  return `${docsLink(workflowDocsUrl(workflow.id), "Method and interpretation in BobDocs ↗")}${simulationMethodContentHtml(workflow)}`;
+}
+
+function simulationMethodContentHtml(workflow) {
   if (["maneuver", "mbd-maneuver"].includes(workflow?.id)) return simulationMathHtml(workflow.id);
   if (workflow.id === "racing-line") return `${simulationMathHtml(workflow.id)}<div class="simulation-math">
     <section><h3>Track format</h3><pre>x1,y1,x2,y2</pre><p>CSV coordinates are in metres. Each row pairs two points across the track. Rows follow the circuit in order, with each boundary on a consistent side. The circuit closes automatically. The boundaries interpolate every cone. Spline refinement prevents artificial narrowing or widening beyond the neighboring cone geometry, within 10 mm. Measured changes in width remain.</p></section>
@@ -5674,7 +5760,7 @@ function simWorkflowMeta(workflow) {
   if (["maneuver", "mbd-maneuver"].includes(workflow?.id)) return {
     title: "Maneuver", summary: "Vehicle response to ramp, step or sinusoidal steering.",
     sequence: [workflow.id === "maneuver" ? "Initial straight-line trim" : "MBD initialization", "Steering input and speed control", "Time integration"],
-    parameters: ["Model fidelity, steering waveform and timing"], outputs: ["Report and response signals"]};
+    parameters: ["Speed, steering waveform and timing"], outputs: ["Report and response signals"]};
   if (workflow?.id === "mbd-step-steer") return {
     title: "Step steer", summary: "Step-steer response of the multibody vehicle.",
     sequence: ["MBD initialization", "Finite-rise steering step", "Vehicle response"],
@@ -5705,7 +5791,7 @@ function simWorkflowMeta(workflow) {
       title: "Yaw moment diagram",
       summary: "Yaw moment and lateral acceleration across sideslip and steering.",
       sequence: ["Sideslip and steering grid"],
-      parameters: ["Speed, sideslip and steering grids"],
+      parameters: ["Automatic speed coverage; sideslip and steering grids"],
       outputs: ["Yaw moment CSV and PDF report"],
     },
     "reduced-step-steer": {
@@ -5754,9 +5840,9 @@ function simWorkflowMeta(workflow) {
     "four-post": {
       title: "Four Post",
       summary: "Suspension response to heave, roll, and corner loads.",
-      sequence: ["FourPostSim build", "Fixed contact heights", "Chassis heave and roll", "Contact-patch test forces", "Suspension metrics"],
+      sequence: ["Cached front/rear KnC binaries", "Fixed contact heights", "Chassis heave and roll", "Contact-patch test forces", "Suspension metrics"],
       parameters: ["Chassis heave and roll amplitudes", "Contact-patch test forces", "Handwheel angle", "Report settings"],
-      outputs: ["Four-post PDF report", "Metrics CSV", "Build/run log"],
+      outputs: ["Four-post PDF report", "Metrics CSV", "Curves and binary provenance"],
     },
   }[workflow?.id] || fallback;
 }
@@ -5863,7 +5949,7 @@ function studyMetrics(workflow, data) {
   }
   if (workflow?.id === "ymd") {
     return [
-      studyMetric("Speed", scalarLabel(configValue(data, "generation.speed_mps"), "m/s")),
+      studyMetric("Report reference", scalarLabel(configValue(data, "generation.speed_mps"), "m/s")),
       studyMetric("Beta", `${scalarLabel(configValue(data, "generation.beta_min_deg"), "deg")} to ${scalarLabel(configValue(data, "generation.beta_max_deg"), "deg")}`),
       studyMetric("Handwheel", `${scalarLabel(configValue(data, "generation.hwa_min_deg"), "deg")} to ${scalarLabel(configValue(data, "generation.hwa_max_deg"), "deg")}`),
     ];
@@ -5915,7 +6001,7 @@ function studyDiagnosticHtml(workflow, data) {
     <div class="study-diagnostic-summary">
       <div>
         <span class="context-label">${escapeHtml(group.label)}</span>
-        <h3>${escapeHtml(workflow.label)}</h3>
+        <h3>${escapeHtml(workflow.label)}</h3>${infoHint("Study information", "Method, inputs, outputs and assumptions.", workflowDocsUrl(workflow.id))}
         <p>${escapeHtml(workflowModelLabel(workflow))}</p>
         <p>${escapeHtml(studyDescription(workflow))}</p>
       </div>
@@ -6035,8 +6121,13 @@ function renderResultComparisonControls() {
   select.onchange = event => workspaceAction(() => setSimulationBaseline(simulation.id, event.target.value));
   const toggle = document.getElementById("result-compare-baseline");
   toggle.checked = state.resultCompareBaseline;
-  toggle.disabled = !simulation.baseline_run_id;
-  toggle.title = toggle.disabled ? "No baseline run is selected." : "";
+  const ymdCarpet = Boolean(state.resultSourceDetail?.ymd && state.resultXAxis === "ay_g"
+    && state.resultSelectedSignals.length === 1 && state.resultSelectedSignals[0] === "mz_nm"
+    && !state.resultColorSignal);
+  toggle.disabled = !simulation.baseline_run_id || ymdCarpet;
+  if (ymdCarpet) toggle.checked = false;
+  toggle.title = ymdCarpet ? "Baseline overlay is unavailable for the YMD speed-slice view."
+    : toggle.disabled ? "No baseline run is selected." : "";
   toggle.onchange = async () => {
     state.resultCompareBaseline = toggle.checked;
     saveResultSettings();
@@ -6112,7 +6203,7 @@ function renderStudies() {
   if (signals) {
     const files = (selectedSavedResult()?.files || []).filter(file => file.kind === "csv");
     if (!files.some(file => file.path === state.selectedResultSourcePath)) {
-      state.selectedResultSourcePath = (files.find(file => file.label === resultVisualization()?.settings?.source_label) || files.find(file => file.label === "Signals") || files[0])?.path || null;
+      state.selectedResultSourcePath = (files.find(file => file.label === resultVisualization()?.settings?.source_label) || files.find(file => file.label === (selectedSimulation()?.workflow_id === "ymd" ? "Raw CSV" : "Signals")) || files[0])?.path || null;
       state.resultSourceDetail = null;
       state.resultPlotPayload = null;
       state.resultBaselinePayload = null;
@@ -6270,11 +6361,13 @@ async function loadResultSource(path = state.selectedResultSourcePath, saveSetti
 }
 
 function defaultResultXAxis(detail) {
+  if (detail?.ymd) return "ay_g";
   const candidates = detail?.x_candidates || [];
   return candidates[0] || "__index__";
 }
 
 function defaultResultSignals(detail) {
+  if (detail?.ymd) return ["mz_nm"];
   const xAxis = state.resultXAxis || defaultResultXAxis(detail);
   const preferred = ["value", "accY", "ay_mps2", "ax_accel_mps2", "roll", "yawVel", "speed_mps"];
   const numeric = (detail?.numeric_columns || []).filter((column) => column !== xAxis);
@@ -6288,6 +6381,7 @@ function defaultResultSignals(detail) {
 function renderResultExplorer() {
   const source = selectedResultSource();
   if (!source) {
+    document.getElementById("ymd-speed-control").hidden = true;
     renderResultSourceDiagnostic(null);
     renderResultControls(null);
     renderResultPlotCanvas();
@@ -6299,6 +6393,7 @@ function renderResultExplorer() {
   }
   renderResultSourceDiagnostic(detail || source);
   renderResultControls(detail);
+  showYmdSpeedSlice();
   renderResultPlotCanvas();
 }
 
@@ -6420,7 +6515,48 @@ function renderResultControls(detail) {
     : `<span class="mini-pill missing">No signals</span>`;
 }
 
+const ymdSpeedSelections = new Map();
+
+function showYmdSpeedSlice() {
+  const detail = state.resultSourceDetail;
+  const control = document.getElementById("ymd-speed-control");
+  const active = Boolean(detail?.ymd?.slices.length && !state.resultColorSignal && state.resultXAxis === "ay_g"
+    && state.resultSelectedSignals.length === 1 && state.resultSelectedSignals[0] === "mz_nm");
+  control.hidden = !active;
+  if (!active) return false;
+  const slices = detail.ymd.slices;
+  const slider = document.getElementById("ymd-speed-slider");
+  const index = Math.min(slices.length - 1, ymdSpeedSelections.get(detail.path)
+    ?? slices.reduce((best, slice, i) => Math.abs(slice.speed - 15) < Math.abs(slices[best].speed - 15) ? i : best, 0));
+  slider.max = String(slices.length - 1);
+  slider.value = String(index);
+  slider.disabled = slices.length === 1;
+  const show = () => {
+    const selected = Number(slider.value);
+    ymdSpeedSelections.set(detail.path, selected);
+    const slice = slices[selected];
+    document.getElementById("ymd-speed-value").textContent = `${formatNumber(slice.speed)} m/s${slices.length === 1 ? " · only recorded speed" : ""}`;
+    const loadInfo = document.getElementById("ymd-load-info");
+    if (loadInfo) {
+      const info = slice.load_info;
+      loadInfo.textContent = info?.extrapolated_points
+        ? `${info.extrapolated_points} of ${info.shown_points} displayed states outside the tire load-fit range · extrapolated`
+        : "";
+      loadInfo.title = info ? `Sampled loads: ${formatNumber(info.minimum_load_n)}–${formatNumber(info.maximum_load_n)} N. Tire fit: ${formatNumber(info.fit_minimum_load_n)}–${formatNumber(info.fit_maximum_load_n)} N.` : "";
+    }
+    state.resultPlotPayload = {...slice, ymd: true, x_extent: detail.ymd.x_extent, y_extent: detail.ymd.y_extent};
+    state.resultBaselinePayload = null;
+    state.resultHoverIndex = null;
+    state.resultPlotStatus = "ready";
+    renderResultPlotCanvas();
+  };
+  slider.oninput = show;
+  show();
+  return true;
+}
+
 async function refreshResultPlot() {
+  if (showYmdSpeedSlice()) return;
   const detail = state.resultSourceDetail;
   const context = resultRequestContext();
   const selection = JSON.stringify([state.resultXAxis, state.resultColorSignal, state.resultSelectedSignals]);
@@ -6561,7 +6697,7 @@ function drawResultPlotPanel(canvas, payload, baseline) {
   const title = document.getElementById("result-plot-title");
   const subtitle = document.getElementById("result-plot-subtitle");
   const legend = document.getElementById("result-selected-signals");
-  if (title) title.textContent = isLapMap() ? "Lap map" : "Signals";
+  if (title) title.textContent = payload?.ymd ? `Yaw moment diagram · ${formatNumber(payload.speed)} m/s` : isLapMap() ? "Lap map" : "Signals";
   if (subtitle) {
     const detail = state.resultSourceDetail || selectedResultSource();
     subtitle.textContent = detail ? `X: ${state.resultXAxis === "__index__" ? "row index" : state.resultXAxis}` : "";
@@ -6587,9 +6723,9 @@ function drawResultPlotPanel(canvas, payload, baseline) {
     return;
   }
   const plot = { x: 58, y: 28, width: width - 78, height: height - 76 };
-  let xDomain = plotDomain([...payload.x, ...(baseline?.x || [])], { padFraction: 0.02 });
+  let xDomain = plotDomain(payload.x_extent || [...payload.x, ...(baseline?.x || [])], { padFraction: 0.02 });
   const yValues = [...payload.series, ...(baseline?.series || [])].flatMap((series) => series.values).filter((value) => value !== null && value !== undefined);
-  let yDomain = plotDomain(yValues, { padFraction: 0.1 });
+  let yDomain = plotDomain(payload.y_extent || yValues, { padFraction: 0.1 });
   if (isLapMap()) {
     const scale = Math.max((xDomain[1] - xDomain[0]) / plot.width, (yDomain[1] - yDomain[0]) / plot.height);
     const xc = (xDomain[0] + xDomain[1]) / 2, yc = (yDomain[0] + yDomain[1]) / 2;
@@ -6694,7 +6830,7 @@ function drawResultPlotPanel(canvas, payload, baseline) {
       + payload.series.map(series => `${series.signal}: ${series.values[hovered.index] === null ? "—" : formatNumber(series.values[hovered.index])}`).join(" | ")
       + (colorValues ? ` | ${payload.color.signal}: ${colorValues[hovered.index] === null ? "missing" : formatNumber(colorValues[hovered.index])}` : "");
   }
-  drawCanvasText(ctx, state.resultXAxis === "__index__" ? "row index" : `${state.resultXAxis} (${payload.x_unit || "unit unknown"})`, plot.x + plot.width / 2, height - 18, {
+  drawCanvasText(ctx, payload.x_label ? `${payload.x_label} (${payload.x_unit})` : state.resultXAxis === "__index__" ? "row index" : `${state.resultXAxis} (${payload.x_unit || "unit unknown"})`, plot.x + plot.width / 2, height - 18, {
     align: "center",
     size: 11,
     weight: 760,
@@ -6817,10 +6953,15 @@ function renderSavedResultOutputs() {
     preview.innerHTML = `<div class="empty-state">Run a simulation to create downloadable archive files.</div>`;
     return;
   }
-  list.innerHTML = result.files.map(outputItem).join("");
+  list.innerHTML = `<button type="button" class="ghost-button" data-edit-report="results">Edit report</button>` + result.files.map(outputItem).join("");
   list.querySelectorAll("[data-file-path]").forEach((button) => {
     button.addEventListener("click", () => previewFile(button.dataset.filePath, button.dataset.fileKind, "study-preview"));
   });
+  if (window.openReportViewer && !["signals", "lap"].includes(resultVisualization()?.kind)) {
+    // Do not start a hidden legacy PDF viewer before entering the report canvas.
+    if (state.view === "studies") window.openReportViewer(result);
+    return;
+  }
   const first = result.files.find((file) => file.exists && file.path === preview.dataset.filePath)
     || result.files.find((file) => file.exists && file.kind === "pdf")
     || result.files.find((file) => file.exists && isPreviewableFile(file.kind));
@@ -7114,10 +7255,12 @@ function renderStudyConfigForm() {
     : `<div class="empty-state">This study has no editable fields yet. Its YAML can still be wired into the backend.</div>`;
   form.oninput = () => {
     markStudyConfigDirty();
+    updateReportPageCounts(form);
     renderStudyDiagnostic(selectedStudyWorkflow());
   };
   form.onchange = () => {
     markStudyConfigDirty();
+    updateReportPageCounts(form);
     renderStudyDiagnostic(selectedStudyWorkflow());
   };
   form.onclick = handleArrayEditorClick;
@@ -7225,13 +7368,13 @@ function renderSimConfigForm() {
   const physical = fields.filter(field => !advancedGroups.has(field.group));
   physical.sort((a, b) => (["Simulation", "Report"].indexOf(a.group) + 1) - (["Simulation", "Report"].indexOf(b.group) + 1));
   const advanced = fields.filter(field => advancedGroups.has(field.group));
-  form.innerHTML = `<fieldset class="simulation-input-fields"${busy ? " disabled" : ""}>
+  form.innerHTML = `${docsLink(workflowDocsUrl(selectedWorkflow()?.id), "Setup reference ↗")}<fieldset class="simulation-input-fields"${busy ? " disabled" : ""}>
     ${fieldGroupSections(physical, "sim-config")}
     ${advanced.length ? `<details class="component-details"><summary>Advanced</summary>${fieldGroupSections(advanced, "sim-config")}</details>` : ""}
   </fieldset>`;
   if (selectedWorkflow()?.id === "lap-qss") {
     const simulation = selectedSimulation();
-    form.innerHTML = `<div class="simulation-inputs-summary">${[["GGV", "ggv", simulation?.ggv_source_id, simulation?.ggv_input], ["Racing line", "racing-line", simulation?.racing_line_source_id, simulation?.racing_line_input]].map(([label, kind, source, input]) => `<section><h3>${label} <small>${escapeHtml(input?.status || "Unavailable")}</small></h3>${source ? `<button type="button" class="ghost-button" data-input-source="${escapeHtml(source)}">${escapeHtml(input?.name || label)}</button><button type="button" class="ghost-button" data-unlink-input="${kind}" aria-label="Unlink ${label}">×</button>` : ""}<p class="muted">${escapeHtml(source ? input?.message || "Linked result unavailable." : `A completed ${label} is required. Drag its Results onto this lap in the outline.`)}</p>${kind === "ggv" && input?.status === "Ready" ? `<p class="muted">${input.model_dof} DOF · ${formatPlotTick(input.power_limit_w / 1000)} kW. Vehicle, tires and power limit come from the GGV.</p>` : ""}</section>`).join("")}</div>`;
+    form.innerHTML = `${docsLink(workflowDocsUrl(selectedWorkflow()?.id), "Setup reference ↗")}<div class="simulation-inputs-summary">${[["GGV", "ggv", simulation?.ggv_source_id, simulation?.ggv_input], ["Racing line", "racing-line", simulation?.racing_line_source_id, simulation?.racing_line_input]].map(([label, kind, source, input]) => `<section><h3>${label} <small>${escapeHtml(input?.status || "Unavailable")}</small></h3>${source ? `<button type="button" class="ghost-button" data-input-source="${escapeHtml(source)}">${escapeHtml(input?.name || label)}</button><button type="button" class="ghost-button" data-unlink-input="${kind}" aria-label="Unlink ${label}">×</button>` : ""}<p class="muted">${escapeHtml(source ? input?.message || "Linked result unavailable." : `A completed ${label} is required. Drag its Results onto this lap in the outline.`)}</p>${kind === "ggv" && input?.status === "Ready" ? `<p class="muted">${input.model_dof} DOF · ${formatPlotTick(input.power_limit_w / 1000)} kW. Vehicle, tires and power limit come from the GGV.</p>` : ""}</section>`).join("")}</div>`;
     form.querySelectorAll("[data-input-source]").forEach(button => {
       button.onclick = () => workspaceAction(() => openSimulation(button.dataset.inputSource));
     });
@@ -7247,8 +7390,8 @@ function renderSimConfigForm() {
   if (busy) form.querySelectorAll("button, input, select, textarea").forEach(control => {
     control.title = "Simulation settings are locked while a run is active.";
   });
-  form.oninput = () => { markSimConfigDirty(); updateManeuverPreview(form); };
-  form.onchange = () => { markSimConfigDirty(); updateManeuverPreview(form); };
+  form.oninput = () => { markSimConfigDirty(); updateReportPageCounts(form); updateManeuverPreview(form); };
+  form.onchange = () => { markSimConfigDirty(); updateReportPageCounts(form); updateManeuverPreview(form); };
   if (["maneuver", "mbd-maneuver"].includes(selectedWorkflow()?.id)) renderManeuverSetup(form, busy);
   form.onclick = handleArrayEditorClick;
 }
@@ -7288,15 +7431,8 @@ function updateManeuverPreview(form) {
 function renderManeuverSetup(form, busy) {
   const section = document.createElement("section");
   section.className = "maneuver-setup";
-  const current = selectedWorkflow().id === "mbd-maneuver" ? "mbd" : String(state.simConfigPayload.data.model_dof);
-  section.innerHTML = `<label class="simulation-model-picker">Model fidelity <select aria-label="Model fidelity" ${busy ? "disabled" : ""}>${["3","6","10","14","mbd"].map(value => `<option value="${value}" ${value === current ? "selected" : ""}>${value === "mbd" ? "BobLib · MBD" : `DynPy · ${value} DOF`}</option>`).join("")}</select></label><div class="maneuver-preview"></div>`;
+  section.innerHTML = '<div class="maneuver-preview"></div>';
   form.prepend(section);
-  section.querySelector("select").oninput = e => e.stopPropagation();
-  section.querySelector("select").onchange = e => {
-    e.stopPropagation();
-    const model = e.target.value;
-    workspaceAction(async () => {await saveSimulationEdits(); await simulationRequest("set-maneuver-model", {id:state.selectedSimulationId, model}); await openSimulation(state.selectedSimulationId);});
-  };
   form.querySelectorAll('select[data-config-path] option').forEach(option => {
     if (["ramp","step","sine"].includes(option.value)) option.textContent = {ramp:"Ramp and hold",step:"Step",sine:"Sine"}[option.value];
   });
@@ -7528,16 +7664,12 @@ function renderJobs() {
   const busy = (state.status?.jobs || []).find(job => ["queued", "running"].includes(job.status));
   const canRun = !busy && Boolean(state.selectedSimulationId) && canRunStandardWorkflow(workflow);
   runButton.disabled = !canRun;
-  const runVerb = workflow?.actions.length > 1 ? "Build + run" : "Run";
+  const runVerb = "Run";
   runButton.textContent = busy?.simulation?.id === state.selectedSimulationId ? "Running" : runVerb;
   runButton.title = busy ? "A simulation is running." : !state.selectedSimulationId ? "No simulation is selected." : canRun ? "" : standardWorkflowLockedMessage(workflow);
   const readiness = document.getElementById("sim-readiness");
   readiness.hidden = workflow?.id === "lap-qss" && !busy;
   readiness.textContent = busy ? `${busy.label}. Settings are locked while it runs.` : canRun ? "" : standardWorkflowLockedMessage(workflow);
-  const prepare = document.getElementById("sim-prepare-mbd");
-  prepare.hidden = !workflow?.requires_mbd || vehicleDefinitionCurrent();
-  prepare.disabled = !canWriteMbd();
-  prepare.title = prepare.disabled ? mbdWriteDisabledReason() : "";
   renderRunLog();
 }
 
@@ -7681,12 +7813,16 @@ async function startSelectedStudyWorkflow() {
 }
 
 function setView(view) {
+  const edited = currentVehicleFormData();
+  if (edited) applyVehicleDataToPayload(edited);
   state.view = view;
+  if (view === "architecture") state.activeParamGroup = "vehicle";
+  if (view === "setup" && (!state.activeParamGroup || state.activeParamGroup === "vehicle")) state.activeParamGroup = "hardpoints";
   renderMode();
   renderRailActions();
   if (view === "standard") renderStandard();
   if (view === "studies") renderStudies();
-  if (view === "setup") renderSetup();
+  if (["architecture", "setup"].includes(view)) renderSetup();
 }
 
 function toggleTheme() {
@@ -7713,6 +7849,223 @@ function currentVehicleFormData() {
   } catch {
     return state.vehiclePayload.data || {};
   }
+}
+
+function travelEnabled() {
+  return Boolean(state.travelActive && activeParameterArea().id === "hardpoints");
+}
+
+function travelStatus(message) {
+  const element = document.getElementById("travel-status");
+  if (element) element.textContent = message;
+}
+
+function queueTravelPose(event = null) {
+  if (!travelEnabled()) return;
+  const vehicle = currentVehicleFormData();
+  if (!vehicle) return;
+  const pose = Object.fromEntries(["heave_mm", "roll_deg", "steer_deg"].map(name => {
+    const value = Number(document.getElementById(`travel-${name}`).value);
+    document.getElementById(`travel-${name}-value`).textContent = `${value.toFixed(name === "roll_deg" ? 2 : 1)}${name === "heave_mm" ? " mm" : "°"}`;
+    return [name, value];
+  }));
+  const key = JSON.stringify({ vehicle, pose });
+  state.travelDesiredKey = key;
+  state.travelPending = { key, vehicle, pose };
+  const axis = event?.target?.id?.replace("travel-", "");
+  if (["heave_mm", "roll_deg", "steer_deg"].includes(axis)) {
+    state.travelDragging = true;
+    const path = state.travelPaths?.get(travelPathKey(vehicle, pose, axis));
+    if (path) {
+      if (state.travelAnimationFrame) cancelAnimationFrame(state.travelAnimationFrame);
+      state.travelAnimationFrame = null;
+      state.travelDisplayPoints = sampleTravelPath(path, pose[axis]);
+      state.travelVehicleKey = JSON.stringify(vehicle);
+      state.travelPreviewKey = key;
+      clearTimeout(state.travelTimer);
+      state.travelTimer = null;
+      travelStatus("Live preview · interpolated native samples");
+      drawVehicleFromForm();
+      return;
+    }
+    prepareTravelPaths(vehicle, pose, [axis]);
+  }
+  travelStatus(state.travelResult ? "Updating… last solved pose shown" : "Solving travel… setup geometry shown");
+  // Throttle requests while dragging; debouncing would wait for dragging to stop.
+  if (!state.travelTimer) state.travelTimer = setTimeout(() => {
+    state.travelTimer = null;
+    refreshTravelPose();
+  }, 80);
+}
+
+async function refreshTravelPose() {
+  if (state.travelInFlight) return state.travelInFlight;
+  state.travelInFlight = (async () => {
+    while (state.travelPending && state.travelActive
+        && !(state.travelDragging && state.travelPreviewKey === state.travelDesiredKey)) {
+      const request = state.travelPending;
+      state.travelPending = null;
+      try {
+        const payload = await api("/api/kinematics/travel", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ vehicle: request.vehicle, pose: request.pose }),
+        });
+        if (!state.travelActive || !state.travelDesiredKey
+            || JSON.stringify(JSON.parse(state.travelDesiredKey).vehicle) !== JSON.stringify(request.vehicle)) continue;
+        if (state.travelDragging && state.travelPreviewKey === state.travelDesiredKey) continue;
+        if (state.travelPreviewKey === request.key) {
+          // A live preview only needs its small exact correction on release.
+          stopTravelAnimation();
+          state.travelDisplayPoints = payload.points;
+        } else animateTravelPose(payload.points);
+        state.travelResult = payload;
+        state.travelVehicleKey = JSON.stringify(request.vehicle);
+        const p = payload.pose;
+        travelStatus(state.travelDesiredKey !== request.key ? "Following slider… interpolated preview"
+          : `Solved: ${p.heave_mm} mm heave · ${p.roll_deg}° roll · ${p.steer_deg}° pinion`);
+        if (state.travelDesiredKey === request.key && !state.travelDragging) prepareTravelPaths(request.vehicle, p);
+      } catch (error) {
+        if (!state.travelActive || state.travelDesiredKey !== request.key) continue;
+        stopTravelAnimation();
+        state.travelResult = null;
+        travelStatus(`Setup geometry shown. ${error.message}`);
+      }
+      drawVehicleFromForm();
+    }
+  })();
+  try { await state.travelInFlight; } finally { state.travelInFlight = null; }
+}
+
+function travelPathKey(vehicle, pose, axis) {
+  return JSON.stringify([vehicle, axis, Object.fromEntries(
+    ["heave_mm", "roll_deg", "steer_deg"].filter(name => name !== axis).map(name => [name, pose[name]])
+  )]);
+}
+
+async function prepareTravelPaths(vehicle, pose, axes = ["heave_mm", "roll_deg", "steer_deg"]) {
+  if (!state.travelPaths) state.travelPaths = new Map();
+  if (!state.travelPathRequests) state.travelPathRequests = new Map();
+  await Promise.all(axes.map(async axis => {
+    const key = travelPathKey(vehicle, pose, axis);
+    if (state.travelPaths.has(key) || state.travelPathRequests.has(key)) return;
+    state.travelPathRequests.set(key, true);
+    try {
+      const path = await api("/api/kinematics/travel", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ vehicle, pose, axis }),
+      });
+      state.travelPaths.set(key, path);
+      if (state.travelPaths.size > 24) state.travelPaths.delete(state.travelPaths.keys().next().value);
+    } catch (error) {
+      // Exact native poses remain available if a full travel range is infeasible.
+      console.debug("Travel sampling unavailable", axis, error.message);
+    } finally { state.travelPathRequests.delete(key); }
+  }));
+}
+
+function sampleTravelPath(path, value) {
+  const positions = {};
+  for (const samples of Object.values(path.axles)) {
+    let upper = samples.findIndex(sample => sample.value >= value);
+    if (upper < 0) upper = samples.length - 1;
+    const lower = Math.max(0, upper - 1);
+    const a = samples[lower], b = samples[upper];
+    const fraction = a.value === b.value ? 0 : Math.max(0, Math.min(1, (value - a.value) / (b.value - a.value)));
+    Object.assign(positions, interpolateTravelPoints(a.points, b.points, fraction));
+  }
+  return positions;
+}
+
+function stopTravelAnimation() {
+  if (state.travelAnimationFrame) cancelAnimationFrame(state.travelAnimationFrame);
+  state.travelAnimationFrame = null;
+  state.travelDisplayPoints = null;
+}
+
+function animateTravelPose(target) {
+  if (state.travelAnimationFrame) cancelAnimationFrame(state.travelAnimationFrame);
+  const origin = state.travelDisplayPoints || state.travelResult?.points;
+  if (!origin) {
+    state.travelDisplayPoints = target;
+    return;
+  }
+  const start = performance.now();
+  const duration = 350;
+  const frame = now => {
+    if (!travelEnabled()) { stopTravelAnimation(); return; }
+    const progress = Math.min(1, Math.max(0, (now - start) / duration));
+    // Interpolation is display-only; setup and plot values stay native results.
+    const fraction = progress * progress * (3 - 2 * progress);
+    state.travelDisplayPoints = interpolateTravelPoints(origin, target, fraction);
+    drawVehicleFromForm();
+    state.travelAnimationFrame = progress < 1 ? requestAnimationFrame(frame) : null;
+  };
+  state.travelAnimationFrame = requestAnimationFrame(frame);
+}
+
+function interpolateTravelPoints(origin, target, fraction) {
+  return Object.fromEntries(Object.entries(target).map(([key, point]) => [key,
+    point.map((value, index) => {
+      const from = origin[key]?.[index] ?? value;
+      return from + (value - from) * fraction;
+    }),
+  ]));
+}
+
+function posedVehicleGeometry(model, data) {
+  if (!travelEnabled()) return model;
+  if (state.travelVehicleKey !== JSON.stringify(data)) {
+    stopTravelAnimation();
+    state.travelResult = null;
+    if (state.travelVehicleKey !== JSON.stringify(data) && state.travelDesiredKey
+        && JSON.stringify(JSON.parse(state.travelDesiredKey).vehicle) !== JSON.stringify(data)) queueTravelPose();
+    return model;
+  }
+  const positions = state.travelDisplayPoints || state.travelResult?.points;
+  if (!positions) return model;
+  // Keep native connector roles explicit; posed points never become calibration.
+  const points = model.points.filter(point => positions[point.id]).map(point => {
+    const [x, y, z] = positions[point.id];
+    return { ...point, x, y, z, sourcePath: null };
+  });
+  const ids = new Set(points.map(point => point.id));
+  const links = model.links.filter(link => ids.has(link.from) && ids.has(link.to)).map(link => {
+    if (link.role === "pushrod" && link.to.includes("bellcrank-")) return { ...link, to: link.to.replace(/bellcrank-.*/, "bellcrank-rod") };
+    if (link.role === "shock" && link.to.includes("bellcrank-")) return { ...link, to: link.to.replace(/bellcrank-.*/, "bellcrank-shock") };
+    if (link.role === "stabar" && link.to.includes("bellcrank-")) return { ...link, to: link.to.replace(/bellcrank-.*/, "bellcrank-stabar") };
+    return link;
+  });
+  return { ...model, points, links };
+}
+
+function wireTravelControls() {
+  document.getElementById("travel-toggle").addEventListener("click", () => {
+    state.travelDragging = false;
+    state.travelPreviewKey = null;
+    state.travelActive = !state.travelActive;
+    stopTravelAnimation();
+    state.travelResult = null;
+    state.travelDesiredKey = null;
+    state.travelPending = null;
+    state.geometrySelectedPointId = null;
+    state.geometryHoverPointId = null;
+    if (state.travelActive) queueTravelPose();
+    drawVehicleFromForm();
+  });
+  for (const name of ["heave_mm", "roll_deg", "steer_deg"]) {
+    const slider = document.getElementById(`travel-${name}`);
+    slider.addEventListener("input", queueTravelPose);
+    slider.addEventListener("change", () => {
+      state.travelDragging = false;
+      clearTimeout(state.travelTimer);
+      state.travelTimer = null;
+      refreshTravelPose();
+    });
+  }
+  document.getElementById("travel-reset").addEventListener("click", () => {
+    for (const name of ["heave_mm", "roll_deg", "steer_deg"]) document.getElementById(`travel-${name}`).value = 0;
+    queueTravelPose();
+  });
 }
 
 function drawVehicleFromForm() {
@@ -7806,7 +8159,7 @@ function drawVehiclePreview(data) {
 
   clearArchitectureInteractionScene();
   clearMassInteractionScene();
-  const fullModel = buildVehicleGeometry(data);
+  const fullModel = posedVehicleGeometry(buildVehicleGeometry(data), data);
   let model = filterVehicleModel(fullModel, sectionFocus(area.id));
   if (area.id === "hardpoints") model = filterGeometryAxles(model);
   if (!model.points.length) {
@@ -8450,6 +8803,7 @@ function setPrimitiveConfigValue(path, value) {
 }
 
 function editableGeometryPoint(point) {
+  if (travelEnabled()) return false;
   return Array.isArray(point?.sourcePath) && point.sourcePath.length > 0;
 }
 
@@ -8716,6 +9070,7 @@ function geometryAxisScreenVector(point, axis) {
 }
 
 function startGeometryDrag(event, point) {
+  if (travelEnabled()) return;
   const canvas = document.getElementById("vehicle-canvas");
   const values = geometrySourceValues(point);
   if (!canvas || !values) return;
@@ -9109,6 +9464,14 @@ function drawSuspensionPlotModal() {
   const canvas = document.getElementById("kinematic-plot-modal-canvas");
   const descriptor = suspensionPlotModalDescriptor();
   if (!modal || modal.hidden || !canvas || !descriptor || !state.kinematicsPayload?.available) return;
+  const poseControl = document.getElementById("kinematic-plot-pose");
+  const poseMarkup = geometryPlotPoseControl(descriptor);
+  if (poseControl._plotMarkup !== poseMarkup) {
+    poseControl.innerHTML = poseMarkup;
+    poseControl._plotMarkup = poseMarkup;
+  }
+  poseControl.hidden = !poseMarkup;
+  syncGeometryPlotPoses(poseControl);
   const rect = canvas.getBoundingClientRect();
   const width = Math.max(460, Math.floor(rect.width));
   const height = Math.max(320, Math.floor(rect.height));
@@ -9176,8 +9539,9 @@ function pointerCanvasPointFor(event, canvas) {
 }
 
 function geometryPlotDescriptorMap() {
-  const descriptors = new Map(DEFAULT_KINEMATIC_CURVES.map((item) => [item.id, item]));
-  kinematicCurveDescriptors(state.kinematicsPayload).forEach((item) => descriptors.set(item.id, item));
+  if (!state.kinematicsPayload?.curve_meta?.length) return new Map();
+  const descriptors = new Map(kinematicCurveDescriptors(state.kinematicsPayload).map((item) => [item.id, item]));
+  if (state.kinematicsPayload?.model === "BobLib native KnC") return descriptors;
   return new Map([...descriptors].filter(([id]) =>
     /^(bump|roll|steer)_(camber_deg|toe_deg|caster_deg|kpi_deg|mech_trail_mm|scrub_mm|rc_height_mm)$/.test(id)));
 }
@@ -9188,16 +9552,13 @@ function descriptorXAxisId(descriptor) {
 }
 
 function geometryXAxisOptions(payload = state.kinematicsPayload) {
-  const axisIds = new Set();
-  Object.keys(payload?.x_axes || {}).forEach((key) => axisIds.add(key));
-  DEFAULT_KINEMATIC_CURVES.forEach((item) => axisIds.add(item.x_id || "jounce_mm"));
-  return [...axisIds]
-    .filter(Boolean)
-    .map((id) => ({
-      id,
-      label: id === "roll_deg" ? "Roll" : id === "jounce_mm" ? "Jounce" : id === "rack_mm" ? "Rack displacement" : humanizeToken(id),
-      unit: id === "roll_deg" ? "deg" : (id === "jounce_mm" || id === "rack_mm") ? "mm" : "",
-    }))
+  if (!payload?.curve_meta?.length) return [];
+  const axes = new Map();
+  kinematicCurveDescriptors(payload).forEach((item) => {
+    const id = descriptorXAxisId(item);
+    axes.set(id, { id, label: item.x_label || humanizeToken(id), unit: item.x_unit ?? "" });
+  });
+  return [...axes.values()]
     .sort((left, right) => (left.id === "jounce_mm" ? -1 : right.id === "jounce_mm" ? 1 : left.label.localeCompare(right.label)));
 }
 
@@ -9215,7 +9576,9 @@ function normalizeGeometryPlotSelection(selection, descriptorMap) {
     return descriptor ? { x: descriptorXAxisId(descriptor), y: selection } : null;
   }
   if (!selection || typeof selection !== "object") return null;
-  const y = String(selection.y || selection.id || "");
+  const oldY = String(selection.y || selection.id || "");
+  const y = ({split_brake_anti_pct: "bump_anti_dive_pct", split_drive_anti_pct: "bump_anti_squat_pct",
+    split_force_rc_height_mm: "roll_force_rc_height_mm"})[oldY] || oldY;
   const descriptor = descriptorMap.get(y);
   if (!descriptor) return null;
   const descriptorX = descriptorXAxisId(descriptor);
@@ -9226,6 +9589,7 @@ function normalizeGeometryPlotSelection(selection, descriptorMap) {
 
 function cleanGeometryPlotSelections() {
   const descriptorMap = geometryPlotDescriptorMap();
+  if (!descriptorMap.size) return descriptorMap; // Preserve saved choices while metadata loads.
   const seen = new Set();
   const selected = [];
   state.geometryPlotSelections.forEach((selection) => {
@@ -9286,7 +9650,9 @@ function renderGeometryPlotControls() {
     xSelect.innerHTML = xChoices.map((item) => (
       `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}${item.unit ? ` (${escapeHtml(item.unit)})` : ""}</option>`
     )).join("");
-    xSelect.value = state.geometryPlotDraftX;
+    if (!xChoices.length) xSelect.innerHTML = '<option value="">Loading native axes…</option>';
+    else xSelect.value = state.geometryPlotDraftX;
+    xSelect.disabled = !xChoices.length;
   }
   if (ySelect) {
     ySelect.innerHTML = yChoices.length
@@ -9342,15 +9708,25 @@ function drawGeometryPlotPanel() {
   }
   const descriptors = geometryPlotDescriptors();
   const columns = 1;
-  const rows = Math.max(1, Math.ceil(descriptors.length / columns));
-  canvas.style.height = `${rows * 230}px`;
+  let totalHeight = 0;
+  const offsets = descriptors.map((item) => {
+    const offset = totalHeight;
+    totalHeight += Boolean(forceSplitControl(item.y_id || item.id)) ? 285 : 230;
+    return offset;
+  });
+  canvas.style.height = `${Math.max(230, totalHeight)}px`;
   const closeButtons = document.getElementById("geometry-plot-close-buttons");
   const closeMarkup = descriptors.map((item, index) => `
     <button type="button" class="geometry-plot-close" data-geometry-plot-remove="${escapeHtml(item.id)}"
-      style="right:calc(${100 * (columns - 1 - index % columns) / columns}% + 14px);top:${Math.floor(index / columns) * 230 + 12}px"
+      style="right:calc(${100 * (columns - 1 - index % columns) / columns}% + 14px);top:${offsets[index] + 12}px"
       aria-label="Close ${escapeHtml(item.label)}" title="Close plot">×</button>
+    ${geometryPlotPoseControl(item, offsets[index] + 230)}
   `).join("");
-  if (closeButtons.innerHTML !== closeMarkup) closeButtons.innerHTML = closeMarkup;
+  if (closeButtons._plotMarkup !== closeMarkup) {
+    closeButtons.innerHTML = closeMarkup;
+    closeButtons._plotMarkup = closeMarkup;
+  }
+  syncGeometryPlotPoses(closeButtons);
   const width = Math.max(1, canvas.clientWidth);
   const height = Math.max(1, canvas.clientHeight);
   const dpr = window.devicePixelRatio || 1;
@@ -9390,11 +9766,10 @@ function drawGeometryPlotPanel() {
   const charts = [];
   descriptors.forEach((descriptor, index) => {
     const col = index % columns;
-    const row = Math.floor(index / columns);
     const chart = drawKinematicChart(
       ctx,
       gap + col * (chartWidth + gap),
-      gap + row * 230,
+      gap + offsets[index],
       chartWidth,
       chartHeight,
       state.kinematicsPayload,
@@ -9445,6 +9820,13 @@ function toggleGeometryExpanded() {
 }
 
 function syncPreviewModeControls(area = activeParameterArea()) {
+  const travelButton = document.getElementById("travel-toggle");
+  if (travelButton) {
+    travelButton.hidden = area.id !== "hardpoints";
+    travelButton.setAttribute("aria-expanded", String(Boolean(state.travelActive)));
+    travelButton.textContent = state.travelActive ? "Exit travel" : "Travel";
+    document.getElementById("travel-controls").hidden = !travelEnabled();
+  }
   const controls = document.querySelector(".preview-controls");
   const geometryToggles = document.getElementById("geometry-axle-toggles");
   const geometryPlotPanel = document.getElementById("geometry-plot-panel");
@@ -12406,7 +12788,7 @@ function kinematicCurveDescriptors(payload) {
   meta.forEach((item) => {
     const id = String(item?.id || "");
     if (!id || seen.has(id)) return;
-    if (curveKeys.size && !curveKeys.has(id)) return;
+    if (payload?.model !== "BobLib native KnC" && curveKeys.size && !curveKeys.has(id)) return;
     seen.add(id);
     descriptors.push({
       id,
@@ -12419,6 +12801,7 @@ function kinematicCurveDescriptors(payload) {
     });
   });
   [...curveKeys].sort().forEach((id) => {
+    if (payload?.model === "BobLib native KnC") return;
     if (seen.has(id)) return;
     const rollCurve = id.startsWith("roll_");
     descriptors.push({
@@ -12431,7 +12814,7 @@ function kinematicCurveDescriptors(payload) {
       y_label: humanizeKinematicCurve(id),
     });
   });
-  return (descriptors.length ? descriptors : DEFAULT_KINEMATIC_CURVES).map((item) => ({
+  return (payload ? descriptors : DEFAULT_KINEMATIC_CURVES).map((item) => ({
     ...item,
     label: item.label.replace(/^(Bump|Roll|Steer) /, ""),
   }));
@@ -12448,6 +12831,69 @@ function inferCurveUnit(id) {
   return "";
 }
 
+function forceSplitControl(key) {
+  return {
+    bump_anti_dive_pct: {label: "Front brake-force share", default: 50},
+    bump_anti_lift_pct: {label: "Front brake-force share", default: 50},
+    bump_anti_squat_pct: {label: "Rear drive-force share (RWD)", default: 100, fixed: true},
+    roll_force_rc_height_mm: {label: "Left (+) lateral-force share", default: 50},
+    roll_jacking_ratio: {label: "Left (+) lateral-force share", default: 50},
+    roll_reaction_per_fy_m: {label: "Left (+) lateral-force share", default: 50},
+    roll_anti_roll_pct: {label: "Left (+) lateral-force share", default: 50},
+  }[key];
+}
+
+function plotForceShare(key) {
+  const control = forceSplitControl(key);
+  return control?.fixed ? control.default : (state.geometryPlotForceShares[key] ?? control?.default ?? 50);
+}
+
+function kinematicPlotValues(payload, axle, key) {
+  const control = forceSplitControl(key);
+  if (!control) return payload.axles?.[axle]?.curves?.[key] || [];
+  const response = payload.axles?.[axle]?.load_split;
+  if (!response) return [];
+  const share = plotForceShare(key) / 100;
+  if (key === "bump_anti_dive_pct" || key === "bump_anti_lift_pct") {
+    if (axle !== (key === "bump_anti_dive_pct" ? "front" : "rear")) return [];
+    return (response.brake_anti_pct || []).map(value =>
+      Number.isFinite(value) ? value * (axle === "front" ? share : 1 - share) : null);
+  }
+  if (key === "bump_anti_squat_pct") return axle === "rear" ? response.drive_anti_pct || [] : [];
+  const fields = {
+    roll_force_rc_height_mm: ["rc_left_mm", "rc_right_mm"],
+    roll_jacking_ratio: ["jacking_left", "jacking_right"],
+    roll_reaction_per_fy_m: ["moment_left", "moment_right"],
+    roll_anti_roll_pct: ["anti_left", "anti_right"],
+  }[key];
+  const left = response[fields[0]] || [];
+  const right = response[fields[1]] || [];
+  return left.map((value, index) => {
+    if (share === 1) return Number.isFinite(value) ? value : null;
+    if (share === 0) return Number.isFinite(right[index]) ? right[index] : null;
+    return Number.isFinite(value) && Number.isFinite(right[index]) ? share * value + (1 - share) * right[index] : null;
+  });
+}
+
+function geometryPlotPoseControl(descriptor, top = null) {
+  const key = descriptor.y_id || descriptor.id;
+  const control = forceSplitControl(key);
+  if (!control) return "";
+  return `<label class="geometry-plot-pose" ${top == null ? "" : `style="position:absolute;top:${top}px;left:18px;right:18px"`}>
+    ${control.label} <output></output>
+    <input type="range" data-plot-force-share="${key}" aria-label="${escapeHtml(descriptor.label)} ${control.label}"
+      min="0" max="100" step="1" value="${control.default}" ${control.fixed ? "disabled" : ""}>
+  </label>`;
+}
+
+function syncGeometryPlotPoses(container) {
+  container?.querySelectorAll("[data-plot-force-share]").forEach((slider) => {
+    const value = plotForceShare(slider.dataset.plotForceShare);
+    slider.value = value;
+    slider.previousElementSibling.textContent = `${value.toFixed(0)}%`;
+  });
+}
+
 function drawKinematicChart(
   ctx,
   x,
@@ -12461,20 +12907,22 @@ function drawKinematicChart(
   const palette = canvasPalette();
   const key = descriptor.id;
   const yKey = descriptor.y_id || descriptor.id;
-  const title = descriptor.label || humanizeKinematicCurve(key);
+  const baseTitle = descriptor.label || humanizeKinematicCurve(key);
+  const title = forceSplitControl(yKey)
+    ? `${baseTitle} · ${plotForceShare(yKey).toFixed(0)}% ${forceSplitControl(yKey).label.toLowerCase()}`
+    : baseTitle;
   const unit = descriptor.y_unit || descriptor.unit || inferCurveUnit(yKey);
-  const xValues = kinematicChartXValues(payload, descriptor);
   const visibleAxles = new Set(Array.isArray(axles) && axles.length ? axles : ["front", "rear"]);
   const series = [
-    { axle: "front", label: "Front", shortLabel: "F", color: palette.blue, values: payload.axles?.front?.curves?.[yKey] || [] },
-    { axle: "rear", label: "Rear", shortLabel: "R", color: palette.green, values: payload.axles?.rear?.curves?.[yKey] || [] },
+    { axle: "front", label: "Front", shortLabel: "F", color: palette.blue, values: kinematicPlotValues(payload, "front", yKey) },
+    { axle: "rear", label: "Rear", shortLabel: "R", color: palette.green, values: kinematicPlotValues(payload, "rear", yKey) },
   ].filter((item) => visibleAxles.has(item.axle)).map((item) => ({
     ...item,
     points: item.values
       .map((value, index) => ({
         index,
         sampleKey: String(index),
-        xValue: xValues[index],
+        xValue: kinematicChartXValues(payload, descriptor, item.axle)[index],
         yValue: value == null ? NaN : Number(value),
       }))
       .filter((point) => Number.isFinite(point.xValue) && Number.isFinite(point.yValue)),
@@ -12503,7 +12951,9 @@ function drawKinematicChart(
     yLabel: descriptor.y_label || title,
     yUnit: unit,
     series,
-    includeZeroY: true,
+    // Preserve the commanded sweep even where contact loss invalidates Y.
+    xValues: [...visibleAxles].flatMap((axle) => kinematicChartXValues(payload, descriptor, axle)),
+    includeZeroY: !(/_(anti_(dive|squat|roll|lift)_pct|rc_height_mm)$/.test(yKey) || Boolean(forceSplitControl(yKey))),
     margins: focused
       ? { left: 62, right: 18, top: 48, bottom: 44 }
       : { left: 50, right: 14, top: 36, bottom: 36 },
@@ -12527,16 +12977,17 @@ function drawKinematicChart(
   return chart;
 }
 
-function kinematicChartXValues(payload, descriptor) {
+function kinematicChartXValues(payload, descriptor, axle = null) {
   const xId = descriptor?.x_id || "jounce_mm";
-  const axisValues = payload?.x_axes?.[xId];
-  if (Array.isArray(axisValues) && axisValues.length) {
-    return axisValues.map(Number);
+  const axes = payload?.axles?.[axle]?.x_axes ?? payload?.x_axes;
+  if (axes) {
+    // An explicitly missing axis must not silently become a jounce sweep.
+    return Array.isArray(axes[xId]) ? axes[xId].map(value => value == null ? NaN : Number(value)) : [];
   }
   if (xId === "roll_deg" && Array.isArray(payload?.roll_deg)) {
     return payload.roll_deg.map(Number);
   }
-  return (payload?.sweep_m || []).map((value) => Number(value) * 1000);
+  return xId === "jounce_mm" ? (payload?.sweep_m || []).map((value) => Number(value) * 1000) : [];
 }
 
 function drawPlotSeries(ctx, item, plot) {
@@ -12590,6 +13041,8 @@ function createPlotChart({
   yUnit,
   series,
   includeZeroY = false,
+  xValues = null,
+  allowSinglePoint = false,
   margins = { left: 52, right: 16, top: 38, bottom: 38 },
 }) {
   const validSeries = series
@@ -12601,8 +13054,8 @@ function createPlotChart({
     }))
     .filter((item) => item.points.length);
   const allPoints = validSeries.flatMap((item) => item.points);
-  if (allPoints.length < 2) return null;
-  const [minX, maxX] = plotDomain(allPoints.map((point) => point.xValue), { padFraction: 0.02 });
+  if (allPoints.length < (allowSinglePoint ? 1 : 2)) return null;
+  const [minX, maxX] = plotDomain(xValues || allPoints.map((point) => point.xValue), { padFraction: 0.02 });
   const [minY, maxY] = plotDomain(allPoints.map((point) => point.yValue), { includeZero: includeZeroY, padFraction: 0.12 });
   const plot = {
     x: x + margins.left,
@@ -14228,6 +14681,7 @@ function resetPreviewCamera() {
 }
 
 function wireEvents() {
+  configureDocumentationLinks();
   mountSimulationWorkspace();
   document.addEventListener("click", handleInfoPopupClick);
   document.getElementById("config-form").addEventListener("focusin", (event) => cacheUndoBaseline(event.target));
@@ -14328,6 +14782,15 @@ function wireEvents() {
     state.suspensionPlotModalHover = null;
     drawSuspensionPlotModal();
   });
+  document.addEventListener("input", (event) => {
+    const key = event.target.dataset?.plotForceShare;
+    if (!key) return;
+    const value = Number(event.target.value);
+    if (!Number.isFinite(value)) return;
+    state.geometryPlotForceShares[key] = value;
+    drawGeometryPlotPanel();
+    drawSuspensionPlotModal();
+  });
   document.getElementById("geometry-add-plot-btn").addEventListener("click", addGeometryPlotSelection);
   document.getElementById("geometry-plot-x-axis").addEventListener("change", (event) => {
     state.geometryPlotDraftX = event.target.value;
@@ -14388,13 +14851,12 @@ function wireEvents() {
   document.getElementById("save-raw-btn").addEventListener("click", saveRawVehicle);
   document.getElementById("run-workflow-btn").addEventListener("click", startSelectedWorkflow);
   document.getElementById("simulation-next-btn").addEventListener("click", () => {
-    if (activeVehicleConfigReady() && vehicleDefinitionCurrent()) openModelicaToolchain();
+    if (activeVehicleConfigReady()) openModelicaToolchain();
     else setView("setup");
   });
   document.getElementById("run-study-btn")?.addEventListener("click", saveActiveResults);
   document.getElementById("add-processing-btn")?.addEventListener("click", addProcessingWorkflow);
   document.getElementById("remove-processing-btn")?.addEventListener("click", removeSelectedProcessingWorkflow);
-  document.getElementById("sim-prepare-mbd").addEventListener("click", () => generateModelicaFromVehicle());
   document.getElementById("apply-sim-config-btn").addEventListener("click", applySimConfigEdits);
   document.getElementById("apply-study-config-btn")?.addEventListener("click", applyStudyConfigEdits);
   document.getElementById("save-study-config-btn")?.addEventListener("click", saveStudyConfigAs);
@@ -14424,9 +14886,10 @@ function wireEvents() {
     updateGeometryAxleVisibility("rear", event.target.checked);
   });
   document.getElementById("camera-home-btn").addEventListener("click", resetPreviewCamera);
+  wireTravelControls();
   document.getElementById("geometry-expand-btn").addEventListener("click", toggleGeometryExpanded);
   document.getElementById("rail-primary-btn").addEventListener("click", async () => {
-    if (state.view === "setup") await saveVehicleAs({ useNameInput: false, actionKey: "rail-save-vehicle" });
+    if (["architecture", "setup"].includes(state.view)) await saveVehicleAs({ useNameInput: false, actionKey: "rail-save-vehicle" });
     else if (state.view === "studies") {
       state.resultsStatusMessage = "Refreshing archive";
       renderStudies();
@@ -14438,7 +14901,7 @@ function wireEvents() {
     else showSimulationCatalog();
   });
   document.getElementById("rail-secondary-btn").addEventListener("click", async () => {
-    if (state.view === "setup") await generateModelicaFromVehicle({ actionKey: "rail-write-mbd" });
+    if (["architecture", "setup"].includes(state.view)) setView("architecture");
     else setView("setup");
   });
   document.querySelectorAll(".rail-item").forEach((button) => {
@@ -14457,6 +14920,7 @@ function wireEvents() {
   document.querySelectorAll("[data-geometry-tab]").forEach((button) => {
     button.addEventListener("click", () => {
       state.activeGeometryTab = button.dataset.geometryTab;
+      if (state.activeGeometryTab === "kinematics") queueKinematicsRefresh();
       drawVehicleFromForm();
     });
   });
@@ -14495,8 +14959,56 @@ setInterval(async () => {
     state.status = await api("/api/status");
     await refreshSavedResults();
     renderTopbar();
-    renderModelicaStack();
+    renderRailActions();
     if (state.view === "studies") renderStudies();
     else if (state.view === "standard") renderStandard();
   }
 }, 2000);
+
+
+let nativeArtifactRequest = 0;
+async function refreshNativeArtifacts() {
+  const panel = document.getElementById("native-artifacts");
+  if (!panel || !state.vehiclePayload) return;
+  const request = ++nativeArtifactRequest;
+  try {
+    const payload = await api("/api/native/status", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({vehicle: currentVehicleFormData()}),
+    });
+    if (request !== nativeArtifactRequest || !panel.isConnected) return;
+    panel.innerHTML = `<div class="native-artifacts-head"><h3>Simulation binaries</h3><span>Build once, reuse with each setup.</span></div><div class="native-artifact-grid">
+      ${payload.artifacts.map((item) => `<div class="native-artifact-row"><div><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.message)}</small></div>
+        <button class="ghost-button" type="button" data-native-build="${item.kind}" ${item.ready ? "disabled" : ""}>${item.ready ? "Ready" : "Build locally"}</button></div>`).join("")}</div>
+      <details><summary>Included components</summary><p>Electric battery–inverter–motor powertrain; double-wishbone suspension; MF52 tires; flat road; constant atmosphere; rigid powertrain mounts.</p></details>
+      <pre id="native-build-log" class="code-view" hidden></pre>`;
+    panel.querySelectorAll("[data-native-build]").forEach((button) => {
+      button.onclick = async () => {
+        const log = panel.querySelector("#native-build-log");
+        panel.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+        log.hidden = false;
+        log.textContent = "Starting build…";
+        try {
+          const job = await api("/api/native/build", {
+            method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({vehicle: currentVehicleFormData(), kind: button.dataset.nativeBuild}),
+          });
+          state.selectedJobId = job.id;
+          let latest = job;
+          while (["queued", "running"].includes(latest.status)) {
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            latest = await api(`/api/jobs/${job.id}`);
+            if (panel.isConnected) log.textContent = latest.log || "Compiling…";
+          }
+          if (latest.returncode !== 0) throw new Error(latest.log || "Build failed");
+          await refreshNativeArtifacts();
+        } catch (error) {
+          log.textContent = error.message;
+          panel.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+        }
+      };
+    });
+  } catch (error) {
+    panel.textContent = error.message;
+  }
+}

@@ -38,6 +38,13 @@ def _field(
     )
 
 
+# Retain legacy definitions for archived results and CLI workflows, but the app's
+# vehicle-response workspace runs Modelica only. Angle conventions differ, so
+# old reduced-model configurations must not be silently converted.
+LEGACY_RESPONSE_WORKFLOWS = frozenset({"maneuver", "reduced-ramp-steer", "reduced-step-steer"})
+LEGACY_RESPONSE_ACTIONS = frozenset({"run-maneuver", "run-reduced-ramp-steer", "run-reduced-step-steer"})
+MODELICA_RESPONSE_REASON = "Vehicle response uses Modelica. Create a new maneuver with handwheel-angle inputs."
+
 ARCHITECTURE_CHOICES = ("direct", "bellcrank", "bellcrank_stabar")
 SOLVER_CHOICES = ("dassl", "ida", "cvode", "euler")
 DIRECTION_CHOICES = ("left", "right")
@@ -138,6 +145,17 @@ VEHICLE_FIELDS: tuple[FieldSpec, ...] = (
         "architecture.front", "Front architecture", kind="select", group="Architecture", choices=ARCHITECTURE_CHOICES
     ),
     _field("architecture.rear", "Rear architecture", kind="select", group="Architecture", choices=ARCHITECTURE_CHOICES),
+    _field("architecture.differential", "Differential", kind="select", group="Architecture",
+           choices=("ClutchLSD", "Open", "TorqueBiasing", "Locked")),
+    _field("architecture.front_brakes", "Front brake placement", kind="select", group="Architecture",
+           choices=("Outboard", "Inboard")),
+    _field("architecture.rear_brakes", "Rear brake placement", kind="select", group="Architecture",
+           choices=("Outboard", "Inboard", "DifferentialInput")),
+    _field("architecture.rotor_effects", "Spatial rotor mechanics", kind="boolean", group="Architecture"),
+    _field("native.halfshaft_inertia_kg_m2", "Halfshaft rotating inertia", kind="number",
+           group="Native driveline", unit="kg m²",
+           help_text="Real rotating inertia per shaft. Starts at the BobLib reference value; "
+                     "the former equivalent damping inertia is not imported."),
     _field("sprung_mass.mass_kg", "Sprung mass", kind="number", group="Mass", unit="kg"),
     _field("sprung_mass.cg_m", "Sprung CG", kind="list", group="Mass", unit="m"),
     _field("driver_mass.mass_kg", "Driver mass", kind="number", group="Mass", unit="kg"),
@@ -731,17 +749,16 @@ BASE_CONFIG_SPECS: dict[str, ConfigSpec] = {
         workflow_id="ymd",
         fields=(
             _field("generation.model_dof", "Model DOF", kind="select", group="Model",
-                   choices=("3", "6", "10", "14"),
-                   help_text="DynPy generalized coordinates: 3, 6, 10, or 14."),
-            _field("generation.speed_mps", "Speed", kind="number", group="Generation", unit="m/s"),
+                   choices=("14",), disabled=True,
+                   help_text="YMD uses the 14DOF equilibrium model."),
+            _field("generation.speed_mps", "Report reference speed", kind="number", group="Report", unit="m/s",
+                   help_text="Selects the nearest computed slice; the full vehicle speed range is always solved."),
             _field("generation.beta_min_deg", "Min beta", kind="number", group="Generation", unit="deg"),
             _field("generation.beta_max_deg", "Max beta", kind="number", group="Generation", unit="deg"),
             _field("generation.beta_points", "Beta points", kind="integer", group="Generation"),
             _field("generation.hwa_min_deg", "Min roadwheel", kind="number", group="Generation", unit="deg"),
             _field("generation.hwa_max_deg", "Max roadwheel", kind="number", group="Generation", unit="deg"),
             _field("generation.hwa_points", "Roadwheel points", kind="integer", group="Generation"),
-            _field("speed_sweep.enabled", "Speed sweep", kind="boolean", group="Speed sweep"),
-            _field("speed_sweep.speeds_mps", "Sweep speeds", kind="list", group="Speed sweep", unit="m/s"),
             _field("report.enabled", "Report enabled", kind="boolean", group="Report"),
             _field("report.title", "Title", kind="string", group="Report"),
         ),
@@ -843,44 +860,29 @@ def build_action_specs(root: Path, python: str, python_module_arg: str) -> dict[
             requires_external_toolchain=True,
         ),
         "run-ramp-steer": ActionSpec(
-            id="run-ramp-steer",
-            label="Run RampSteerEval",
-            argv=_python_module_argv(
-                python, python_module_arg, "simulations.response.mbd.ramp_steer.ramp_steer_eval_sim"
-            ),
-            requires_external_toolchain=True,
+            id="run-ramp-steer", label="Run ramp-steer",
+            argv=(*_python_module_argv(python, python_module_arg, "app.native_response"), "ramp-steer"),
         ),
         "run-steady-state": ActionSpec(
-            id="run-steady-state",
-            label="Run SteadyStateEval",
-            argv=_python_module_argv(
-                python, python_module_arg, "simulations.response.mbd.steady_state.steady_state_eval_sim"
-            ),
-            requires_external_toolchain=True,
+            id="run-steady-state", label="Run steady-state",
+            argv=(*_python_module_argv(python, python_module_arg, "app.native_response"), "steady-state"),
         ),
         "run-transient": ActionSpec(
-            id="run-transient",
-            label="Run TransientEval",
-            argv=_python_module_argv(
-                python, python_module_arg, "simulations.response.mbd.transient.transient_eval_sim"
-            ),
-            requires_external_toolchain=True,
+            id="run-transient", label="Run transient",
+            argv=(*_python_module_argv(python, python_module_arg, "app.native_response"), "transient"),
         ),
         "run-mbd-maneuver": ActionSpec(id="run-mbd-maneuver", label="Run maneuver",
-            argv=(*_python_module_argv(python, python_module_arg, "app.python_simulations"), "mbd-maneuver"),
-            requires_external_toolchain=True),
+            argv=(*_python_module_argv(python, python_module_arg, "app.python_simulations"), "mbd-maneuver")),
         "run-mbd-step-steer": ActionSpec(
             id="run-mbd-step-steer", label="Run MBD step steer",
             argv=(*_python_module_argv(python, python_module_arg, "app.python_simulations"), "mbd-step-steer"),
-            requires_external_toolchain=True,
         ),
         "run-four-post": ActionSpec(
             id="run-four-post",
             label="Run FourPostEval",
             argv=_python_module_argv(
-                python, python_module_arg, "simulations.response.mbd.four_post.four_post_eval_sim"
+                python, python_module_arg, "app.native_four_post"
             ),
-            requires_external_toolchain=True,
         ),
         **{
             f"run-{name}": ActionSpec(
@@ -958,7 +960,7 @@ def build_workflows() -> tuple[WorkflowSpec, ...]:
             group="standard",
             label="RampSteerEval",
             config="simulations/response/mbd/ramp_steer/ramp_steer_eval_config.yml",
-            actions=("build-vehicle", "run-ramp-steer"),
+            actions=("run-ramp-steer",),
             outputs=(
                 OutputSpec("Report", "simulations/mbd/generated_results/ramp_steer_eval_report.pdf", "pdf"),
                 OutputSpec("Metrics", "simulations/mbd/generated_results/ramp_steer_eval_report_metrics.csv", "csv"),
@@ -972,7 +974,7 @@ def build_workflows() -> tuple[WorkflowSpec, ...]:
             group="standard",
             label="SteadyStateEval",
             config="simulations/response/mbd/steady_state/steady_state_eval_config.yml",
-            actions=("build-vehicle", "run-steady-state"),
+            actions=("run-steady-state",),
             outputs=(
                 OutputSpec("Report", "simulations/mbd/generated_results/steady_state_eval_report.pdf", "pdf"),
                 OutputSpec("Metrics", "simulations/mbd/generated_results/steady_state_eval_report_metrics.csv", "csv"),
@@ -986,7 +988,7 @@ def build_workflows() -> tuple[WorkflowSpec, ...]:
             group="standard",
             label="TransientEval",
             config="simulations/response/mbd/transient/transient_eval_config.yml",
-            actions=("build-vehicle", "run-transient"),
+            actions=("run-transient",),
             outputs=(
                 OutputSpec("Report", "simulations/mbd/generated_results/transient_eval_report.pdf", "pdf"),
                 OutputSpec("Metrics", "simulations/mbd/generated_results/transient_eval_report_metrics.csv", "csv"),
@@ -1000,17 +1002,19 @@ def build_workflows() -> tuple[WorkflowSpec, ...]:
             group="standard",
             label="FourPostEval",
             config="simulations/response/mbd/four_post/four_post_eval_config.yml",
-            actions=("build-four-post", "run-four-post"),
+            actions=("run-four-post",),
             outputs=(
                 OutputSpec("Report", "simulations/mbd/generated_results/four_post_eval_report.pdf", "pdf"),
                 OutputSpec("Metrics", "simulations/mbd/generated_results/four_post_eval_report_metrics.csv", "csv"),
+                OutputSpec("Signals", "app/user_data/results/four-post/signals.csv", "csv"),
+                OutputSpec("Binary provenance", "app/user_data/results/four-post/provenance.json", "json"),
             ),
         ),
         WorkflowSpec(
             id="mbd-step-steer", group="response", label="Step steer",
             engine="BobLib", fidelity="MBD", runtime="OpenModelica compiled executable",
             config="simulations/response/mbd/transient/step_steer_config.yml",
-            actions=("build-vehicle", "run-mbd-step-steer"),
+            actions=("run-mbd-step-steer",),
             outputs=(
                 OutputSpec("Report", "simulations/mbd/generated_results/step_steer_report.pdf", "pdf"),
                 OutputSpec("Metrics", "simulations/mbd/generated_results/step_steer_report_metrics.csv", "csv"),
@@ -1021,7 +1025,7 @@ def build_workflows() -> tuple[WorkflowSpec, ...]:
             fidelity="MBD" if name == "mbd-maneuver" else "Transient",
             runtime="OpenModelica compiled executable" if name == "mbd-maneuver" else "Python",
             config="simulations/response/maneuver_config.yml",
-            actions=("build-vehicle", "run-mbd-maneuver") if name == "mbd-maneuver" else ("run-maneuver",),
+            actions=("run-mbd-maneuver",) if name == "mbd-maneuver" else ("run-maneuver",),
             outputs=(OutputSpec("Report", f"app/user_data/results/{name}/report.pdf", "pdf"),
                      *((OutputSpec("Metrics", f"app/user_data/results/{name}/report_metrics.csv", "csv"),)
                        if name == "mbd-maneuver" else (
@@ -1076,6 +1080,13 @@ def build_workflows() -> tuple[WorkflowSpec, ...]:
                 outputs=(
                     OutputSpec("Report", f"simulations/lap/results/{name.removeprefix('lap-')}_report.pdf", "pdf"),
                     OutputSpec("QSS lap", "simulations/lap/results/qss_lap.csv", "csv"),
+                    OutputSpec("GGV used", "simulations/lap/results/usage_ggv.csv", "csv"),
+                    *(OutputSpec(label, f"simulations/lap/results/{prefix}_{suffix}", kind)
+                      for prefix in (("qss", "transient") if name == "lap-transient" else ("qss",))
+                      for label, suffix, kind in (
+                          (f"{prefix.upper()} GGV usage", "ggv_usage.png", "image"),
+                          (f"{prefix.upper()} operating states", "operating_states.csv", "csv"),
+                          (f"{prefix.upper()} state frequency", "state_frequency.csv", "csv"))),
                     OutputSpec("Summary", "simulations/lap/results/summary.json", "json"),
                     *((OutputSpec("Transient lap", "simulations/lap/results/transient_lap.csv", "csv"),
                        OutputSpec("Signals", "simulations/lap/results/transient_signals.csv", "csv"))
@@ -1115,6 +1126,9 @@ def build_workflows() -> tuple[WorkflowSpec, ...]:
                 OutputSpec("Report", "simulations/envelope/results/ymd_report.pdf", "pdf"),
                 OutputSpec("Metrics", "simulations/envelope/results/ymd_report_metrics.csv", "csv"),
                 OutputSpec("Raw CSV", "simulations/envelope/Build/YMD/ymd_first_principles.csv", "csv"),
+                OutputSpec("Limit surface", "simulations/envelope/Build/YMD/ymd_limit_surface.csv", "csv"),
+                OutputSpec("Limit surface plot", "simulations/envelope/Build/YMD/ymd_limit_surface.png", "image"),
+                OutputSpec("Zero-yaw trim", "simulations/envelope/Build/YMD/ymd_trim_curve.csv", "csv"),
             ),
         ),
         WorkflowSpec(
