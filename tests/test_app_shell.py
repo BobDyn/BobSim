@@ -30,6 +30,15 @@ def test_editor_behavior() -> None:
     subprocess.run([node, "tests/app_editor_clarity.cjs"], cwd=app.PACKAGE_ROOT, check=True)
 
 
+def test_help_covers_registered_sections_and_workflows() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is not installed")
+    subprocess.run([node, "tests/app_help_traceability.cjs",
+                    json.dumps([workflow.id for workflow in app.WORKFLOWS])],
+                   cwd=app.PACKAGE_ROOT, check=True)
+
+
 def test_static_assets_allow_linked_root_but_reject_escapes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -940,7 +949,8 @@ def test_app_vehicle_setup_exposes_vehicle_parameters_without_repo_paths() -> No
     assert payload["data"]["powertrain"]["implementation"] == "EVBatInvMotDiff"
     assert fields_by_path[("powertrain", "pBattery", "Ns")]["value"] == 140
     assert fields_by_path[("powertrain", "pMotor", "P_mech_peak")]["unit"] == "W"
-    assert fields_by_path[("powertrain", "pDriveline", "diff_use_lsd")]["kind"] == "boolean"
+    assert ("powertrain", "pDriveline", "diff_use_lsd") not in field_paths
+    assert fields_by_path[("architecture", "differential")]["value"] == "ClutchLSD"
 
 
 def test_frontend_renders_aero_maps_as_interactive_3d_surfaces() -> None:
@@ -1144,7 +1154,10 @@ def test_app_can_switch_direct_vehicle_to_bellcrank_actuation_defaults(
     saved = yaml.safe_load(active.read_text(encoding="utf-8"))
     front_actuation = saved["front"]["actuation"]
     rear_actuation = saved["rear"]["actuation"]
-    assert saved["architecture"] == {"front": "bellcrank_stabar", "rear": "direct"}
+    assert saved["architecture"] == {
+        "front": "bellcrank_stabar", "rear": "direct", "differential": "ClutchLSD",
+        "front_brakes": "Outboard", "rear_brakes": "Outboard", "rotor_effects": False,
+    }
     assert front_actuation["bellcrank"]["pickups_m"]["stabar"]
     assert front_actuation["stabar"]["arm_end_m"]
     assert front_actuation["bellcrank"]["order"] == ["stabar", "rod", "shock"]
@@ -1356,16 +1369,20 @@ def test_app_evaluates_active_tire_template_for_ui_curves() -> None:
 def test_app_generates_live_kinematic_curves_for_active_vehicle() -> None:
     payload = app.kinematic_curves_from_active_vehicle()
 
-    assert payload["model"] == "KinPy QuarterCar kinematics"
+    assert payload["model"] == "BobLib native KnC"
     if not payload["available"]:
-        pytest.skip(payload["warnings"][0])
+        from common import native_artifacts
+        vehicle = app.config_payload("vehicle")["data"]
+        if not all(item["ready"] for item in native_artifacts.status(vehicle)["artifacts"][:2]):
+            pytest.skip("Build native KnC artifacts to exercise the live geometry integration")
+        pytest.fail(str(payload["warnings"]))
     assert payload["axles"]["front"]["ok"] is True
     assert payload["axles"]["rear"]["ok"] is True
-    assert len(payload["sweep_m"]) == 21
-    assert len(payload["roll_deg"]) == 21
-    assert len(payload["axles"]["front"]["curves"]["bump_camber_deg"]) == 21
-    assert len(payload["axles"]["rear"]["curves"]["bump_toe_deg"]) == 21
-    assert len(payload["axles"]["front"]["curves"]["roll_camber_deg"]) == 21
+    assert len(payload["sweep_m"]) == 11
+    assert len(payload["roll_deg"]) == 11
+    assert len(payload["axles"]["front"]["curves"]["bump_camber_deg"]) == 11
+    assert len(payload["axles"]["rear"]["curves"]["bump_toe_deg"]) == 11
+    assert len(payload["axles"]["front"]["curves"]["roll_camber_deg"]) == 11
     assert payload["warnings"] == []
 
 
@@ -2122,10 +2139,32 @@ def test_four_post_setup_uses_vehicle_suspension(tmp_path: Path, monkeypatch: py
         assert fields[label]["display_scale"] == pytest.approx(scale)
     assert fields["Heave"]["value"] == pytest.approx(0.03)
     assert fields["Roll"]["value"] * fields["Roll"]["display_scale"] == pytest.approx(0.75)
-    assert {field["group"] for field in config["fields"]} == {"Procedure", "Report"}
+    assert {field["group"] for field in config["fields"]} == {"Procedure", "Force-based", "Report"}
     path, _, _ = app._load_yaml_config(spec)
     assert yaml.safe_load(path.read_text()) == config["data"] == yaml.safe_load(config["raw"])
     assert yaml.safe_load(seed.read_text()) == original
+    if "camber_heave" in original.get("plots", {}):
+        app.patch_config("four-post", {'["plots", "camber_heave", "enabled"]': False})
+        reloaded = app.config_payload("four-post")
+        choice = next(field for field in reloaded["fields"]
+                      if field["path"] == ["plots", "camber_heave", "enabled"])
+        assert choice["value"] is False
+        assert choice["group"] == "Report"
+        assert reloaded["data"]["plots"]["camber_heave"]["layout"] == "quad"
+        assert yaml.safe_load(seed.read_text()) == original
+    optional = app.patch_config("four-post", {'["plots", "moment_ratio_roll", "enabled"]': True})
+    assert next(field for field in optional["fields"]
+                if field["path"] == ["plots", "moment_ratio_roll", "enabled"])["value"] is True
+    from app.native_four_post import report_plots
+    assert report_plots(optional["data"])["moment_ratio_roll"]["subplots"][0]["y"]["key"] == "fr_roll_reaction_per_fy_m"
+    shared = app.patch_config("four-post", {'["force_based", "front_brake_share"]': .65})
+    share = next(field for field in shared["fields"] if field["path"] == ["force_based", "front_brake_share"])
+    assert share["value"] == .65
+    assert share["display_scale"] == 100
+    before_invalid = path.read_text()
+    with pytest.raises(ValueError, match="0% and 100%"):
+        app.patch_config("four-post", {'["force_based", "front_left_lateral_share"]': 1.2})
+    assert path.read_text() == before_invalid
     brand_only = yaml.safe_dump({"procedure": original["procedure"], "report": {"brand": "Legacy brand"}})
     assert "brand" not in app.save_raw_config("four-post", brand_only)["data"]["report"]
 
