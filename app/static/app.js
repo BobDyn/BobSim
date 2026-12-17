@@ -4479,6 +4479,8 @@ function closeSimulationCatalog() {
 
 function wireSimulationCatalog() {
   const dialog = document.getElementById("simulation-catalog");
+  // The picker is shared by Study and the standalone simulation workspace.
+  document.body.append(dialog);
   document.querySelector("[data-close-simulation-catalog]").onclick = closeSimulationCatalog;
   dialog.onclose = () => { state.simulationCatalogOpen = false; renderSimulationWorkspace(); };
 }
@@ -5076,9 +5078,11 @@ function renderWorkflows() {
   const expanded = new Set(Array.from(grid.querySelectorAll(".simulation-details[open]"),
     (details) => details.closest("[data-workflow]").dataset.workflow));
   document.getElementById("simulation-catalog-group").textContent = SIMULATION_GROUPS.find(group => group.id === activeSimulationGroup)?.label || "";
-  grid.innerHTML = workflows.filter(workflow => simulationAnalysisGroup(workflow) === activeSimulationGroup).map(workflowCard).join("");
+  grid.classList.toggle("workflow-list-compact", activeSimulationGroup === "all");
+  grid.innerHTML = workflows.filter(workflow => activeSimulationGroup === "all" || simulationAnalysisGroup(workflow) === activeSimulationGroup).map(workflowCard).join("");
   grid.querySelectorAll("[data-workflow]").forEach((card) => {
-    card.querySelector(".simulation-details").open = expanded.has(card.dataset.workflow);
+    const details = card.querySelector(".simulation-details");
+    if (details) details.open = expanded.has(card.dataset.workflow);
   });
   grid.querySelectorAll("[data-configure-workflow]").forEach(button => {
     button.addEventListener("click", event => {
@@ -5110,6 +5114,7 @@ async function selectStandardWorkflow(workflowId) {
 async function configureSimulationWorkflow(workflowId) {
   if (!workflowId) return;
   await saveSimulationEdits();
+  if(workflowId === 'ymd' && window.BobSimStudies?.simulationScope()) return window.BobSimStudies.addNativeYmd();
   const workflow = standardWorkflows().find(item => item.id === workflowId);
   if (!workflow) return;
   const count = (state.simulationWorkspace?.simulations || []).filter(item => item.workflow_id === workflowId).length;
@@ -5117,7 +5122,8 @@ async function configureSimulationWorkflow(workflowId) {
     name: `${simWorkflowMeta(workflow).title || workflow.label}${count ? ` ${count + 1}` : ""}`});
   state.collapsedSimulations.delete(`group:${simulationAnalysisGroup(workflow)}`);
   closeSimulationCatalog();
-  await openSimulationOverview(payload.simulation.id);
+  if (window.BobSimStudies?.simulationScope()) await window.BobSimStudies.configureSimulation(payload.simulation.id);
+  else await openSimulationOverview(payload.simulation.id);
   return payload.simulation.id;
 }
 
@@ -5182,8 +5188,13 @@ function renderSimulationModal(workflow = selectedWorkflow()) {
 }
 
 function workflowCard(workflow) {
-  const meta = simWorkflowMeta(workflow);
+  const meta = workflow.id === 'ymd' && window.BobSimStudies?.simulationScope()
+    ? {title:'YMD', summary:'Yaw moment and lateral acceleration across sideslip, steering and velocity · MBD'}
+    : simWorkflowMeta(workflow);
   const canConfigure = Boolean(workflow.config_id);
+  if (activeSimulationGroup === "all") return `<article class="simulation-choice" data-workflow="${escapeHtml(workflow.id)}">
+    <div><h3>${escapeHtml(meta.title || workflow.label)}</h3><p>${escapeHtml(meta.summary)}</p></div>
+    <button type="button" data-configure-workflow="${escapeHtml(workflow.id)}" aria-label="Add ${escapeHtml(meta.title || workflow.label)}" ${canConfigure ? "" : "disabled"}>Add</button></article>`;
   return `
     <article class="simulation-card" data-workflow="${escapeHtml(workflow.id)}">
       <div class="simulation-card-body">

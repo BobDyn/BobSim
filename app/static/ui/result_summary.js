@@ -35,7 +35,7 @@
     host.classList.add('result-summary');
     host.innerHTML = `<div class="result-basis"><span>${esc(models.join(' / '))}</span></div>
       <nav class="result-groups" data-groups aria-label="Result groups"></nav>
-      <div class="result-summary-heading"><strong>${cases.length>1?esc(cases.length+' vehicles · '+base.label+' reference'):esc(base.label)}</strong><label ${options.externalCondition?'hidden':''}>Operating condition<select data-condition aria-label="Result operating condition">${contexts.map(s=>`<option value="${esc(s)}">${esc(contextLabel(s))}</option>`).join('') || '<option value="summary">Report summary</option>'}</select></label></div>
+      <div class="result-summary-heading"><strong>${cases.length>1?esc(cases.length+' vehicles · '+base.label+' reference'):esc(base.label)}</strong><label ${options.externalCondition||contexts.length<2?'hidden':''}>Operating condition<select data-condition aria-label="Result operating condition">${contexts.map(s=>`<option value="${esc(s)}">${esc(contextLabel(s))}</option>`).join('') || '<option value="summary">Report summary</option>'}</select></label></div>
       <div class="result-key-values" data-values></div><section class="result-definition" data-inspect hidden></section>
       <details data-method><summary>Method &amp; correlation</summary>${cases.map(c=>{
         const m=c.results.method;
