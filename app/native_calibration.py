@@ -39,6 +39,9 @@ def assignments(prefix: str, values) -> dict:
 def vehicle_overrides(vehicle: dict, manifest: dict, root: Path) -> dict:
     """Convert relevant setup inputs, rejecting setters absent from the contract."""
     kind = manifest["identity"]["kind"]
+    if kind == "maneuver" and "pTransmission" in vehicle.get("powertrain", {}):
+        raise ValueError("Scheduled gears require a vehicle-specific VehicleSim build. "
+                         "The reusable native binary has a fixed transmission.")
     requested = {}
     for side in ("front", "rear"):
         if kind.startswith("knc-") and kind.split("-")[1] != side:

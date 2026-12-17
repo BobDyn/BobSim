@@ -122,6 +122,7 @@ def project_vehicle_yaml(
         **shared,
         max_drive_power=powertrain.peak_power_w,
         max_drive_force=powertrain.peak_drive_force_n,
+        drive_envelope=powertrain.drive_envelope,
         max_drive_speed=powertrain.maximum_vehicle_speed_mps,
         drive_distribution_front=0.0,
         brake_distribution_front=brake_distribution_front,
