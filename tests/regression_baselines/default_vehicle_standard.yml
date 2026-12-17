@@ -2,7 +2,7 @@ schema: bobsim.regression.baseline.v1
 name: default_vehicle_standard
 description: Default vehicle StandardSim baseline metrics from fresh Docker-generated reports.
 provenance:
-  boblib_commit: 342c36ca448d69ead3977247df957047cb3e8396
+  boblib_commit: a6b69e34a915cc475f1799ee7c437a5c61a639da
   simulation_inputs_digest: ff5434b1cf93a7148a91b4bcc3d5cc56e87f959548971b4166926492e3409776
 refresh:
   make_targets:
