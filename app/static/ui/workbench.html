@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BobSim · Component workbench</title>
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/ui/forms.css">
+  <link rel="stylesheet" href="/static/ui/result_header.css">
+  <link rel="stylesheet" href="/static/ui/result_summary.css">
+  <link rel="stylesheet" href="/static/ui/result_plot.css">
+    <link rel="stylesheet" href="/static/ui/result_chart.css">
+  <link rel="stylesheet" href="/static/ui/study_progress.css">
+  <link rel="stylesheet" href="/static/study_workspace.css">
+  <link rel="stylesheet" href="/static/ui/workbench.css">
+</head>
+<body>
+  <main class="workbench">
+    <header>
+      <div><h1>Analysis setup</h1><p>Shared components · Fixture data</p></div>
+      <button id="theme" type="button">Light mode</button>
+    </header>
+    <nav class="workbench-controls" aria-label="Preview controls">
+      <label>Analysis<select id="example"><option value="four-post">Four Post</option><option value="response">Transient response</option><option value="ggv">GGV</option><option value="ymd">YMD</option></select></label>
+      <label>State<select id="preview-state"><option value="default">Default</option><option value="disabled">Running / disabled</option><option value="invalid">Invalid input</option></select></label>
+    </nav>
+    <section class="workbench-panel">
+      <div class="workbench-title"><h2 id="title"></h2><button id="validate" type="button">Validate inputs</button></div>
+      <form id="preview" class="analysis-setup" novalidate></form>
+      <p id="status" role="status" aria-live="polite"></p>
+    </section>
+    <section class="workbench-panel" id="progress-preview" aria-label="Run progress"></section>
+    <section class="workbench-panel" id="run-preview" aria-label="Run review"></section>
+    <section class="workbench-panel" id="results-preview" aria-label="Result controls"></section>
+    <section class="workbench-panel" id="summary-preview" aria-label="Standard results"></section>
+    <section class="workbench-panel" id="chart-preview" aria-label="Interactive plot"></section>
+    <section class="workbench-panel" id="metrics-preview" aria-label="Metrics"></section>
+    <details><summary>Field definitions</summary><pre id="definitions"></pre></details>
+  </main>
+  <script src="/static/ui/forms.js"></script>
+  <script src="/static/ui/result_header.js"></script>
+  <script src="/static/ui/result_plot.js"></script>
+    <script src="/static/result_assets.js"></script>
+    <script src="/static/ui/plot_camera.js"></script>
+    <script src="/static/ui/envelope_plot.js"></script>
+    <script src="/static/ui/envelope_surface.js"></script>
+    <script src="/static/ui/result_chart.js"></script>
+    <script src="/static/ui/result_metrics.js"></script>
+    <script src="/static/ui/result_catalog.js"></script>
+    <script src="/static/ui/result_summary.js"></script>
+    <script src="/static/ui/workbench_results.js"></script>
+  <script src="/static/ui/study_progress.js"></script>
+  <script src="/static/ui/study_run.js"></script>
+  <script src="/static/ui/workbench_run.js"></script>
+  <script src="/static/analyses/native_ymd.js"></script>
+  <script src="/static/ui/workbench.js"></script>
+</body>
+</html>

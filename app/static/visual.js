@@ -905,7 +905,7 @@
             if (!style) continue;
             scene.point(a, f, pa);
             scene.point(b, f, pb);
-            this.cylinder(this.links, pa, pb, style.rgb, style.radius);
+            this.cylinder(this.links, pa, pb, this.linkInk(style.rgb), style.radius);
           }
         }
       }
@@ -931,7 +931,7 @@
           const axle = unit(vb, [0, 1, 0]);
           const ez = unit(cross(ex, axle), [0, 0, 1]);
           const faces = [-1, 1].map(sign => add(pa, scale(axle, sign * tire.width / 2)));
-          this.cylinder(this.tires, faces[0], faces[1], [0.1, 0.1, 0.1], tire.radius, 0.6);
+          this.cylinder(this.tires, faces[0], faces[1], this.palette().dark ? [0.42, 0.45, 0.5] : [0.1, 0.1, 0.1], tire.radius, 0.6);
           this.cylinder(this.rims, add(pa, scale(axle, -tire.width*0.45)),
             add(pa, scale(axle, tire.width*0.45)), [0.8, 0.8, 0.8], tire.radius*0.6, 0.6);
           if (Number.isInteger(tire.spin_slot)) {
@@ -1034,11 +1034,31 @@
     }
 
     backdrop() {
-      return [1, 1, 1];
+      return this.palette().background;
     }
 
     gridInk() {
-      return [[0.86, 0.86, 0.86], [0.73, 0.73, 0.73]];
+      const palette = this.palette();
+      return [palette.grid, palette.majorGrid];
+    }
+
+    palette() {
+      const dark = document.body.classList.contains('dark');
+      if (!this._palette || this._palette.dark !== dark) {
+        const style = getComputedStyle(this.canvas);
+        const color = name => hexToRgb(style.getPropertyValue(name).trim());
+        this._palette = {dark, background:color('--surface-2'), grid:color('--line'), majorGrid:color('--muted')};
+      }
+      return this._palette;
+    }
+
+    linkInk(rgb) {
+      // Neutral links need contrast against the dark road; keep group hues intact.
+      if (this.palette().dark && Math.max(...rgb) - Math.min(...rgb) < 0.02) {
+        const value = 0.85 - Math.max(...rgb) * 0.35;
+        return [value, value, value];
+      }
+      return rgb;
     }
 
     tick(wallMs) {
@@ -1050,8 +1070,16 @@
         if (this.simTime > end) this.simTime = scene.time[0];
       }
       this._lastWall = wallMs;
-      this.render();
-      if (this.onTick) this.onTick(this.simTime);
+      const key = () => JSON.stringify([this.simTime, this.pose, this.layers, this.follow,
+        this.canvas.clientWidth, this.canvas.clientHeight, window.devicePixelRatio,
+        document.body.classList.contains('dark')]);
+      if (this._tickScene !== scene || this._tickKey !== key()) {
+        this.render();
+        // Following a moving car can change the camera during render.
+        this._tickKey = key();
+        this._tickScene = scene;
+        if (this.onTick) this.onTick(this.simTime);
+      }
     }
   }
 

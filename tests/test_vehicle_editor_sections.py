@@ -31,7 +31,8 @@ def test_aero_and_powertrain_editors_preserve_fields() -> None:
     for name in ("AERO_MAPS", "POWERTRAIN_SUBSYSTEMS"):
         start = source.index(f"const {name} = [")
         helpers.append(source[start:source.index("\n];", start) + 3])
-    script = "\n".join(helpers) + r'''
+    forms = (Path(__file__).parents[1] / "app/static/ui/forms.js").read_text()
+    script = forms + "\n" + "\n".join(helpers) + r'''
 const assert = require('node:assert/strict');
 const localStorage = {getItem: () => null};
 const payload = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
@@ -86,8 +87,8 @@ assert(torque && torque[1].includes('T_peak'));
 const inertia = motor.match(/<details[^>]*><summary>Inertia<\/summary>(.*?)<\/details>/s);
 assert(inertia && inertia[1].includes('rotorJ'));
 const driveline = powertrainSubsystemFieldsHtml(sections.find(section => section.id === 'pDriveline'));
-assert(driveline.indexOf('diff_T_preload') < driveline.indexOf('<details'));
-assert(driveline.includes('<summary>Halfshafts</summary>'));
+assert(driveline.indexOf('diff_T_preload') < driveline.indexOf('<h3>Halfshafts</h3>'));
+assert(driveline.includes('<h3>Halfshafts</h3>'));
 '''
     subprocess.run(
         [node, "-e", script], input=json.dumps(app.config_payload("vehicle")),

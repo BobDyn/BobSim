@@ -10,16 +10,18 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from common.compute_budget import worker_budget
 from app.native_calibration import vehicle_overrides
 from app.native_knc import curves as knc_curves, metadata as knc_metadata
 from common import native_artifacts as artifacts
 
 
 
-def run(vehicle: dict, kind: str, settings: dict | None = None) -> dict:
+def run(vehicle: dict, kind: str, settings: dict | None = None, *, neutral_setup: bool = False) -> dict:
     """Run a fresh process with validated calibration and retained provenance."""
     selection = artifacts.architecture(vehicle)
     directory = artifacts.artifact_dir(selection, kind)
@@ -31,6 +33,10 @@ def run(vehicle: dict, kind: str, settings: dict | None = None) -> dict:
         raise ValueError("Binary does not match the selected architecture and current sources")
     overrides = vehicle_overrides(vehicle, manifest, artifacts.ROOT)
     settings = dict(settings or {})
+    if neutral_setup:
+        if kind not in {"knc-front", "knc-rear"}:
+            raise ValueError("Neutral spring setup requires an axle KnC rig")
+        settings.update(steerMagnitude=0.0, forceMagnitude=0.0, include_stabilizer=True)
     kinematics_only = settings.pop("kinematics_only", False)
     if not isinstance(kinematics_only, bool):
         raise ValueError("kinematics_only must be a boolean")
@@ -77,6 +83,9 @@ def run(vehicle: dict, kind: str, settings: dict | None = None) -> dict:
         if settings.keys() - allowed:
             raise ValueError("Unknown maneuver setting")
         overrides.update(settings)
+    if neutral_setup:
+        # The first second is an unloaded, stationary neutral plateau.
+        stop = 0.8
     if not math.isfinite(stop) or not 0 < stop <= (120 if kind == "maneuver" else 832):
         raise ValueError("Duration must be between 0 and 120 seconds")
     encoded = artifacts.validate_overrides(manifest, overrides)
@@ -87,6 +96,9 @@ def run(vehicle: dict, kind: str, settings: dict | None = None) -> dict:
                    "masses": [vehicle.get(key) for key in ("sprung_mass", "driver_mass")],
                    "wheel_centers": [vehicle[key]["suspension"]["wheel_center_m"] for key in ("front", "rear")],
                } if kind.startswith("knc-") else None}
+    if neutral_setup:
+        request["neutral_setup"] = True
+        request["evaluation_id"] = uuid4().hex  # Verify each new setup; never reuse a force result.
     key = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
     results = artifacts.ROOT / "app/user_data/results/native"
     result_dir = results / key
@@ -132,7 +144,7 @@ def run(vehicle: dict, kind: str, settings: dict | None = None) -> dict:
                   "csv": (result_dir / "signals.csv").relative_to(artifacts.ROOT).as_posix(),
                   "log": (result_dir / "run.log").relative_to(artifacts.ROOT).as_posix(),
                   "overrides": overrides}
-        if kind.startswith("knc-"):
+        if kind.startswith("knc-") and not neutral_setup:
             result["curves"] = knc_curves(rows, vehicle, side, traction=kind.endswith("-traction"))
         (work / "request.json").write_text(json.dumps(request, indent=2))
         (work / "vehicle.json").write_text(json.dumps(vehicle, indent=2))
@@ -154,7 +166,7 @@ def kinematic_curves_payload(vehicle: dict, sweep_m=None) -> dict:
                "available": True, "axles": {}, "warnings": [], "curve_meta": [], "x_axes": {},
                "sweep_m": [], "roll_deg": [], "steer_m": []}
     payload["curve_meta"] = knc_metadata()
-    with ThreadPoolExecutor(max_workers=3) as executor:
+    with ThreadPoolExecutor(max_workers=worker_budget(7, memory_per_worker=512 * 1024**2)["workers"]) as executor:
         pending = {side: executor.submit(run, vehicle, "knc-" + side, {"kinematics_only": True})
                    for side in ("front", "rear")}
         traction = executor.submit(run, vehicle, "knc-rear-traction", {"kinematics_only": True})

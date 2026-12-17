@@ -803,17 +803,50 @@ def test_python_output_migration_replaces_replay_and_keeps_custom_explorer(archi
     assert json.loads(path.read_text())[0]["output_defaults_initialized"]
 
 
-def test_modelica_archive_automatically_captures_and_preserves_failed_visualization(archive_workspace, monkeypatch):
+@pytest.mark.parametrize("error_type", [ValueError, TypeError])
+def test_modelica_archive_automatically_captures_and_preserves_failed_visualization(
+        archive_workspace, monkeypatch, error_type):
     from dataclasses import replace
     from visualization import saved_modelica
     monkeypatch.setattr(app, "WORKFLOWS", (replace(app.WORKFLOWS[0], engine="BobLib"),))
     seen = []
     def capture(directory, *, root):
         seen.append((directory, root))
-        raise ValueError("Missing geometry in the saved run")
+        raise error_type("Missing geometry in the saved run")
     monkeypatch.setattr(saved_modelica, "capture_saved", capture)
     saved = app.save_active_results("study")["saved"]
     assert seen[0][1] == archive_workspace[0]
     assert seen[0][0].name == saved["id"]
     assert saved["animation"] == {"status": "failed", "error": "Missing geometry in the saved run"}
     assert (archive_workspace[0] / saved["vehicle_snapshot"]).is_file()
+
+
+def test_explicit_batch_results_never_fall_back_to_workspace(linked_ggv_workspace):
+    import json
+    from app import data_services as data
+    _, _, lap, archive = linked_ggv_workspace
+    saved = archive()
+    items = json.loads((data._vehicle_workspace_dir() / 'simulations.json').read_text())
+    item = next(entry for entry in items if entry['id'] == lap['id'])
+    assert data._simulation_ggv_input(item, items, '', runs=[])['status'] == 'Unavailable'
+    assert data._simulation_ggv_input(item, items, '', runs=[saved])['status'] == 'Ready'
+    foreign = {**saved, 'simulation': {'id': 'another-source'}}
+    assert data._simulation_ggv_input(item, items, '', runs=[foreign])['status'] == 'Unavailable'
+
+
+def test_every_archive_includes_portable_metric_records(archive_workspace):
+    import json
+    root, _ = archive_workspace
+    saved = app.save_active_results('study')['saved']
+    artifact = next(f for f in saved['files'] if f['label'] == 'Study Metrics')
+    content = json.loads((root / artifact['path']).read_text())
+    assert content['schema'] == 'bobsim.study-metrics.v1'
+    assert content['workflow'] == 'study'
+    assert content['context']['analysis_settings']['simulation']['stop_time'] == 99
+    assert {s['label'] for s in content['sources']} >= {'vehicle_snapshot', 'config_snapshot'}
+    assert all(not s['file'].startswith('/') for s in content['sources'])
+    result_artifact = next(f for f in saved['files'] if f['label'] == 'Study Results')
+    results = json.loads((root / result_artifact['path']).read_text())
+    assert results['schema'] == 'bobsim.study-results.v1'
+    assert results['context'] == content['context']
+    assert results['method']['correlation']['status'] == 'not_assessed'

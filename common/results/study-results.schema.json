@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BobSim study results v1",
+  "description": "Scientific results, separate from physical channels and presentation. Numerical acceptance is distinct from measured correlation.",
+  "type": "object",
+  "required": ["schema", "workflow", "definitions", "results", "presentation", "method", "views", "context", "sources", "warnings"],
+  "properties": {
+    "schema": {"const": "bobsim.study-results.v1"},
+    "workflow": {"type": "string"},
+    "definitions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/definition"}},
+    "results": {"type": "array", "items": {"$ref": "#/$defs/observation"}},
+    "presentation": {"type": "object", "additionalProperties": {
+      "type": "object", "required": ["label", "group", "priority", "primary"],
+      "properties": {"label": {"type": "string"}, "group": {"type": "string"}, "priority": {"type": "integer"}, "primary": {"type": "boolean"}}
+    }},
+    "method": {
+      "type": "object", "required": ["label", "model", "basis", "interpretation", "assumptions", "correlation"],
+      "properties": {
+        "label": {"type": "string"}, "model": {"type": "object"}, "basis": {"type": "string"},
+        "interpretation": {"type": "string"}, "assumptions": {"type": "string"},
+        "correlation": {
+          "type": "object", "required": ["status", "label", "observable", "match_conditions"],
+          "properties": {
+            "status": {"const": "not_assessed"}, "label": {"type": "string"}, "observable": {"type": "string"},
+            "match_conditions": {"type": "array", "items": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "views": {"type": "array", "items": {
+      "type": "object", "required": ["definition", "presentation", "source", "axis_metadata"],
+      "properties": {
+        "definition": {"$ref": "#/$defs/definition"},
+        "presentation": {"type": "object", "required": ["label", "group"],
+          "properties": {"label": {"type": "string"}, "group": {"type": "string"}}},
+        "conditions": {"type": "object", "additionalProperties": {"type": ["number", "string", "boolean"]}},
+        "axis_metadata": {"type": "string"},
+        "source": {"type": "object", "required": ["kind", "page"],
+          "properties": {"kind": {"const": "report_page"}, "page": {"type": "string", "minLength": 1}}}
+      }
+    }},
+    "context": {"type": "object"},
+    "sources": {"type": "array", "items": {"type": "object"}},
+    "warnings": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "definition": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "units", "description", "dimensions", "calculation", "calculation_version", "status", "version"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["scalar", "curve", "surface"]},
+        "units": {"type": "string"},
+        "description": {"type": "string", "minLength": 1},
+        "dimensions": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "calculation": {"type": "string", "minLength": 1},
+        "calculation_version": {"type": "integer", "minimum": 1},
+        "status": {"enum": ["registered", "producer_defined", "user_defined"]},
+        "version": {"type": "integer", "minimum": 1}
+      }
+    },
+    "observation": {
+      "type": "object",
+      "required": ["id", "definition", "name", "value", "units", "scope", "conditions", "availability", "validation", "source", "reason", "frame", "reference_point", "sign_convention", "method"],
+      "properties": {
+        "id": {"type": "string"}, "definition": {"type": "string"}, "name": {"type": "string"},
+        "value": {"type": ["number", "string", "boolean", "null"]},
+        "units": {"type": "string"}, "scope": {"type": "string"}, "reason": {"type": "string"},
+        "frame": {"type": "string"}, "reference_point": {"type": "string"},
+        "sign_convention": {"type": "string"}, "method": {"type": "string"},
+        "conditions": {"type": "object", "additionalProperties": {"type": ["number", "string", "boolean"]}},
+        "availability": {"enum": ["available", "unavailable"]},
+        "validation": {"enum": ["unassessed", "source_acceptance", "source_feasibility", "rejected"]},
+        "source": {"type": ["string", "array"], "items": {"type": "string"}}
+      },
+      "allOf": [
+        {"if": {"properties": {"availability": {"const": "available"}}}, "then": {"properties": {"value": {"not": {"type": "null"}}}}},
+        {"if": {"properties": {"availability": {"const": "unavailable"}}}, "then": {"properties": {"value": {"type": "null"}}}},
+        {"if": {"properties": {"validation": {"const": "rejected"}}}, "then": {"properties": {"availability": {"const": "unavailable"}}}}
+      ]
+    }
+  }
+}
