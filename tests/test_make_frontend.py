@@ -19,7 +19,7 @@ pytestmark = pytest.mark.skipif(
 
 def dry_run(*args: str) -> str:
     result = subprocess.run(
-        ['make', '--no-print-directory', '-n', *args, 'FRONTEND_OWNER=1000:1000'],
+        ['make', '--no-print-directory', '-n', *args],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -36,7 +36,7 @@ def test_docker_mode_builds_in_the_node_container() -> None:
     assert 'docker run --rm' in out
     assert '@sha256:' in out, 'the Node image must be pinned by digest'
     assert '--outDir /workspace/app/static/dist' in out
-    assert 'chown -R 1000:1000 /workspace/app/static/dist' in out
+    assert '--user ' in out, 'the container must write as your user'
     # The host's node_modules can hold packages for another platform.
     assert 'npm --prefix frontend' not in out
     assert '--exclude=./node_modules' in out
@@ -49,9 +49,8 @@ def test_app_builds_the_frontend_in_docker_mode() -> None:
     assert 'npm --prefix frontend' not in out
 
 
-@pytest.mark.parametrize('override', ['RUN=', 'FRONTEND_DOCKER='])
-def test_host_mode_uses_host_npm(override: str) -> None:
-    out = dry_run('frontend-build', 'RUN=compose-run', override)
+def test_host_mode_uses_host_npm() -> None:
+    out = dry_run('frontend-build', 'RUN=')
 
     assert 'npm --prefix frontend run build' in out
     assert 'docker run' not in out

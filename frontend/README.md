@@ -7,11 +7,8 @@ progress and results retain the existing controllers and shared components.
 ## Development
 
 `make frontend-build` runs npm in a pinned Node 22 container by default, so
-Docker is the only tool it needs. It builds from a copy of `frontend/` and
-writes only `app/static/dist`, as your user. The host's
-`frontend/node_modules` is not touched, so a macOS or Windows host keeps its
-own native packages. `FRONTEND_DOCKER_FLAGS` passes extra `docker run`
-options, for example a proxy.
+Docker is the only tool it needs. It does not touch the host's
+`frontend/node_modules`.
 
 Node 22.12 or newer and Python 3 are needed to work on the frontend on the
 host, and for the Playwright tests:
