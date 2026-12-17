@@ -35,11 +35,17 @@ def footprint(course, xy, heading, hubs, wheels):
 
 def evaluate(course, path, output):
     """Return the stripe-to-stripe trajectory and estimated pass criteria for this vehicle."""
-    z = np.load(path)
-    crossings = z["cross"]
+    with np.load(path) as z:
+        return evaluate_lap(course, z, z["cross"], output)
+
+
+def evaluate_lap(course, z, crossings, output=None):
+    """Measure one interval, optionally exporting its telemetry and the full command stream."""
     if len(crossings) != 2 or crossings[1] <= crossings[0]:
         raise ValueError("Expected two consecutive timing crossings")
     i, j = int(np.floor(crossings[0] * 120)), int(np.ceil(crossings[1] * 120))
+    if i < 1 or j >= len(z["raw"]) or j <= i:
+        raise ValueError("Timing crossings outside the command stream")
     start = crossings[0] - i / 120
     duration = float(np.diff(crossings)[0])
     r = z["raw"][i : j + 1]
@@ -71,33 +77,34 @@ def evaluate(course, path, output):
     timestamps = np.arange(len(r)) / 120 - start
     dist = np.r_[0, norm(np.diff(xy, axis=0)).cumsum()]
     dist -= np.interp(0, timestamps, dist)
-    columns = [
-        "time_s",
-        "distance_m",
-        "plan_x_m",
-        "plan_y_m",
-        "throttle",
-        "brake",
-        "steering_request_rad",
-        "gap_m_capped_at_5",
-        *z["output_names"],
-    ]
-    np.savetxt(
-        output / "telemetry.csv",
-        np.c_[timestamps, dist, xy, u, margin, r],
-        delimiter=",",
-        header=",".join('"' + c + '"' for c in columns),
-        comments="",
-        fmt="%.12g",
-    )
-    np.savetxt(
-        output / "commands.csv",
-        np.c_[np.arange(1, len(z["raw"])) / 120, z["commands"]],
-        delimiter=",",
-        header="sim_s,accelerator,brake,steer_rad",
-        comments="",
-        fmt="%.17g",
-    )
+    if output is not None:
+        columns = [
+            "time_s",
+            "distance_m",
+            "plan_x_m",
+            "plan_y_m",
+            "throttle",
+            "brake",
+            "steering_request_rad",
+            "gap_m_capped_at_5",
+            *z["output_names"],
+        ]
+        np.savetxt(
+            output / "telemetry.csv",
+            np.c_[timestamps, dist, xy, u, margin, r],
+            delimiter=",",
+            header=",".join('"' + c + '"' for c in columns),
+            comments="",
+            fmt="%.12g",
+        )
+        np.savetxt(
+            output / "commands.csv",
+            np.c_[np.arange(1, len(z["raw"])) / 120, z["commands"]],
+            delimiter=",",
+            header="sim_s,accelerator,brake,steer_rad",
+            comments="",
+            fmt="%.17g",
+        )
     return dict(
         clean=bool(margin.min() > 0 and wrong == 0),
         lap_s=duration,
