@@ -32,6 +32,7 @@ def test_periodic_line(tmp_path: Path) -> None:
     optimize(geometry, tmp_path / "line.npz")
     with np.load(tmp_path / "line.npz") as line:
         assert line["gap"].min() > 1.2
+        assert str(line["course_sha256"]) == geometry.sha256
         assert np.linalg.norm(line["p"][0] - line["p"][-1]) < 0.3
     track["closed"] = False
     course.write_text(json.dumps(track))

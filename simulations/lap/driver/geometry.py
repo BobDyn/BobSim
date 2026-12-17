@@ -1,6 +1,7 @@
 """Geometry utilities in the BobSim horizontal frame, x forward and y left."""
 
 from pathlib import Path
+import hashlib
 import numpy as np
 import json
 from scipy.spatial import cKDTree
@@ -53,7 +54,9 @@ class Course:
     """Independent cone markers, nominal progress guide and finite timing stripe."""
 
     def __init__(self, path: Path):
-        track = json.loads(path.read_text())
+        source = path.read_bytes()
+        self.sha256 = hashlib.sha256(source).hexdigest()
+        track = json.loads(source)
         if (
             track.get("schema") != "bobdil.markers.v1"
             or not track.get("closed")
