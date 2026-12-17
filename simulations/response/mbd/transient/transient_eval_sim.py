@@ -215,10 +215,18 @@ class TransientEvalSim:
                 "overshoot_pct": np.nan,
             }
 
-        n_tail = min(20, len(t))
-
-        steer_ss = np.mean(steer[-n_tail:])
-        response_ss = np.mean(response[-n_tail:])
+        from simulations.response.mbd.measurement import window_statistics
+        duration = self.config.get("simulation", {}).get("measurement_window_s")
+        diagnostics = {}
+        if duration is None:
+            steer_ss = np.mean(steer[-20:])
+            response_ss = np.mean(response[-20:])
+        else:
+            steer_ss = window_statistics(t, steer, float(duration))["mean"]
+            stats = window_statistics(t, response, float(duration))
+            response_ss = stats["mean"]
+            diagnostics = {"measurement_duration_s": float(duration),
+                           "response_std": stats["std"], "response_drift_per_s": stats["slope"]}
 
         steer_50_time = self._first_threshold_time(t, steer, 0.5 * steer_ss)
         response_90_time = self._first_threshold_time(t, response, 0.9 * response_ss)
@@ -257,6 +265,7 @@ class TransientEvalSim:
         )
 
         return {
+            **diagnostics,
             "steer_ss": float(steer_ss),
             "response_ss": float(response_ss),
             "response_peak": response_peak,

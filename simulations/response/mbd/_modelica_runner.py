@@ -581,6 +581,16 @@ class ModelicaRunner:
         runtime = _runtime_identity(self.exe_path, env)
         runtime["requested_options"] = _requested_runtime_options(cmd)
         manifest.update(command=cmd, runtime=runtime)
+        if mode == "steady":
+            manifest["effective_parameters"] = {
+                name: plan.written.get(name, var.start)
+                for name, var in self.init_variables().items()
+                if var.causality == "parameter" and (var.start is not None or name in plan.written)
+            }
+            manifest["input_sha256"] = {
+                path.name: _runtime_digest(path.as_posix(), (path.stat().st_size, path.stat().st_mtime_ns))
+                for path in (self.exe_path, self.init_xml, override_file)
+            }
         self._write_run_manifest(manifest_file, manifest)
         timeout_s = self._timeout_seconds(case)
 
@@ -686,6 +696,7 @@ class ModelicaRunner:
                 **run_record,
                 "status": "succeeded",
                 "termination": termination,
+                "measurement": extracted.get("_measurement"),
                 "ended_at": time.time(),
                 "overrides": plan.manifest(override_sha256, readback),
                 "damper_curves": damper_provenance,
@@ -907,7 +918,25 @@ class ModelicaRunner:
 
             return out
 
-        if mode in {"steady", "last"}:
+        if mode == "steady":
+            from simulations.response.mbd.measurement import window_statistics
+
+            if "time" not in data.columns:
+                raise ValueError("A physical-time measurement requires a time column.")
+            duration = float(self.simulation.get("measurement_window_s", 0.5))
+            diagnostics = {}
+            for signal in signals:
+                stats = window_statistics(time, data[signal].to_numpy(), duration)
+                diagnostics[signal] = stats
+                # Discrete acceptance and termination signals retain their final state.
+                out[signal] = (float(data[signal].iloc[-1]) if
+                               signal.startswith("steadyState") or signal == "terminationStatus"
+                               else stats["mean"])
+            out["_measurement"] = {"duration_s": duration, "end_time": float(time[-1]),
+                                   "signals": diagnostics}
+            return out
+
+        if mode == "last":
             for signal in signals:
                 if signal not in data.columns:
                     raise KeyError(f"Signal not found in result CSV: {signal}")

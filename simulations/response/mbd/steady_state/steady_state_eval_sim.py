@@ -403,7 +403,7 @@ class SteadyStateEvalSim:
 
         results = self.runner.run(
             signals=STEADY_STATE_EVAL_SIGNALS,
-            mode="last",
+            mode="steady" if "measurement_window_s" in self.config.get("simulation", {}) else "last",
             cases=cases,
             execution=self.config.get("execution", {}),
         )
