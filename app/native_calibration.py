@@ -45,16 +45,17 @@ def vehicle_overrides(vehicle: dict, manifest: dict, root: Path) -> dict:
         data = vehicle[side]
         prefix = f"pVehicle.chassis.{side}Axle"
         arch = generator.ARCHITECTURES[vehicle["architecture"][side]]
+        actuation = generator._axle_assignments(side, data, arch)
         for suffix, values in (
             ("geometry", generator._wishbone_assignments(side, data)),
             ("steering", generator._rack_assignments(side, data)),
             ("tire.wheel.geometry", generator._wheel_assignments(side, data)),
-            ("actuation", generator._axle_assignments(side, data, arch)),
+            ("actuation", actuation),
             ("tire.wheel.vertical", generator._tire_z_assignments(side, data)),
         ):
             requested.update(assignments(prefix + "." + suffix, values))
         for curve in ("spring", "damper"):
-            rows = data["actuation"]["shock"][curve + "_table"]["table"]
+            rows = dict(actuation)[curve + "Table"].rows
             if len(rows) > 64:
                 raise ValueError(f"{side} {curve} curve exceeds the binary's 64-point capacity")
             requested[prefix + f".actuation.{curve}Points"] = len(rows)
