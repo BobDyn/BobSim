@@ -663,12 +663,49 @@ binaries-release: binaries-build
 	$(MAKE) binaries-publish
 
 # Node is a development/build dependency; packaged apps serve static assets.
+#
+# With Docker (the default, RUN set), frontend-build runs npm in a pinned Node
+# container, so the host needs no Node. It builds from a copy of frontend/ in
+# the container, so the host's frontend/node_modules is not touched. A macOS or
+# Windows host keeps its own native packages. Only app/static/dist is written,
+# and it is given back to your user. A named volume keeps the npm cache.
+# RUN= or FRONTEND_DOCKER= uses the host's npm, as before. frontend-test always
+# uses the host's npm, because the Playwright browsers are installed there.
+# To move the image, pull the tag and copy
+# `docker image inspect --format '{{index .RepoDigests 0}}'`.
+FRONTEND_NODE_IMAGE ?= node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+FRONTEND_DOCKER ?= $(if $(RUN),1,)
+FRONTEND_NPM_CACHE_VOLUME ?= bobsim-npm-cache
+# Extra `docker run` options, for example a proxy: FRONTEND_DOCKER_FLAGS='-e HTTPS_PROXY'.
+FRONTEND_DOCKER_FLAGS ?=
+ifeq ($(OS),Windows_NT)
+FRONTEND_OWNER :=
+else
+FRONTEND_OWNER = $(shell id -u):$(shell id -g)
+endif
+FRONTEND_DOCKER_BUILD = docker run --rm \
+	-v "$(CURDIR)":/workspace \
+	-v $(FRONTEND_NPM_CACHE_VOLUME):/root/.npm -e npm_config_update_notifier=false \
+	$(FRONTEND_DOCKER_FLAGS) $(FRONTEND_NODE_IMAGE) \
+	sh -ec 'mkdir /build; \
+		tar -C /workspace/frontend --exclude=./node_modules --exclude=./test-results --exclude=./playwright-report -cf - . | tar -C /build -xf -; \
+		cd /build; \
+		npm ci --ignore-scripts --no-audit --no-fund; \
+		npm run build -- --outDir /workspace/app/static/dist --emptyOutDir; \
+		$(if $(FRONTEND_OWNER),chown -R $(FRONTEND_OWNER) /workspace/app/static/dist,true)'
+
 .PHONY: frontend-build frontend-test
 frontend/node_modules/.package-lock.json: frontend/package.json frontend/package-lock.json
 	npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
 
+ifeq ($(FRONTEND_DOCKER),1)
+frontend-build:
+	$(FRONTEND_DOCKER_BUILD)
+else
 frontend-build: frontend/node_modules/.package-lock.json
 	npm --prefix frontend run build
+endif
 
-frontend-test: frontend-build
+frontend-test: frontend/node_modules/.package-lock.json
+	npm --prefix frontend run build
 	npm --prefix frontend test -- --update-snapshots=none
