@@ -32,7 +32,7 @@
     const data = await api('');
     if(version !== epoch) return {sources:[], runs:[]};
     sources = data.sources;
-    data.runs = data.runs.filter(r => context?.operating_points?.run_ids.includes(r.id));
+    data.runs = data.runs.filter(r => context?.operating_points?.run_ids?.includes(r.id));
     if (!data.sources.length) error(new Error('No compiled DAE model registered.'));
     return data;
   }
@@ -164,13 +164,15 @@
     dialog.hidden = false;
     dialog.classList.toggle('analysis-shell', view === 'settings');
     $('op-title').hidden = view === 'results';
-    $('op-title').textContent = view === 'settings' ? 'YMD · Setup' : 'YMD';
+    $('op-title').textContent = 'YMD';
+    $('op-status').hidden=view==='settings';
+    dialog.querySelector('.op-provenance').hidden=view==='settings';
     for(const selector of ['#op-result-summary','#op-result-details','#op-plot-navigation-host','.op-results-toolbar','.op-workspace','#op-progress','#op-status'])dialog.querySelector(selector).hidden=view==='settings';
     dialog.querySelector('.op-head').hidden=view==='results';
     dialog.querySelector('.op-result-workspace').hidden=view==='settings';
     $('op-generation').hidden=view!=='settings';
     $('op-results-link').hidden=true;
-    if (context?.id === study.id && !loading && $('op-settings-form').hasChildNodes()) {
+    if (view !== 'settings' && context?.id === study.id && !loading && $('op-settings-form').hasChildNodes()) {
       context = study;
       await catalog();
       if(presentation.runId && presentation.runId!==run?.id)await load(presentation.runId);
@@ -190,8 +192,8 @@
     if(version !== epoch) return;
     const saved=preference();
     mode=saved.mode==='3d'?'3d':'2d';
-    $('op-settings-form').innerHTML = BobSimForms.context([['Vehicle scope','Separate compiled calibration'],['Study variants','Excluded · vehicle binding is not available']])+BobSimForms.analysis(BobSimNativeYmd.fields(study.operating_points, sources));
-    if(data.runs.length) await load(data.runs.some(r=>r.id===presentation.runId)?presentation.runId:data.runs.some(r=>r.id===saved.run)?saved.run:data.runs[0].id);
+    $('op-settings-form').innerHTML = BobSimForms.context([['Vehicle scope','Registered compiled vehicle · Study variants not applied']])+BobSimForms.analysis(BobSimNativeYmd.fields(study.operating_points, sources));
+    if(view!=='settings' && data.runs.length) await load(data.runs.some(r=>r.id===presentation.runId)?presentation.runId:data.runs.some(r=>r.id===saved.run)?saved.run:data.runs[0].id);
     window.BobSimStudies?.updateRunState();
   }
   let saving = Promise.resolve();

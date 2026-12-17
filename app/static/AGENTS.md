@@ -2,6 +2,12 @@
 
 Read `app/README.md` for module ownership before changing the UI.
 
+- Migrated React controls live in `frontend/`; follow `frontend/AGENTS.md` and
+  extend those components instead of restoring their removed vanilla renderers.
+  Study setup and Run Study own React subtrees with explicit mount/update/dispose
+  lifecycle. Keep the main setup view to baseline/sweep and simulation controls;
+  disclose variant management. Do not restore a duplicate selection tree.
+
 - Use `ui/forms.js` for scalar inputs, editable numeric lists, value collection,
   field sections, and analysis setup forms. Extend this shared implementation
   when another screen needs the same behavior; do not copy its markup or parser.
