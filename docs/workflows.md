@@ -333,3 +333,18 @@ binary's validated setter contract. Derived values and structural choices are
 not independent setters. Spring/damper tables retain the existing 64-point
 capacity; increasing capacity or changing suspension/brake topology requires a
 new build. Quasi-static rigs intentionally omit dynamic inertia/damping effects.
+
+### Physical-time measurements
+
+The steady-state and transient step studies accept a positive
+`simulation.measurement_window_s` in seconds. A steady-state window of 0.5 s
+or a step-response window of 0.1 s integrates each piecewise-linear channel
+over that duration. The final sample defines the end of the window. A
+duplicate event time uses the last sample. Incomplete windows fail the case.
+
+The steady-state run manifest includes the window, channel extrema, standard
+deviation, slope, parameter values and input digests. The final discrete
+acceptance flag and Modelica termination event determine eligibility. The
+step-channel metrics include the window duration, response spread and drift.
+Omitting the setting preserves the calibrated final-value and 20-sample
+protocols used by the existing regression reports.
