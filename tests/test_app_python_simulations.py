@@ -24,7 +24,8 @@ def test_python_workflows_do_not_require_openmodelica(monkeypatch):
         assert not payload["requires_mbd"]
         assert payload["model"]["engine"] == "DynPy"
         assert payload["model"]["model_dofs"]
-    from app import native_response
+    from app import native_preparation, native_response
+    monkeypatch.setattr(native_preparation, "missing", lambda *_: [])
     monkeypatch.setattr(native_response, "unavailable_reason", lambda vehicle: "")
     assert app.workflow_available(next(w for w in app.WORKFLOWS if w.id == "transient"))
 

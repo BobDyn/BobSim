@@ -15,7 +15,7 @@ class JobStore:
         self._max_log_chars = max_log_chars
         self._lock = threading.Lock()
         self._jobs: dict[str, dict[str, Any]] = {}
-        self._processes: dict[str, subprocess.Popen[str]] = {}
+        self._processes: dict[str, dict[str, subprocess.Popen[str]]] = {}
 
     def create(self, action_id: str, label: str, argv: list[str]) -> dict[str, Any]:
         job_id = uuid.uuid4().hex[:10]
@@ -72,19 +72,21 @@ class JobStore:
                 return dict(job)
             if not job["cancellable"]:
                 raise ValueError("This run has finished computing and is saving its results.")
-            process = self._processes.get(job_id)
-            if process is not None:
+            for process in self._processes.get(job_id, {}).values():
                 self._stop_process(process)
             job["cancel_requested"] = True
             job["log"] = (job["log"] + "\nCancellation requested.\n")[-self._max_log_chars:]
             return dict(job)
 
-    def set_process(self, job_id: str, process: subprocess.Popen[str] | None) -> None:
+    def set_process(self, job_id: str, process: subprocess.Popen[str] | None, *, slot: str = "main") -> None:
         with self._lock:
             if process is None:
-                self._processes.pop(job_id, None)
+                processes = self._processes.get(job_id, {})
+                processes.pop(slot, None)
+                if not processes:
+                    self._processes.pop(job_id, None)
             else:
-                self._processes[job_id] = process
+                self._processes.setdefault(job_id, {})[slot] = process
                 if self._jobs[job_id]["cancel_requested"]:
                     self._stop_process(process)
 

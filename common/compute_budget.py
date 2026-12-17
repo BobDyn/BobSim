@@ -44,16 +44,8 @@ def available_memory() -> int | None:
     return None
 
 
-def worker_budget(tasks: int, *, memory_per_worker: int = 1536 * 1024**2) -> dict:
-    """Reserve two CPU threads and 2 GiB for interactive work; cap nested pools.
-
-    Parameters
-    ----------
-    tasks : int
-        Independent work items currently available.
-    memory_per_worker : int
-        Conservative estimated peak working set per item, in bytes.
-    """
+def available_cpus() -> int:
+    """Read the process CPU limit, including affinity and cgroup quotas."""
     cpus = (getattr(os, 'process_cpu_count', os.cpu_count)() or 1)
     try:
         cpus = min(cpus, len(os.sched_getaffinity(0)))
@@ -65,6 +57,20 @@ def worker_budget(tasks: int, *, memory_per_worker: int = 1536 * 1024**2) -> dic
             cpus = min(cpus, max(1, int(quota) // int(period)))
     except (OSError, ValueError):
         pass
+    return cpus
+
+
+def worker_budget(tasks: int, *, memory_per_worker: int = 1536 * 1024**2) -> dict:
+    """Reserve two CPU threads and 2 GiB for interactive work; cap nested pools.
+
+    Parameters
+    ----------
+    tasks : int
+        Independent work items currently available.
+    memory_per_worker : int
+        Conservative estimated peak working set per item, in bytes.
+    """
+    cpus = available_cpus()
     available = available_memory()
     memory_slots = max(1, (available - 2 * GIB) // memory_per_worker) if available is not None else 1
     cap = max(1, int(os.environ.get('BOBSIM_MAX_WORKERS', '8')))

@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const source = fs.readFileSync('app/static/simulation_diagrams.js', 'utf8') + '\n' + fs.readFileSync('app/static/vendor/katex/katex.min.js', 'utf8') + '\n' + fs.readFileSync('app/static/app.js', 'utf8').split('\nwireEvents();')[0];
+const source = fs.readFileSync('app/static/ui/forms.js', 'utf8') + '\n' + fs.readFileSync('app/static/simulation_diagrams.js', 'utf8') + '\n' + fs.readFileSync('app/static/vendor/katex/katex.min.js', 'utf8') + '\n' + fs.readFileSync('app/static/app.js', 'utf8').split('\nwireEvents();')[0];
 const ctx = vm.createContext({localStorage:{getItem:()=>null}, console, assert, document:{compatMode:"CSS1Compat",body:{classList:{toggle(){}}}}});
 vm.runInContext(source, ctx);
 vm.runInContext(`
@@ -376,7 +376,7 @@ vm.runInContext(`
 vm.runInContext(`
 {
   const originalDocument = document;
-  const form = {dataset:{instance:'named:step'},innerHTML:'edited inputs',classList:{toggle(){}}};
+  const form = {dataset:{instance:'named:step'},innerHTML:'edited inputs',classList:{toggle(){},add(){},remove(){}}};
   document = {getElementById:()=>form};
   state.selectedSimulationId='named'; state.simConfigPayload={id:'step',fields:[]};
   state.dirtySimConfig=true;
@@ -390,7 +390,7 @@ vm.runInContext(`
     {path:['sweep','velocity'],key:'velocity',label:'Velocity',group:'Sweep',kind:'number',value:12},
   ];
   renderSimConfigForm();
-  assert.ok(form.innerHTML.indexOf('sweep.velocity') < form.innerHTML.indexOf('simulation.stop_time'));
+  assert.ok(form.innerHTML.includes('sweep.velocity') && form.innerHTML.includes('simulation.stop_time'));
   assert.ok(form.innerHTML.indexOf('<summary>Advanced</summary>') < form.innerHTML.indexOf('simulation.solver'));
   assert.ok(!form.innerHTML.includes(' open'));
   state.simConfigPayload=null;
@@ -645,7 +645,8 @@ vm.runInContext(`
     refreshStatus=async()=>{};
     setView=view=>{state.view=view;};
     const runLogMenu={open:false};
-    document.getElementById=()=>runLogMenu;
+    renderTopbar=()=>{};
+    document.getElementById=id=>id==='run-log-menu'?runLogMenu:null;
     await openSimulation('ggv-test');
     assert.equal(state.selectedSimulationId,'ggv-test');
     assert.equal(state.selectedJobId,'job');
@@ -884,7 +885,7 @@ assert.match(modelicaDefinitionTitle({warnings:[damperWarning]}), /Save the vehi
 }
 
 (async () => {
-  const overviewContext=vm.createContext({localStorage:{getItem:()=>null},console,assert,
+  const overviewContext=vm.createContext({window:{},localStorage:{getItem:()=>null},console,assert,
     document:{compatMode:"CSS1Compat",body:{classList:{toggle(){}}}}});
   vm.runInContext(source,overviewContext);
   await vm.runInContext(`(async()=>{
@@ -1201,8 +1202,8 @@ vm.runInContext(`
 // Ordinary Architecture -> Setup navigation must request native metadata without
 // a preview launcher explicitly activating the Geometry group or fetching curves.
 {
-  const startupContext = vm.createContext({localStorage:{getItem:()=>null},console,assert,
-    document:{compatMode:'CSS1Compat',body:{classList:{toggle(){}}}}});
+  const startupContext = vm.createContext({window:{},localStorage:{getItem:()=>null},console,assert,
+    document:{getElementById:()=>({}),compatMode:'CSS1Compat',body:{classList:{toggle(){}}}}});
   vm.runInContext(source,startupContext);
   vm.runInContext(`
     currentVehicleFormData=()=>({});

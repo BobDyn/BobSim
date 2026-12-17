@@ -176,3 +176,10 @@ not represent the full MF5.2 combined-slip envelope.
 
 Video export depends on browser recording support. Generated scenes are excluded
 from Git.
+
+Native operating points use `operating_point.py` to resolve geometry directly
+against the exported Modelica variable table. Only available native coordinates
+and orientations are displayed; absent geometry is reported. BobVis permits one
+sample only when the scene declares `render.static: true`, preserving ordinary
+trajectory validation. The operating-point view pauses playback and exposes
+camera controls alongside the named state table.

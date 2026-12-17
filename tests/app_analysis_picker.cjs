@@ -2,14 +2,14 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const source = fs.readFileSync('app/static/simulation_diagrams.js', 'utf8') + '\n' + fs.readFileSync('app/static/vendor/katex/katex.min.js', 'utf8') + '\n' + fs.readFileSync('app/static/app.js', 'utf8').split('\nwireEvents();')[0];
-const ctx = vm.createContext({localStorage:{getItem:()=>null}, console, assert,
-  document:{compatMode:"CSS1Compat",body:{classList:{toggle(){}}}}});
+const ctx = vm.createContext({window:{},localStorage:{getItem:()=>null}, console, assert,
+  document:{compatMode:"CSS1Compat",body:{append(dialog){assert.ok(dialog);},classList:{toggle(){}}}}});
 vm.runInContext(source, ctx);
 vm.runInContext(`
 (async () => {
   const nodes = new Map();
   const element = id => {
-    if (!nodes.has(id)) nodes.set(id, {open:false, textContent:'', innerHTML:'',
+    if (!nodes.has(id)) nodes.set(id, {classList:{toggle(){}},open:false, textContent:'', innerHTML:'',
       querySelectorAll:()=>[], querySelector:()=>null,
       showModal(){this.open=true;}, close(){this.open=false;this.onclose?.();}});
     return nodes.get(id);
@@ -84,7 +84,7 @@ for (const id of ['four-post', 'steady-state', 'transient', 'ramp-steer', 'mbd-s
   for (const key of ['method', 'inputs', 'outputs', 'limits']) assert.ok(guide[key].length >= 3, `${id}: ${key}`);
   for (const path of guide.sources) assert.ok(fs.existsSync(path), `${id}: missing source ${path}`);
   const html = vm.runInContext(`simulationMethodHtml({id:${JSON.stringify(id)}})`, ctx);
-  assert.match(html, /How it works/);
+  assert.match(html, /Formulation/);
   assert.match(html, /class="simulation-diagram"/);
   assert.match(html, /class="simulation-diagram-math"/);
   assert.match(html, /role="img" aria-labelledby="simulation-diagram-/);

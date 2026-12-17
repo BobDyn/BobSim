@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import base64
+from collections import OrderedDict
 import copy
 from io import BytesIO
 import json
 from pathlib import Path
 import threading
+import sys
 from typing import Any
 from uuid import uuid4
 
@@ -19,9 +21,33 @@ import yaml
 
 from common.plotting.plot_engine import PlotEngine
 from common.reporting.editable import validate_plots
+from common.file_cache import file_stamp
+from common.yaml_io import safe_load
 
 _RENDER_LOCK = threading.RLock()
-_INPUT_CACHE: dict[tuple, tuple[dict, dict, list[str]]] = {}
+_INPUT_LOCK = threading.RLock()
+_INPUT_CACHE: OrderedDict[tuple, tuple[tuple[dict, dict, list[str]], int]] = OrderedDict()
+_INPUT_CACHE_BYTES = 64 * 1024 * 1024
+
+
+def _input_size(value: Any) -> int:
+    """Measure retained input containers once, without counting shared objects twice."""
+    seen: set[int] = set()
+    pending = [value]
+    size = 0
+    while pending:
+        item = pending.pop()
+        identity = id(item)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        size += sys.getsizeof(item)
+        if isinstance(item, dict):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            pending.extend(item)
+    return size
 
 
 def _context(body: dict) -> tuple[Any, dict | None, dict | None, Path]:
@@ -52,27 +78,44 @@ def _inputs(ds: Any, run: dict | None, sim: dict | None) -> tuple[dict, dict, li
         return _read_inputs(ds, run, sim)
     paths = [ds._safe_repo_path(f["path"]) for f in run["files"] if f["kind"] in {"json", "csv"}]
     paths += [ds._safe_repo_path(run[k]) for k in ("config_snapshot", "vehicle_snapshot") if run.get(k)]
-    key = (str(ds.ROOT), run["id"], tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in paths))
-    if key not in _INPUT_CACHE:
-        if len(_INPUT_CACHE) >= 3:
-            _INPUT_CACHE.pop(next(iter(_INPUT_CACHE)))
-        _INPUT_CACHE[key] = _read_inputs(ds, run, sim)
-    config, result, warnings = _INPUT_CACHE[key]
+    key = (str(ds.ROOT), json.dumps(run, sort_keys=True), tuple((str(p), file_stamp(p)) for p in paths))
+    with _INPUT_LOCK:
+        cached = _INPUT_CACHE.get(key)
+        if cached is not None:
+            _INPUT_CACHE.move_to_end(key)
+    if cached is None:
+        value = _read_inputs(ds, run, sim)
+        size = _input_size(value)
+        # A comparison supports twelve vehicles. Three entries caused every page
+        # of a four-vehicle report to evict and reread the preceding page's data.
+        if size <= _INPUT_CACHE_BYTES and key[-1] == tuple((str(p), file_stamp(p)) for p in paths):
+            with _INPUT_LOCK:
+                _INPUT_CACHE.pop(key, None)
+                while _INPUT_CACHE and (len(_INPUT_CACHE) >= 12 or
+                        sum(entry[1] for entry in _INPUT_CACHE.values()) + size > _INPUT_CACHE_BYTES):
+                    _INPUT_CACHE.popitem(last=False)
+                _INPUT_CACHE[key] = (value, size)
+    else:
+        value = cached[0]
+    config, result, warnings = value
     return copy.deepcopy(config), result, list(warnings)
 
 
 def _read_inputs(ds: Any, run: dict | None, sim: dict | None) -> tuple[dict, dict, list[str]]:
-    config = yaml.safe_load(sim["config_text"]) if sim else {}
+    config = safe_load(sim["config_text"]) if sim else {}
+    workflow = (run or {}).get("workflow", {}).get("id") or (sim or {}).get("workflow_id")
+    envelope_rows = None
+    lap_tables = {}
     result: dict = {"series": {}}
     warnings: list[str] = []
     if run:
-        config = (yaml.safe_load(ds._safe_repo_path(run["config_snapshot"]).read_text())
-                  if run.get("config_snapshot") else {})
         bundle = next((f for f in run["files"] if f["label"] == "Report Data"), None)
         if bundle:
             data = json.loads(ds._safe_repo_path(bundle["path"]).read_text())
             config, result = data["config"], data["result"]
         else:
+            config = (safe_load(ds._safe_repo_path(run["config_snapshot"]).read_text())
+                      if run.get("config_snapshot") else {})
             warnings.append("This older run has no processed report snapshot. Recorded CSV signals are available; "
                             "missing processed signals are marked below.")
         if not bundle and run.get("workflow", {}).get("id") == "four-post":
@@ -82,7 +125,7 @@ def _read_inputs(ds: Any, run: dict | None, sim: dict | None) -> tuple[dict, dic
                 from app.native_four_post import apply_force_results
                 from simulations.response.mbd.four_post.four_post_eval_sim import FourPostEvalSim
                 recorded = pd.read_csv(ds._safe_repo_path(signals["path"]))
-                vehicle = yaml.safe_load(ds._safe_repo_path(run["vehicle_snapshot"]).read_text())
+                vehicle = safe_load(ds._safe_repo_path(run["vehicle_snapshot"]).read_text())
                 native = json.loads(ds._safe_repo_path(provenance["path"]).read_text())
                 if native.get("iterations") and native.get("force_based"):
                     summary, series = FourPostEvalSim(config).summarize(
@@ -94,13 +137,57 @@ def _read_inputs(ds: Any, run: dict | None, sim: dict | None) -> tuple[dict, dic
             if file["kind"] != "csv" or "metric" in file["label"].lower():
                 continue
             frame = pd.read_csv(ds._safe_repo_path(file["path"]))
+            if workflow in {'lap-qss', 'lap-transient', 'racing-line'} and file['label'] in {
+                    'QSS lap', 'Transient lap', 'Signals'}:
+                lap_tables[file['label']] = frame.apply(pd.to_numeric, errors='coerce').to_dict('records')
+            if workflow == 'ggv' and file['label'] == 'Raw CSV':
+                envelope_rows = frame.apply(pd.to_numeric, errors='coerce').to_dict('records')
             numeric = frame.apply(pd.to_numeric, errors="coerce").dropna(axis=1, how="all")
             prefix = "raw:" if file["label"] == "Signals" else f"raw:{file['label']}:"
             result["series"].update({prefix + str(k): v for k, v in numeric.to_dict("list").items()})
-    workflow = (run or {}).get("workflow", {}).get("id") or (sim or {}).get("workflow_id")
+    if lap_tables:
+        from common.reporting.lap_results import lap
+        lap_plots, lap_recorded = lap(lap_tables)
+        config['plots'] = {**lap_plots, **config.get('plots', {})}
+        result['series'].update(lap_recorded['series'])
+        warnings = ['Curves use archived coordinates and SI values. QSS path-axis acceleration and '
+                    'transient body-axis acceleration remain separate; '
+                    'no frame conversion or measured alignment applied.']
+    if workflow == "ggv" and envelope_rows is not None:
+        from common.reporting.envelope_results import ggv
+        envelope_plots, envelope = ggv(envelope_rows)
+        config['plots'] = {**envelope_plots, **config.get('plots', {})}
+        # Older snapshots lack velocity metadata. Retain their saved axis/style
+        # definitions while attaching coordinates to matching recorded curves.
+        speeds = {curve['x']['key']: curve.get('speed_mps')
+                  for page in envelope_plots.values() for curve in [page, *page.get('overlay', [])]}
+        for name, page in config['plots'].items():
+            if name in envelope_plots:
+                page['conditions'] = envelope_plots[name].get('conditions', {})
+            for curve in [page, *page.get('overlay', [])]:
+                speed = speeds.get(curve.get('x', {}).get('key'))
+                if speed is not None:
+                    curve['speed_mps'] = speed
+        result['series'].update(envelope['series'])
+        result['envelope_topology'] = envelope['envelope_topology']
+        warnings = ['GGV plots reconstructed from archived samples. '
+                    'Feasibility flags and missing-point gaps are retained.']
     if workflow == "four-post" and not config.get("report", {}).get("custom_plots"):
         from app.native_four_post import report_plots
         config["plots"] = report_plots(config)
+        if run and "lltd_cornering_equilibrium_vs_roll" not in result["series"] and run.get("vehicle_snapshot"):
+            archived_signals = {key[4:]: value for key, value in result["series"].items() if key.startswith("raw:")}
+            if "time" in archived_signals and "frKnC.fy" in archived_signals:
+                from simulations.response.mbd.four_post.four_post_eval_sim import FourPostEvalSim
+                vehicle = safe_load(ds._safe_repo_path(run["vehicle_snapshot"]).read_text())
+                _, updated = FourPostEvalSim(config).summarize(archived_signals, vehicle=vehicle)
+                for key, values in updated.items():
+                    if key.startswith("lltd_equilibrium_") or key in (
+                            "lltd_nominal_elastic_vs_roll", "lltd_cornering_equilibrium_vs_roll"):
+                        result["series"][key] = values
+                warnings.append("LLTD equilibrium reconstructed from archived MBD rig responses. "
+                                "Uses force-linear response at nominal ride height and lumped axle masses; "
+                                "it is not a full-vehicle DAE trim or tire-grip limit.")
     return config, result, warnings
 
 
