@@ -175,11 +175,11 @@ evidence, `summary.json` declares `competition_points_supported: false`.
 
 `python -m simulations.lap.driver.line ../BobDIL/Assets/BobDIL/Config/Tracks/michigan-2019-sae.json Build/line.npz` fits a periodic rear axle path. The destination directory must exist. The input is the BobDIL marker format in metres, with a progress guide, independent markers and a finite timing stripe.
 
-The spline optimizer penalizes curvature, length, irregular spacing and nearby markers at both axles. The optional `--wheelbase` and `--margin` arguments are in metres. The margin is a soft target. The output includes the line and projected marker gaps. Tire trajectories and overhang clearance still depend on the trajectory that the vehicle actually drives.
+The spline optimizer penalizes curvature, length, irregular spacing and nearby markers at both axles. The optional `--wheelbase` and `--margin` arguments are in metres. The margin is a soft target. The output includes the line, projected marker gaps, fitting parameters and SHA-256 digest of the course. Tire trajectories and overhang clearance still depend on the trajectory that the vehicle actually drives.
 
 ## Michigan flying lap
 
-The Michigan controller uses the practice EV, the 2019 SAE course and the 120 Hz BobDIL native host. The Linux build needs a trusted local LiteDirect export, FMPy in the Python environment, the BobLib submodule and the BobDIL checkout alongside BobSim. With the line above, a two-pass run from BobSim is
+The Michigan controller uses the practice EV, the 2019 or 2022 SAE course and the 120 Hz BobDIL native host. The Linux build needs a trusted local LiteDirect export, FMPy in the Python environment, the BobLib submodule and the BobDIL checkout alongside BobSim. With the line above, a two-pass run from BobSim is
 
 ```sh
 cmake -S ../BobDIL/native -B ../BobDIL/build/native -DCMAKE_BUILD_TYPE=Release
@@ -188,11 +188,23 @@ make build-lite LITE_LOW_SPEED=1 LITE_OUTPUT_DIR=Build/driving
 python -m simulations.lap.driver.study ../BobDIL/Assets/BobDIL/Config/Tracks/michigan-2019-sae.json Build/line.npz Build/driving Build/lap --plugin ../BobDIL/build/native/libbobdil_fmi.so
 ```
 
-The calibration pass measures tracking error along the line. The second pass uses a fresh FMU and a speed limit fitted to that error, with local caps at selected stations on this course. Both passes start with an 8 m/s approach. Steering uses curvature preview with heading, yaw rate and cross-track feedback. The default handwheel limit is 90 degrees in each direction with 300 degrees/s slew. The options `--baseline-rate` and `--rate` set the two slew limits. Both speed envelopes default to 94 percent and scale independently with `--baseline-pace` and `--pace`.
+The calibration pass measures tracking error along the line. The second pass uses a fresh FMU and a speed limit fitted to that error, with additional local caps on the 2019 layout only. Both passes start with an 8 m/s approach. Steering uses curvature preview with heading, yaw rate and cross-track feedback. The default handwheel limit is 90 degrees in each direction with 300 degrees/s slew. The options `--baseline-rate` and `--rate` set the two slew limits. Both speed envelopes default to 94 percent and scale independently with `--baseline-pace` and `--pace`.
 
-Each run uses a new output directory. The two crossings of the finite timing stripe define the lap. The study checks forward progress, marker sides and rectangular body and wheel envelopes against circular marker footprints at ten subdivisions per step. Estimated clearance depends on those dimensions and the accuracy of the plan. The vehicle calibration, station limits and footprint are specific to this example.
+For the shorter 2022 course, a wider target clearance and stronger regularization give a smooth line through the slaloms. A two-lap stint with a repeatability check uses the same vehicle and plugin.
 
-The local results include `timing.json`, `commands.csv` with the approach, `telemetry.csv` around the timed interval and both NPZ traces. A failed clearance check leaves the trace available for analysis and returns a failure status. The BobDIL replay exporter consumes a clean study and the matching FMU.
+```sh
+course=../BobDIL/Assets/BobDIL/Config/Tracks/michigan-2022-sae.json
+python -m simulations.lap.driver.line "$course" Build/line22.npz --margin 1.57 --regularization 0.00025
+python -m simulations.lap.driver.study "$course" Build/line22.npz Build/driving Build/stint --plugin ../BobDIL/build/native/libbobdil_fmi.so --laps 2 --repeat
+```
+
+Each run uses a new output directory. The approach ends at the first crossing of the finite timing stripe. Each subsequent crossing completes one timed lap, with no reset between laps. The study checks forward progress, marker sides and rectangular body and wheel envelopes against circular marker footprints at ten subdivisions per step. Estimated clearance depends on the practice vehicle dimensions and the accuracy of the drawing.
+
+The local results include per-lap metrics in `timing.json`, all commands from the approach onward in `commands.csv`, and the continuous trace in `lap.npz`. The fastest lap supplies `telemetry.csv` unless a one-based selection such as `--lap 2` is given. A failed clearance check on any lap invalidates the stint. With `--repeat`, a fresh FMU repeats the approach and first lap. The commands, vehicle outputs and crossing times must match exactly. Host execution times vary and are excluded.
+
+An existing local calibration can replace the fitting pass with `--controller driver.json` and an optional `--profile speeds.npy`. The JSON fields use the scalar arguments of `simulations.lap.driver.controller.run`, including `rate` in radians per second, `lock` in degrees and `start` in metres. The additional `initial` field sets the starting speed in m/s. The profile contains two rows of increasing station in metres and speed limit in m/s. File stems in `line` and `profile` are checked against the explicit inputs. The command line determines the timed lap count. Calibration, vehicle files and recordings remain local.
+
+The BobDIL replay exporter consumes a clean study directory and its matching FMU. For the 2019 example the command is
 
 ```sh
 python ../BobDIL/tools/export_replay.py Build/lap Build/driving/LiteDirect.fmu

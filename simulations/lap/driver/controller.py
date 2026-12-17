@@ -42,7 +42,9 @@ def run(
     tc=0.0,
     trackgain=0.0,
 ):
-    """Plan speeds and integrate a continuous approach plus one flying lap."""
+    """Plan speeds and integrate a continuous approach plus laps - 1 timed laps."""
+    if laps < 2:
+        raise ValueError("Expected at least two timing crossings")
     guide, timing = course.guide, course.timing
     path = loop(line)
     D = path.x[-1]

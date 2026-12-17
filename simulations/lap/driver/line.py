@@ -16,7 +16,7 @@ def optimize(course: Course, destination: Path, margin=1.24, reg=0.00007, wheelb
     """
     L, G, station = course.length, course.curve, course.station
     cones, side, pointers = course.cones, course.side, course.pointers
-    if L < 20 or margin <= 0 or reg < 0 or wheelbase <= 0:
+    if not np.isfinite([margin, reg, wheelbase]).all() or L < 20 or margin <= 0 or reg < 0 or wheelbase <= 0:
         raise ValueError("Check course length and objective weights")
     n = round(L / 1.6)
     ns = 8
@@ -112,7 +112,17 @@ def optimize(course: Course, destination: Path, margin=1.24, reg=0.00007, wheelb
 
     if not np.isfinite(p).all() or gap.min() <= 0:
         raise ValueError("Line crosses a marker or has invalid geometry")
-    np.savez(destination, p=p, ctrl=x.reshape(-1, 2), gap=gap, sg=S)
+    np.savez(
+        destination,
+        p=p,
+        ctrl=x.reshape(-1, 2),
+        gap=gap,
+        sg=S,
+        course_sha256=course.sha256,
+        margin=margin,
+        reg=reg,
+        wheelbase=wheelbase,
+    )
 
 
 def main() -> None:
@@ -124,10 +134,11 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--margin", type=float, default=1.24)
     parser.add_argument("--wheelbase", type=float, default=1.55)
+    parser.add_argument("--regularization", type=float, default=0.00007)
     args = parser.parse_args()
     if args.output.exists() or args.output.suffix != ".npz":
         parser.error("Choose a fresh .npz destination")
-    optimize(Course(args.course), args.output, margin=args.margin, wheelbase=args.wheelbase)
+    optimize(Course(args.course), args.output, margin=args.margin, reg=args.regularization, wheelbase=args.wheelbase)
 
 
 if __name__ == "__main__":

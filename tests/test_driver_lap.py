@@ -35,6 +35,8 @@ def test_speed_caps_use_measured_tracking_error(tmp_path: Path) -> None:
     assert len(limit) == len(x)
     assert limit[round((samples[60, 0] - 2020) * 8)] < limit[0]
     assert limit[300 * 8] == pytest.approx(np.sqrt(15.5 / 0.1))
+    _, generic = speed_cap(path, michigan_2019=False)
+    assert generic[300 * 8] == pytest.approx(np.sqrt(17.0 / 0.1))
 
 
 @pytest.mark.parametrize("crossings", [[0.0], [4.0, 2.0]])
