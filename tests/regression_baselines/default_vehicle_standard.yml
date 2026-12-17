@@ -2,8 +2,8 @@ schema: bobsim.regression.baseline.v1
 name: default_vehicle_standard
 description: Default vehicle StandardSim baseline metrics from fresh Docker-generated reports.
 provenance:
-  boblib_commit: a6b69e34a915cc475f1799ee7c437a5c61a639da
-  simulation_inputs_digest: ff5434b1cf93a7148a91b4bcc3d5cc56e87f959548971b4166926492e3409776
+  boblib_commit: 7870671fe919b0bb3cf78dcbe6d8568400e3c713
+  simulation_inputs_digest: 00263f2746d43f029b1e0802f600912ace69241b63dfe8661d755648f4e9c5bd
 refresh:
   make_targets:
   - standard-build
@@ -148,67 +148,67 @@ workflows:
         value: 15.0
         abs_tol: 0.001
       ay_max:
-        value: 16.56107737025309
+        value: 16.5640506793979
         abs_tol: 0.637677
       limit_ay_mps2:
-        value: 16.56107737025309
+        value: 16.5640506793979
         abs_tol: 0.637677
       sideslip_gradient_deg_per_g:
-        value: 0.39833878537634504
+        value: 0.37762389056582935
         abs_tol: 0.15
       understeer_gradient_deg_per_g:
-        value: 0.14294032655024322
+        value: 0.12666029013379118
         abs_tol: 0.15
       handwheel_angle_gradient_deg_per_g:
-        value: 16.73871137880465
+        value: 16.621744847330472
         abs_tol: 1.420558
       roll_gradient_deg_per_g:
-        value: 0.9010157598274984
+        value: 0.9002266885670798
         abs_tol: 0.08
       peak_handwheel_torque_Nm:
-        value: -21.94265969387915
+        value: -21.9488728968193
         abs_tol: 1.0
       roadwheel_fit_nrmse:
-        value: 0.001824500192398389
+        value: 0.0012569108885666167
         abs_tol: 0.02
       steer_excess_fit_nrmse:
-        value: 0.0533201890320344
+        value: 0.0415417490244517
         abs_tol: 0.046632
       ay_min:
-        value: 1.002268121575188
+        value: 1.000848530142203
         abs_tol: 0.15
       handwheel_fit_nrmse:
-        value: 0.0018250736708335124
+        value: 0.001253844500074888
         abs_tol: 0.02
       roll_fit_nrmse:
-        value: 0.00020441033314907894
+        value: 0.00015012369345741313
         abs_tol: 0.02
       sideslip_fit_nrmse:
-        value: 0.02166547041739116
+        value: 0.01874424037177831
         abs_tol: 0.023147
       limit_understeer_gradient_deg_per_g:
-        value: 0.3792376217209716
+        value: 0.3660527894801728
         abs_tol: 1.021704
       limit_sideslip_gradient_deg_per_g:
-        value: -1.7823645208561767
+        value: -1.7979460002916337
         abs_tol: 1.027915
       limit_roll_gradient_deg_per_g:
-        value: 0.9805358596245151
+        value: 0.9794687970546212
         abs_tol: 0.15
       limit_handwheel_gradient_deg_per_g:
-        value: 19.661543631835652
+        value: 19.561166708899265
         abs_tol: 1.128898
       understeer_gradient_velocity_slope_deg_per_g_per_mps:
-        value: 0.102376
+        value: 0.04545834943406665
         abs_tol: 0.05
       sideslip_gradient_velocity_slope_deg_per_g_per_mps:
-        value: -0.0637679497851181
+        value: -0.11396416638411686
         abs_tol: 0.05
       roll_gradient_velocity_slope_deg_per_g_per_mps:
-        value: 0.003828392929499795
+        value: 0.003155081044677945
         abs_tol: 0.05
       handwheel_angle_gradient_velocity_slope_deg_per_g_per_mps:
-        value: -1.2017609459738463
+        value: -1.3418489501968653
         abs_tol: 0.249021
   steady_state:
     standard: SteadyStateEval
@@ -318,82 +318,82 @@ workflows:
       general.n_velocity_groups:
         value: 2
       step.ay_peak:
-        value: 2.914122566274682
+        value: 2.914101483340773
         abs_tol: 0.15
       step.ay_ss:
-        value: 2.441488405305331
+        value: 2.485930024462806
         abs_tol: 0.15
       step.ay_gain_dc:
-        value: 27.84765985216847
+        value: 28.05734353282148
         abs_tol: 0.953136
       step.ay_overshoot_pct:
-        value: 19.3584438059309
+        value: 17.22379369751133
         abs_tol: 1.851188
       step.yaw_gain_dc:
-        value: 1.8393872784923788
+        value: 1.8421693881199461
         abs_tol: 0.125923
       step.yaw_overshoot_pct:
-        value: 14.361139483355942
+        value: 13.033035823131115
         abs_tol: 1.658697
       step.roll_gain_dc:
-        value: 0.044575611389656516
+        value: 0.04535783877496373
         abs_tol: 0.004022
       step.settling_time_s:
-        value: 1.29395153762683
+        value: 1.32
         abs_tol: 0.129539
       frequency.ay_gain_peak:
-        value: 29.225519478493393
+        value: 29.58303100713146
         abs_tol: 0.987378
       frequency.yaw_gain_peak:
-        value: 1.8613130275617082
+        value: 1.8642212407056964
         abs_tol: 0.127338
       frequency.bandwidth_hz:
         value: 1.0
         abs_tol: 0.001
       frequency.ay_phase_1hz:
-        value: -0.5282220943108769
+        value: 0.9735249675154876
         abs_tol: 0.15
       frequency.yaw_phase_1hz:
-        value: -8.178025654380406
+        value: -7.223744734126228
         abs_tol: 0.900932
       frequency.lag_steer_to_ay:
-        value: 0.0014672835953079913
+        value: -0.0027042360208763545
         abs_tol: 0.005
       frequency.lag_steer_to_yaw:
-        value: 0.02271673792883446
+        value: 0.020065957594795077
         abs_tol: 0.005
       quality.ay_fit_error:
-        value: 0.05865239977105615
+        value: 0.06417889516434394
         abs_tol: 0.02
       quality.yaw_fit_error:
-        value: 0.05522740303357946
+        value: 0.05897891574228278
         abs_tol: 0.02
       step.ay_rise_time_s:
-        value: 0.03633141505642401
+        value: 0.037000000000000144
         abs_tol: 0.15
       step.yaw_rise_time_s:
-        value: 0.0517986226982341
+        value: 0.052000000000000046
         abs_tol: 0.05
       step.roll_peak:
-        value: 0.0050058100492561
+        value: 0.005005687225122
         abs_tol: 0.02
       step.roll_ss:
-        value: 0.00388995592419494
+        value: 0.003958218141059325
         abs_tol: 0.02
       step.roll_overshoot_pct:
-        value: 28.68552103947286
+        value: 26.463146970023843
         abs_tol: 2.505245
       step.sideslip_ss:
-        value: 0.00404351388409599
+        value: 0.0039393466723417914
         abs_tol: 0.02
       step.sideslip_gain_dc:
-        value: 0.046335255992250385
+        value: 0.04514158767281816
         abs_tol: 0.02
       step.yaw_peak:
-        value: 0.1874224575475627
+        value: 0.1874222813786417
         abs_tol: 0.02
       step.yaw_ss:
-        value: 0.16388649010867898
+        value: 0.16581195047429448
         abs_tol: 0.02
       frequency.ay_gain_peak_freq:
         value: 1.0
@@ -402,11 +402,11 @@ workflows:
         value: 1.0
         abs_tol: 0.05
       frequency.ay_phase_0p5hz:
-        value: 0.21375861239710048
+        value: 1.0609482316735068
         abs_tol: 0.15
       frequency.yaw_phase_0p5hz:
-        value: -4.239333077764968
+        value: -3.476736351409386
         abs_tol: 0.442162
       frequency.gain_variation_pct:
-        value: 4.828686192041617
+        value: 5.300667819360037
         abs_tol: 1.5
