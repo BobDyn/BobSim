@@ -943,12 +943,38 @@ function render() {
   renderArchitectureConnectionModal();
 }
 
+function modelicaDefinitionTitle(stack) {
+  if (state.dirtyVehicle || state.vehicleDefinitionState === "invalid") {
+    return "Save the vehicle before writing the vehicle definition to MBD";
+  }
+  if (stack.state === "error") return stack.error || "Vehicle definition status unavailable";
+  if (state.vehicleDefinitionState === "pending") {
+    return ["Vehicle definition is saved and ready to write to MBD", ...(stack.warnings || [])].join("\n");
+  }
+  if (stack.warnings?.length) return stack.warnings.join("\n");
+  if (state.vehicleDefinitionState === "current") return "Vehicle definition is current in MBD";
+  return "Save the vehicle before writing to MBD";
+}
+
+function modelicaDefinitionTone(stack) {
+  if (!state.vehiclePayload) return "disabled";
+  if (state.dirtyVehicle || state.vehicleDefinitionState === "invalid") return "error";
+  if (stack.state === "error") return "error";
+  if (stack.warnings?.length) return "warn";
+  if (state.vehicleDefinitionState === "current") return "ok";
+  return "warn";
+}
+
 function renderTopbar() {
   renderRunLog();
   const toolchainButton = document.getElementById("toolchain-settings-btn");
   if (toolchainButton) {
     const toolchain = openmodelicaToolchain();
-    toolchainButton.title = toolchain.reason || "OpenModelica toolchain";
+    const stack = state.status?.modelica;
+    const detail = stack && (stack.state === "error" || stack.warnings?.length)
+      ? modelicaDefinitionTitle(stack) : "";
+    toolchainButton.title = [toolchain.reason || "OpenModelica toolchain", detail].filter(Boolean).join("\n");
+    toolchainButton.dataset.definition = stack ? modelicaDefinitionTone(stack) : "disabled";
   }
   renderRailActions();
 }

@@ -186,10 +186,14 @@ aeroButtons[0].click(); assert.equal(mapEditor.hidden,false); assert.equal(refEd
 assert.equal(mapEditor.value,'unsaved map'); assert.equal(refEditor.value,'unsaved coordinates');
 standardWorkflows=()=>[{id:'mbd',config_id:'mbd',requires_mbd:true}];
 activeVehicleConfigReady=()=>true;
-canUseStandardSim=()=>false;
-workflowAvailable=()=>true;
+workflowAvailable=()=>false;
 state.dirtyVehicle=false;
 assert.equal(canRunStandardWorkflow(standardWorkflows()[0]),false);
+workflowAvailable=()=>true;
+assert.equal(canRunStandardWorkflow(standardWorkflows()[0]),true);
+state.dirtyVehicle=true;
+assert.equal(canRunStandardWorkflow(standardWorkflows()[0]),false);
+state.dirtyVehicle=false;
 state.selectedWorkflowId='mbd';
 renderStandard=()=>{};
 api=async()=>({jobs:[]});
