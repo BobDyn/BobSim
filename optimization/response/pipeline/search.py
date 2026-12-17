@@ -183,7 +183,7 @@ def _warn_if_results_scope_is_narrow(
                     "         at baseline and is NOT a free variable here. The reported "
                     "parameters are the swept ones only.",
                     *absent,
-                    "         Rerun 'make clean-opt && make opt-standard' for a sweep "
+                    "         Rerun 'make clean && make opt-standard' for a sweep "
                     "over all parameters.",
                 ]
             ),
@@ -204,7 +204,7 @@ def _warn_if_results_scope_is_narrow(
                     "parameters the population",
                     "         never varied.",
                     *absent,
-                    "         Rerun 'make clean-opt && make opt-standard' before trusting "
+                    "         Rerun 'make clean && make opt-standard' before trusting "
                     "this.",
                 ]
             ),
