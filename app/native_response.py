@@ -47,6 +47,9 @@ def configure(config: dict, vehicle: dict | None = None) -> dict:
     result = copy.deepcopy(config)
     simulation = result.setdefault('simulation', {})
     simulation['neutral_setup'] = neutral_setup
+    if any('damper_by_side' in effective_vehicle.get(axle, {}).get('actuation', {}).get('shock', {})
+           for axle in ('front', 'rear')):
+        simulation.update(runtime_damper_tables=True, _configured_damper_data=effective_vehicle)
     simulation.setdefault('case_timeout_s', 180)
     simulation.update(build_dir=directory.as_posix(), exec_name=manifest['executable'],
                       runtime_overrides=overrides, strict_overrides=True, geometry_prefix="chassis.",

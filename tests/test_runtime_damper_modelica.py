@@ -92,3 +92,10 @@ def test_changed_yaml_changes_runtime_forces_without_recompiling(
     vehicle.write_text(yaml.safe_dump(data), encoding="utf-8")
     with pytest.raises(ValueError, match="unmeasured"):
         runner.run([], "raw", [{}], execution={"parallel": False})
+
+    compression["high_speed_turns_from_open"] = 4.3
+    shock = data["front"]["actuation"]["shock"]
+    shock["damper_by_side"] = {side: {"damper": shock["damper"]} for side in ("left", "right")}
+    vehicle.write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="predates corner damper tables"):
+        runner.run([], "raw", [{}], execution={"parallel": True})

@@ -7,7 +7,9 @@ import pytest
 import yaml
 
 from common import vehicle_io
-from common.damper_curves import resolve_damper_curve, vehicle_damper_provenance
+from common.damper_curves import DAMPER_CORNERS, resolve_damper_curve, vehicle_damper_provenance
+from common.damper_curves import write_runtime_damper_file
+from engines.dynpy.parameters import load_reduced_vehicle_parameters
 from common.plotting.plot_engine import PlotEngine
 from simulations.response.mbd.transient.transient_eval_sim import TransientEvalSim
 
@@ -36,14 +38,40 @@ def _step_result(curves):
         'roll': response * 0.01, 'sideslip': response * 0.002,
         '_damper_curves': curves,
     }
-    for index, axle in enumerate(('front', 'front', 'rear', 'rear'), 1):
+    for index, (corner, axle) in enumerate(zip(DAMPER_CORNERS.values(), ('front', 'front', 'rear', 'rear')), 1):
         speed = np.sin(time) * 0.1
         result[f'chassis.damperCompressionVelocity[{index}]'] = speed
-        table = curves[axle]['table']
+        table = (curves.get(corner) or curves[axle])['table']
         result[f'chassis.damperForce[{index}]'] = np.interp(
             speed, [row[0] for row in table], [row[1] for row in table]
         )
     return result
+
+
+def test_distinct_corners_reach_dynamics_and_report(tmp_path):
+    vehicle = vehicle_io.load_yaml(ROOT / 'vehicle.yml')
+    rates = (1000, 1200, 1400, 1600)
+    for i, axle in enumerate(('front', 'rear')):
+        shock = vehicle[axle]['actuation']['shock']
+        shock['damper_by_side'] = {}
+        for side, rate in zip(('left', 'right'), rates[2*i:2*i+2], strict=True):
+            shock['damper_by_side'][side] = {
+                'damper_table': {'table': [[-1, -rate], [0, 0], [1, rate]], 'source': 'Routing fixture'}
+            }
+    vehicle_path = tmp_path / 'vehicle.yml'
+    vehicle_path.write_text(yaml.safe_dump(vehicle), encoding='utf-8')
+    parameters = load_reduced_vehicle_parameters(vehicle_path)
+    assert [curve.force(0.1) for curve in parameters.damper_curves] == pytest.approx(
+        [rate / 10 for rate in rates]
+    )
+    captured = vehicle_damper_provenance(vehicle)
+    saved = write_runtime_damper_file(vehicle, tmp_path).read_text(encoding='ascii')
+    report = _report_sim(tmp_path).summarize([_step_result(captured)])
+    for (label, corner), rate in zip(DAMPER_CORNERS.items(), rates, strict=True):
+        assert f'double {corner}(3,2)\n-1 {-rate}\n0 0\n1 {rate}\n' in saved
+        assert captured[corner]['source'] == 'Routing fixture'
+        np.testing.assert_array_equal(report['series'][f'damper_reference_force_{label}'], [-rate, 0, rate])
+    assert report['damper_reference_notes'] == []
 
 
 def test_transient_reference_uses_captured_curve_after_yaml_changes(tmp_path, monkeypatch):

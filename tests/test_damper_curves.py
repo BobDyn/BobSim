@@ -194,3 +194,20 @@ def test_high_speed_turns_tolerate_float_round_off():
     exact = resolve_damper_curve(ttx(hs=4.3))
     computed = resolve_damper_curve(ttx(hs=4.3 + 1e-12))
     assert computed.table == exact.table
+
+
+def test_active_damper_tables_follow_vehicle_sides():
+    from common.damper_curves import vehicle_damper_provenance
+    shared = ttx()
+    front = {**shared, "damper_by_side": {"left": ttx(4), "right": ttx(8)}}
+    vehicle = {"front": {"actuation": {"shock": front}}, "rear": {"actuation": {"shock": shared}}}
+    tables = vehicle_damper_provenance(vehicle)
+    assert set(tables) == {"frontLeft", "frontRight", "rearLeft", "rearRight"}
+    assert tables["rearLeft"] == tables["rearRight"]
+    assert tables["frontLeft"] != tables["frontRight"]
+    front["damper_by_side"]["left"] = ttx(8)
+    changed = vehicle_damper_provenance(vehicle)
+    assert changed["frontLeft"] == tables["frontRight"]
+    del front["damper_by_side"]["right"]
+    with pytest.raises(ValueError, match="left and right"):
+        vehicle_damper_provenance(vehicle)

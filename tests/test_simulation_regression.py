@@ -16,7 +16,7 @@ import pytest
 import yaml
 
 from common import config_io
-from common.damper_curves import resolve_damper_curve
+from common.damper_curves import vehicle_damper_provenance
 from common.metrics_csv import read_metric_status
 from simulations.response.mbd.four_post.four_post_eval_sim import FOUR_POST_SIMULATION, FourPostEvalSim
 
@@ -113,8 +113,7 @@ def simulation_inputs_digest() -> str:
     # Named settings reference external data. Hash their numeric result so a
     # dataset edit is detected, while platform line endings remain irrelevant.
     payload["damper_tables"] = {
-        axle: resolve_damper_curve(payload["vehicle"][axle]["actuation"]["shock"]).table
-        for axle in ("front", "rear")
+        name: curve["table"] for name, curve in vehicle_damper_provenance(payload["vehicle"]).items()
     }
     blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
