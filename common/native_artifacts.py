@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import wraps
 import hashlib
 import importlib.util
 import json
@@ -16,6 +19,7 @@ import xml.etree.ElementTree as ET
 from typing import Any
 
 from common.vehicle_io import repo_root
+from common.file_cache import inspection_sha256
 
 ROOT = repo_root()
 BOBLIB = ROOT / "engines/boblib"
@@ -29,6 +33,46 @@ MANEUVER_SETTERS = {
     "pVehicle.driveline.inputRatio": "nativeDifferentialInputRatio",
 }
 AXLES = {"direct": "direct", "bellcrank": "bellcrank", "bellcrank_stabar": "stabar"}
+
+
+_INSPECTION: ContextVar[dict | None] = ContextVar("native_artifact_inspection", default=None)
+_REUSE_DIGESTS: ContextVar[bool] = ContextVar("native_inspection_reuse_digests", default=False)
+
+
+@contextmanager
+def inspection(*, reuse_file_digests: bool = False):
+    """Reuse identical validation work within one inspection.
+
+    Each thread receives its own snapshot. Execution checks outside this context
+    still read and verify all source and runtime bytes on every call. UI callers
+    may reuse runtime digests across requests while full file stat signatures
+    remain unchanged; source and architecture checks remain fresh.
+    """
+    token = _INSPECTION.set({})
+    digest_token = _REUSE_DIGESTS.set(reuse_file_digests)
+    try:
+        yield
+    finally:
+        _INSPECTION.reset(token)
+        _REUSE_DIGESTS.reset(digest_token)
+
+
+def _reuse_inspection(function):
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        cache = _INSPECTION.get()
+        if cache is None:
+            return function(*args, **kwargs)
+        key = (function.__name__, repr(args), repr(kwargs))
+        if key not in cache:
+            cache[key] = function(*args, **kwargs)
+        return cache[key]
+    return wrapped
+
+
+@_reuse_inspection
+def _source_fingerprint():
+    return exporter().source_fingerprint(BOBLIB)["sha256"]
 
 
 def exporter():
@@ -51,16 +95,23 @@ def architecture(vehicle: dict) -> dict:
         if value not in AXLES:
             raise ValueError(f"Select a supported {axle} suspension")
         result[axle] = AXLES[value]
+        rod = str(vehicle.get(axle, {}).get("actuation", {}).get("rod_to", "lower")).lower()
+        if rod not in ("lower", "upper"):
+            raise ValueError(f"Unsupported {axle} rod attachment: {rod}")
+        result[axle + "_rod_to"] = rod
+        enabled = vehicle.get(axle, {}).get("wheel_compliance", {}).get("enabled", False)
+        if not isinstance(enabled, bool):
+            raise ValueError("Wheel-bearing compliance selection must be a boolean")
+        if enabled:
+            result[axle + "_wheel_compliance"] = True
     for key, choices in (("differential", "differentials"), ("front_brakes", "front_brakes"),
                          ("rear_brakes", "rear_brakes")):
         value = raw.get(key, catalog["defaults"][key])
         if value not in catalog[choices]:
             raise ValueError(f"Unsupported {key}: {value}")
         result[key] = value
-    rotor = raw.get("rotor_effects", False)
-    if not isinstance(rotor, bool):
-        raise ValueError("Spatial rotor mechanics must be a boolean")
-    result["rotor_effects"] = rotor
+    # Full-vehicle rotor coupling is fixed physics, not a vehicle choice.
+    result["rotor_effects"] = True
     return result
 
 
@@ -74,15 +125,20 @@ def canonical_request(selection: dict, kind: str) -> tuple[dict, str]:
     if kind not in KINDS:
         raise ValueError("Unknown native experiment")
     if kind == "maneuver":
-        return dict(selection), kind
+        return {**selection, "rotor_effects": True}, kind
     side = kind.split("-")[1]
     canonical = {"front": "stabar", "rear": "stabar", "differential": "ClutchLSD",
                  "front_brakes": "Outboard", "rear_brakes": "Outboard", "rotor_effects": False}
     canonical[side] = selection[side]
+    if selection.get(side + "_wheel_compliance"):
+        canonical[side + "_wheel_compliance"] = True
+    if side + "_rod_to" in selection:
+        canonical[side + "_rod_to"] = selection[side + "_rod_to"]
     canonical[side + "_brakes"] = "DifferentialInput" if kind.endswith("-traction") else selection[side + "_brakes"]
     return canonical, "knc-" + side
 
 
+@_reuse_inspection
 def identity(selection: dict, kind: str) -> dict:
     """Identify sources, experiment, architecture, and host ABI."""
     if kind not in KINDS:
@@ -90,7 +146,7 @@ def identity(selection: dict, kind: str) -> dict:
     selection, kind = canonical_request(selection, kind)
     builder = ("native-v1:" if kind == "maneuver" else "native-v2:") + wrapper(selection, kind)[1] + exporter().FLAGS
     return {"architecture": selection, "kind": kind,
-            "source": exporter().source_fingerprint(BOBLIB)["sha256"],
+            "source": _source_fingerprint(),
             "builder": hashlib.sha256(builder.encode()).hexdigest(),
             "platform": {"system": platform.system(), "machine": platform.machine()}}
 
@@ -100,6 +156,7 @@ def artifact_dir(selection: dict, kind: str) -> Path:
     return CACHE / key
 
 
+@_reuse_inspection
 def checked_manifest(directory: Path) -> dict:
     """Reject incomplete, relocated incorrectly, or modified runtime bundles."""
     manifest = json.loads((directory / "manifest.json").read_text())
@@ -107,13 +164,18 @@ def checked_manifest(directory: Path) -> dict:
         if Path(name).name != name:
             raise ValueError("Invalid runtime file name")
         path = directory / name
-        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        if not path.is_file():
+            raise ValueError(f"Missing or changed runtime file: {name}")
+        actual = (inspection_sha256(path) if _REUSE_DIGESTS.get()
+                  else hashlib.sha256(path.read_bytes()).hexdigest())
+        if actual != digest:
             raise ValueError(f"Missing or changed runtime file: {name}")
     if manifest["executable"] not in manifest["runtime_file_sha256"]:
         raise ValueError("Executable is not covered by the manifest")
     return manifest
 
 
+@_reuse_inspection
 def status(vehicle: dict) -> dict:
     """Report usable artifacts, never infer availability from a directory alone."""
     selection = architecture(vehicle)
@@ -136,7 +198,34 @@ def wrapper(selection: dict, kind: str) -> tuple[str, str]:
     """Create wrappers outside BobLib, keeping its checked-in models untouched."""
     selection, kind = canonical_request(selection, kind)
     exp = exporter()
-    base_name, base_source = exp.vehicle_model(**selection)
+    rods = {side: selection[side + "_rod_to"] for side in ("front", "rear")
+            if side + "_rod_to" in selection}
+    base_name, base_source = exp.vehicle_model(**{
+        key: value for key, value in selection.items() if not key.endswith(("_rod_to", "_wheel_compliance"))})
+    for side, model in (("front", "FrAxleModel"), ("rear", "RrAxleModel")):
+        if selection.get(side + "_wheel_compliance"):
+            _, axle_model = exp.AXLES[selection[side]]
+            anchor = f"redeclare model {model} = BobLib.Chassis.Suspension.{axle_model},"
+            if anchor not in base_source:
+                raise ValueError("Unsupported exporter wheel-compliance binding")
+            base_source = base_source.replace(anchor, anchor[:-1] + "(useWheelCompliance=true),")
+    for side, rod in rods.items():
+        if rod not in ("lower", "upper"):
+            raise ValueError(f"Unsupported {side} rod attachment: {rod}")
+        anchor = f"{side}Axle(actuation("
+        if base_source.count(anchor) != 1:
+            raise ValueError("Unsupported exporter actuation binding")
+        base_source = base_source.replace(anchor, anchor + f"rodToLower={str(rod == 'lower').lower()}, ")
+    for side in ("front", "rear"):
+        if selection.get(side + "_wheel_compliance"):
+            base = f"defaultVehicle.chassis.{side}Axle.tire.wheel.compliance"
+            fields = [f"{law}{axis}{suffix}" for law in ("translation", "rotation")
+                      for axis in "XYZ" for suffix in ("Points", "Table")]
+            binding = ", ".join(f"{field}={base}.{field}" for field in fields)
+            anchor = f"{side}Axle(actuation("
+            if base_source.count(anchor) != 1:
+                raise ValueError("Unsupported exporter bearing calibration binding")
+            base_source = base_source.replace(anchor, f"{side}Axle(tire(wheel(compliance({binding}))), actuation(")
     name = base_name.replace("BobLibVehicle", "BobSim" + kind.title().replace("-", ""))
     if kind == "maneuver":
         source = base_source.replace(base_name, name).replace(
@@ -168,6 +257,7 @@ def wrapper(selection: dict, kind: str) -> tuple[str, str]:
     if selection[axle] == "stabar":
         base = f"pVehicle.chassis.{axle}Axle.stabilizer"
         axle_binding = f"(pAxle(stabilizer(leftArmEnd={base}.leftArmEnd, leftBarEnd={base}.leftBarEnd)))"
+    compliance_binding = "useWheelCompliance=true, " if selection.get(axle + "_wheel_compliance") else ""
     return name, f'''model {name}
   constant {record} defaultVehicle;
   parameter Real lateralLeftShare(min=0, max=1)=0.5 annotation(Evaluate=false);
@@ -176,7 +266,7 @@ def wrapper(selection: dict, kind: str) -> tuple[str, str]:
     rightLoad(leftFyGain(k=forceMagnitude*(1-lateralLeftShare))),
     final headless=true,
     final useRearAxle={str(axle == 'rear').lower()},
-    axle(pAxle(actuation=pVehicle.chassis.{axle}Axle.actuation)),
+    axle({compliance_binding}pAxle(actuation=pVehicle.chassis.{axle}Axle.actuation)),
     final brakePlacement=BobLib.Brakes.Types.Placement.{placement},
     redeclare record VehicleRecord = {record},
     redeclare model AxleModel = BobLib.Chassis.Suspension.{axle_model}{axle_binding},
@@ -330,5 +420,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--selection", required=True)
     parser.add_argument("--kind", choices=KINDS, required=True)
+    parser.add_argument("--formats", nargs="+", choices=("native", "dae"), default=["native", "dae"])
     args = parser.parse_args()
-    print(build(json.loads(args.selection), args.kind), flush=True)
+    from common.model_bundles import prepare
+    for format_name, directory in prepare(json.loads(args.selection), args.kind, tuple(args.formats)).items():
+        print(f"{format_name}: {directory}", flush=True)
