@@ -228,13 +228,23 @@ OpenModelica and runs the DOE smoke tests.
 
 ## Cleaning
 
-`make clean` only removes Python/tool caches. Generated workflow artifacts need
-the specific targets (`clean-app`, `clean-standard`, `clean-envelope`,
-`clean-opt`, `clean-visual`) or `clean-all`.
+`make clean` removes only Python and tool caches. It keeps results and builds
+on purpose, because some take hours to make again (an `opt-standard` sweep,
+saved app studies).
+
+`make clean-all` removes everything BobSim generates. Virtual environments and
+editor settings stay. It runs every
+`clean-<area>` target (`clean-app`, `clean-visual`, `clean-standard`,
+`clean-lap`, `clean-reduced`, `clean-envelope`, `clean-opt`,
+`clean-frontend`, `clean-model-cache`, `clean-scratch`) and `deploy-clean`.
+`clean-frontend` also removes `frontend/node_modules`, and
+`clean-model-cache` removes the compiled models, so the next build takes
+longer. `tests/test_make_clean.py` fails when `.gitignore` names a generated
+folder that `clean-all` does not remove.
 
 `clean-owned` exists because Docker-run workflows can leave root-owned files on
-Linux hosts; it re-enters a no-network container to delete them. It no-ops if
-the image isn't built.
+Linux hosts. It empties those folders from a no-network container, and
+`clean-all` runs it first. It does nothing if the image is not built.
 
 ## Desktop packaging
 

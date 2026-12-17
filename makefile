@@ -146,7 +146,8 @@ CLEAN_DOCKER_IMAGE ?= bobdyn/bobsim:latest
 	envelope-ggv envelope-ymd envelope-all \
 	opt-standard opt-standard-setup opt-standard-architecture \
 	opt-envelope opt-refined opt-search opt-solve opt-trade opt-doe-smoke \
-	clean clean-app clean-visual clean-standard clean-lap clean-envelope clean-opt clean-owned clean-all
+	clean clean-app clean-visual clean-standard clean-lap clean-reduced clean-envelope clean-opt \
+	clean-frontend clean-model-cache clean-scratch clean-owned clean-all
 
 ifeq ($(OS),Windows_NT)
 help:
@@ -264,15 +265,19 @@ help:
 		'  standard-regression-four-post  Alias for regression-baseline' \
 		'' \
 		'  ci                        Run lint, typecheck, and tests' \
-		'  clean                     Remove local Python/tool caches' \
+		'  clean                     Remove local Python/tool caches. Keeps results and builds' \
 		'  clean-app                 Remove generated app configs/workspaces' \
-		'  clean-visual             Remove generated VisualSim artifacts' \
-		'  clean-lap                Remove generated lap results' \
-		'  clean-standard           Remove generated StandardSim artifacts' \
-		'  clean-envelope           Remove generated EnvelopeSim artifacts' \
-		'  clean-opt                Remove generated OptSim artifacts' \
+		'  clean-visual              Remove generated VisualSim artifacts' \
+		'  clean-lap                 Remove generated lap results' \
+		'  clean-reduced             Remove generated reduced-order results' \
+		'  clean-standard            Remove generated StandardSim artifacts' \
+		'  clean-envelope            Remove generated EnvelopeSim artifacts' \
+		'  clean-opt                 Remove generated OptSim artifacts' \
+		'  clean-frontend            Remove frontend/node_modules, the built frontend and test reports' \
+		'  clean-model-cache         Remove the compiled model cache in .cache/' \
+		'  clean-scratch             Remove temp/, results/ and the old simulations/optimization/' \
 		'  clean-owned               Remove root-owned generated artifacts via no-network Docker' \
-		'  clean-all                 Remove caches and generated workflow artifacts'
+		'  clean-all                 Every clean target above and deploy-clean. Keeps .venv and editor settings'
 endif
 
 init:
@@ -537,13 +542,17 @@ opt-solve: $(FOUR_POST_METRICS)
 opt-trade: $(FOUR_POST_METRICS)
 	$(RUN) $(PYTHON) -m optimization.response.trade_study $(if $(STUDY),--study $(STUDY),)
 
+# clean removes only caches. Results can take hours to make again (an opt-standard
+# sweep, saved app studies), so only clean-all and the clean-<area> targets touch them.
 clean:
 	bash -lc 'find $(CLEAN_WORKSPACE) -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null; \
 		find $(CLEAN_WORKSPACE) -type f \( -name "*.pyc" -o -name "*.pyo" \) -delete 2>/dev/null; \
 		rm -rf $(CLEAN_WORKSPACE)/.pytest_cache $(CLEAN_WORKSPACE)/.mypy_cache $(CLEAN_WORKSPACE)/.ruff_cache; \
+		rm -rf $(CLEAN_WORKSPACE)/.hypothesis $(CLEAN_WORKSPACE)/.pyre $(CLEAN_WORKSPACE)/.eggs; \
+		find $(CLEAN_WORKSPACE) -type d -name ".ipynb_checkpoints" -exec rm -rf {} + 2>/dev/null; \
 		rm -rf $(CLEAN_WORKSPACE)/.coverage $(CLEAN_WORKSPACE)/htmlcov $(CLEAN_WORKSPACE)/build $(CLEAN_WORKSPACE)/dist; \
 		find $(CLEAN_WORKSPACE) -maxdepth 2 -name "*.egg-info" -exec rm -rf {} + 2>/dev/null; \
-		echo "Python/tool caches cleaned"'
+		echo "Python/tool caches cleaned. Results and builds stay: make clean-all removes them"'
 
 # Everything the app generates lives under app/user_data/. These are the leaf
 # directories app/storage.py declares and the app recreates on launch, so
@@ -559,6 +568,35 @@ APP_USER_DATA_DIRS := \
 	app/user_data/config/vehicles \
 	app/user_data/results/saved \
 	app/user_data/workspaces/vehicles
+
+FRONTEND_GENERATED_DIRS := \
+	frontend/node_modules \
+	frontend/playwright-report \
+	frontend/test-results \
+	app/static/dist
+
+# Every generated folder that a Docker run can write. tests/test_make_clean.py
+# checks this list and clean-all against .gitignore.
+OWNED_GENERATED_DIRS := \
+	visualization/results \
+	simulations/lap/results \
+	simulations/reduced/results \
+	simulations/envelope/Build \
+	simulations/envelope/results \
+	simulations/mbd/Build \
+	simulations/mbd/BuildBobLib \
+	simulations/mbd/generated_results \
+	simulations/mbd/results \
+	optimization/Build \
+	optimization/envelope/results \
+	optimization/response/results \
+	optimization/population \
+	optimization/population_refined \
+	optimization/results \
+	$(FRONTEND_GENERATED_DIRS) \
+	.cache \
+	temp \
+	results
 
 clean-app:
 	bash -lc 'for path in $(addprefix $(CLEAN_WORKSPACE)/,$(APP_USER_DATA_DIRS)); do \
@@ -588,6 +626,24 @@ clean-standard:
 clean-lap:
 	bash -lc 'rm -rf $(CLEAN_WORKSPACE)/simulations/lap/results'
 
+clean-reduced:
+	bash -lc 'rm -rf $(CLEAN_WORKSPACE)/simulations/reduced/results'
+
+# make app builds the frontend into app/static/dist again. npm ci reinstalls
+# node_modules from package-lock.json.
+clean-frontend:
+	bash -lc 'rm -rf $(addprefix $(CLEAN_WORKSPACE)/,$(FRONTEND_GENERATED_DIRS))'
+
+# The next build compiles each model again, which takes minutes. A cache that
+# BOBSIM_MODEL_CACHE moves out of .cache/ stays.
+clean-model-cache:
+	bash -lc 'rm -rf $(CLEAN_WORKSPACE)/.cache'
+
+# temp/ and results/ are scratch folders at the root. simulations/optimization/
+# is where OptSim wrote before it moved to optimization/.
+clean-scratch:
+	bash -lc 'rm -rf $(CLEAN_WORKSPACE)/temp $(CLEAN_WORKSPACE)/results $(CLEAN_WORKSPACE)/simulations/optimization'
+
 clean-envelope:
 	bash -lc 'for path in $(CLEAN_WORKSPACE)/simulations/envelope/Build $(CLEAN_WORKSPACE)/simulations/envelope/results; do \
 		mkdir -p "$$path"; \
@@ -606,25 +662,14 @@ clean-opt:
 		if [ -d "$$path" ]; then find "$$path" -mindepth 1 -maxdepth 1 ! -name ".gitkeep" -exec rm -rf {} + 2>/dev/null || true; fi; \
 		done; echo "OptSim artifacts cleaned"'
 
+# Docker runs as root, so on a Linux host the files it writes in these folders
+# can be root-owned. clean-owned empties them from a no-network container.
+# Folders that do not exist are skipped, so it does not make root-owned ones.
 clean-owned:
 	@if command -v docker >/dev/null 2>&1 && docker image inspect $(CLEAN_DOCKER_IMAGE) >/dev/null 2>&1; then \
 		if docker run --rm --network none -v $(CLEAN_WORKSPACE):/workspace -w /workspace $(CLEAN_DOCKER_IMAGE) bash -lc 'for path in \
-			visualization/results \
-			simulations/lap/results \
-			simulations/envelope/Build \
-			simulations/envelope/results \
-			simulations/mbd/Build \
-			simulations/mbd/BuildBobLib \
-			simulations/mbd/generated_results \
-			simulations/mbd/results \
-			optimization/Build \
-			optimization/envelope/results \
-			optimization/response/results \
-			optimization/population \
-			optimization/population_refined \
-			optimization/results \
-			$(APP_USER_DATA_DIRS); do \
-			mkdir -p "$$path"; \
+			$(OWNED_GENERATED_DIRS) $(APP_USER_DATA_DIRS); do \
+			[ -d "$$path" ] || continue; \
 			find "$$path" -mindepth 1 -maxdepth 1 ! -name ".gitkeep" -exec rm -rf {} +; \
 			done; \
 			rm -f visualization/*_visual.npz'; then \
@@ -636,7 +681,10 @@ clean-owned:
 		echo 'Docker cleanup fallback skipped'; \
 	fi
 
-clean-all: clean clean-app clean-visual clean-standard clean-lap clean-envelope clean-opt clean-owned
+# clean-owned goes first: it empties root-owned folders, so the rm -rf in the
+# other targets can then remove them.
+clean-all: clean-owned clean clean-app clean-visual clean-standard clean-lap clean-reduced clean-envelope \
+	clean-opt clean-frontend clean-model-cache clean-scratch deploy-clean
 
 .PHONY: build-lite
 build-lite:
