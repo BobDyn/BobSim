@@ -1145,10 +1145,40 @@ def test_moment_solver_keeps_real_slip_limit_rejections(parameters):
     assert 'Outside tire slip fit' in result.message
 
 
-def test_moment_solver_uses_neutral_pose_to_escape_invalid_slip_branch(parameters):
+def test_moment_solver_returns_valid_solution_at_high_sideslip(parameters):
     model = create_model(14, parameters)
     result = solve_moment_state(model, speed_mps=42.05399833619569,
                                 beta_rad=np.deg2rad(-8.), steering_rad=np.deg2rad(-5.5), tolerance=1e-8)
     assert result.success, result.message
-    assert result.solver_attempts == 3  # cold target, neutral seed, seeded target
+    assert result.solver_attempts in (1, 3)
+    assert result.equilibrium_converged and result.tire_state_valid
+
+
+def test_moment_solver_uses_neutral_pose_to_escape_invalid_slip_branch(parameters, monkeypatch):
+    from engines.dynpy import qss
+
+    # The cold solve can converge directly on some numerical libraries. Reject
+    # its result once to exercise the fallback on every platform.
+    solve_once = qss._solve_moment_state_once
+    calls = []
+
+    def reject_first(model, **kwargs):
+        solution = solve_once(model, **kwargs)
+        calls.append((kwargs, solution))
+        if len(calls) == 1:
+            return replace(solution, success=False, tire_state_valid=False)
+        return solution
+
+    monkeypatch.setattr(qss, "_solve_moment_state_once", reject_first)
+    beta, steer = np.deg2rad([-8., -5.5])
+    result = solve_moment_state(create_model(14, parameters), speed_mps=42.05399833619569,
+                                beta_rad=beta, steering_rad=steer, tolerance=1e-8)
+    assert [(kw["beta_rad"], kw["steering_rad"]) for kw, _ in calls] == [
+        (beta, steer), (0., 0.), (beta, steer),
+    ]
+    assert calls[0][0]["initial_unknowns"] is None
+    assert calls[1][0]["initial_unknowns"] is None
+    assert calls[2][0]["initial_unknowns"] == calls[1][1].unknowns
+    assert result.success, result.message
+    assert result.solver_attempts == 3
     assert result.equilibrium_converged and result.tire_state_valid
