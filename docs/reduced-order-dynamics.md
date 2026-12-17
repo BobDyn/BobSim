@@ -233,12 +233,41 @@ rather than a clipped envelope. Multistart follows failed continuation. Sideslip
 and roadwheel-steer limits remain model assumptions, recorded in lap summaries.
 
 
-Select the backend in `simulations/envelope/ggv/ggv_config.yml` or `simulations/envelope/ymd/ymd_config.yml`:
+Select the GGV backend in `simulations/envelope/ggv/ggv_config.yml`:
 
 ```yaml
 generation:
   model_dof: 6  # 3, 6, 10, or 14
 ```
+
+YMD is fixed to 14DOF. The file-backed YMD and GGV workflows share nine
+positive speed samples through the drivetrain speed ceiling. Zero speed is
+excluded because the slip-based quasi-static formulation is singular at rest.
+YMD evaluates a steering/sideslip carpet at every speed and reports sampled
+outer bounds in **speed, lateral acceleration, and yaw moment**, plus the
+zero-yaw-moment trim curve. This differs from GGV's speed/ax/ay surface.
+YMD holds the configured yaw rate; it does not solve a full combined-acceleration
+GGV surface or impose steady circular motion on every nonzero-moment point.
+
+Only solved, slip-valid states within drivetrain/brake force and power limits
+contribute to the YMD surface. Tire load-fit bounds are advisory: out-of-range
+loads remain visible and are tagged as extrapolated, with actual loads and fit
+bounds exported per point. File-backed YMD disables the legacy load rejection
+switch; the low-level generator retains it for strict validation studies.
+Equation convergence, tire-slip validity and tire-load validity are recorded
+separately, so exceeding the fit range is not mislabeled solver failure.
+A rejected moment-state solve receives independent cold and neutral-state retries with a tighter
+optimizer tolerance. This avoids treating a bad continuation guess or an
+inadmissible slip branch as proof that the operating point is impossible.
+Residual acceptance and tire-fit bounds are unchanged; `solver_attempts` records
+the attempts (at most four equation solves including the neutral seed). Successful first attempts are retained. YMD's reported body-lateral
+acceleration uses the full body-rate transport term, including roll/pitch,
+instead of substituting the prescribed world yaw rate. Adjacent valid grid triangles define the sampled bounds; no convex
+hull closes rejected regions. Outer bounds do not encode internal gaps in yaw
+authority. Surface faces between recorded velocities are display interpolation.
+A speed with no accepted sampled states remains in the CSV and slider; that
+alone is not proof that no feasible state exists. Increase angular resolution
+or widen the steering/sideslip bounds when assessing boundary convergence.
 
 ## Transient runs and BobLib comparison
 

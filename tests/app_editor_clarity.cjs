@@ -186,10 +186,14 @@ aeroButtons[0].click(); assert.equal(mapEditor.hidden,false); assert.equal(refEd
 assert.equal(mapEditor.value,'unsaved map'); assert.equal(refEditor.value,'unsaved coordinates');
 standardWorkflows=()=>[{id:'mbd',config_id:'mbd',requires_mbd:true}];
 activeVehicleConfigReady=()=>true;
-canUseStandardSim=()=>false;
-workflowAvailable=()=>true;
+workflowAvailable=()=>false;
 state.dirtyVehicle=false;
 assert.equal(canRunStandardWorkflow(standardWorkflows()[0]),false);
+workflowAvailable=()=>true;
+assert.equal(canRunStandardWorkflow(standardWorkflows()[0]),true);
+state.dirtyVehicle=true;
+assert.equal(canRunStandardWorkflow(standardWorkflows()[0]),false);
+state.dirtyVehicle=false;
 state.selectedWorkflowId='mbd';
 renderStandard=()=>{};
 api=async()=>({jobs:[]});
@@ -336,6 +340,12 @@ vm.runInContext(`
   localStorage = {setItem(){}};
   drawGeometryPlotPanel = () => {};
   state.kinematicsPayload = null;
+  state.geometryPlotSelections = [{x:"roll_deg",y:"roll_load_reaction_nm"}];
+  assert.equal(geometryPlotDescriptorMap().size,0,"startup must not show legacy fallback signals");
+  assert.equal(geometryXAxisOptions().length,0,"startup must not show legacy jounce axes");
+  cleanGeometryPlotSelections();
+  assert.equal(state.geometryPlotSelections.length,1,"pending metadata must not erase saved native plots");
+  state.kinematicsPayload = {curve_meta:kinematicCurveDescriptors(null)};
   state.geometryPlotSelections = [];
   const choices = [...geometryPlotDescriptorMap().values()];
   assert.equal(choices.length,21);
@@ -699,7 +709,9 @@ vm.runInContext(`
     const group=id=>html.split('data-analysis-group="'+id+'"')[1].split('</section>')[0];
     assert.match(group('steady-state'),/data-simulation-branch="ggv"/);
     assert.match(html,/draggable="true" data-ggv-source="ggv"/);
-    assert.equal((html.match(/draggable="true"/g)||[]).length,1);
+    assert.equal((html.match(/draggable="true" data-ggv-source=/g)||[]).length,1);
+    assert.equal((html.match(/data-reorder-scope="simulation"/g)||[]).length,4);
+    assert.equal((html.match(/data-reorder-scope="group"/g)||[]).length,5);
     assert.match(html,/simulation-drag-grip/);
     assert.equal(html.split('>Results</span>').length-1,4,'every simulation has Results');
     assert.match(html,/data-simulation-run="" data-owner="step" aria-haspopup="menu" disabled/);
@@ -715,7 +727,7 @@ vm.runInContext(`
     assert.match(group('transient'),/data-simulation-visualization="plot" data-owner="step"/);
     assert.match(group('kinematic'),/data-simulation-branch="rig"/);
     assert.doesNotMatch(html,/data-analysis-overview/);
-    assert.ok(html.includes('<span class="simulation-tree-item simulation-analysis-label">Performance envelopes</span>'));
+    assert.match(html, /class="simulation-tree-item simulation-analysis-label"[^>]*>Performance envelopes/);
     assert.doesNotMatch(html,/data-simulation-add-child/);
     assert.match(html,/data-simulation-results="ggv"/);
     assert.match(html,/data-simulation-id="lap" data-simulation-overview="lap"/);
@@ -743,7 +755,7 @@ vm.runInContext(`
   vm.runInContext(source,menuContext);
   vm.runInContext(`
     const events={}; let focused, added;
-    const buttons=['add','duplicate','replay','signals','delete'].map(action=>({
+    const buttons=['add','move-up','move-down','duplicate','replay','signals','delete'].map(action=>({
       dataset:{action},hidden:false,focus(){focused=action;}
     }));
     const menu={hidden:true,style:{},offsetWidth:200,offsetHeight:180,
@@ -758,7 +770,7 @@ vm.runInContext(`
     },addEventListener(){},querySelector:()=>({addEventListener(){}})};
     window={innerWidth:1000,innerHeight:800,addEventListener(){}};
     workspaceAction=fn=>fn(); showSimulationCatalog=id=>{added=id;};
-    state.simulationWorkspace={simulations:[{id:'envelope',workflow_id:'ggv'},{id:'maneuver',workflow_id:'reduced-step-steer'},{id:'lap',workflow_id:'lap-qss'}]};
+    state.simulationWorkspace={simulations:[{id:'envelope',workflow_id:'ggv'},{id:'maneuver',workflow_id:'mbd-maneuver',supports_animation:true},{id:'lap',workflow_id:'lap-qss'}]};
     wireSimulationContextMenu();
     const rightClick=(group,id)=>events['tree:contextmenu']({clientX:40,clientY:50,preventDefault(){},target:{
       closest:selector=>selector==='[data-simulation-results]' || selector==='.simulation-tree-runs' ? null : selector==='[data-simulation-branch]' ? (id ? {dataset:{simulationBranch:id},querySelector:()=>trigger} : null)
@@ -769,21 +781,19 @@ vm.runInContext(`
       assert.equal(menu.hidden,false);
       rightClick(group);
       assert.equal(menu.hidden,false);
-      assert.deepEqual(buttons.filter(b=>!b.hidden).map(b=>b.dataset.action),['add']);
+      assert.deepEqual(buttons.filter(b=>!b.hidden).map(b=>b.dataset.action),['add','move-up','move-down']);
       events['menu:click']({target:{closest:()=>buttons[0]}});
       assert.equal(added,group);
       assert.equal(menu.hidden,true);
     }
     rightClick('steady-state','envelope');
     assert.equal(focused,'duplicate');
-    assert.deepEqual(buttons.filter(b=>!b.hidden).map(b=>b.dataset.action),['duplicate','delete']);
+    assert.deepEqual(buttons.filter(b=>!b.hidden).map(b=>b.dataset.action),['move-up','move-down','duplicate','delete']);
     const resultsClick=id=>events['tree:contextmenu']({clientX:40,clientY:50,preventDefault(){},target:{
       closest:selector=>selector==='[data-simulation-results]' ? {dataset:{simulationResults:id},querySelector:()=>trigger} : null
     }});
     resultsClick('envelope');
-    assert.deepEqual(buttons.filter(b=>!b.hidden).map(b=>b.dataset.action),['replay','signals']);
-    assert.equal(buttons.find(b=>b.dataset.action==='replay').disabled,true);
-    assert.match(buttons.find(b=>b.dataset.action==='replay').title,/steady-state/);
+    assert.deepEqual(buttons.filter(b=>!b.hidden).map(b=>b.dataset.action),['signals']);
     resultsClick('maneuver');
     assert.equal(buttons.find(b=>b.dataset.action==='replay').disabled,false);
     state.simulationWorkspace.simulations.find(s=>s.id==='maneuver').visualizations=[{kind:'replay'}];
@@ -1131,3 +1141,140 @@ assert.equal(formatPlotTick(0), '0');
     assert.equal(menu.hidden,true,'subsequent scrolling closes the menu');
   `,menuContext);
 }
+
+vm.runInContext(`
+{
+  const previous = state.kinematicsPayload;
+  state.kinematicsPayload = {
+    curve_meta:[{id:'bump_camber_deg',label:'Camber',unit:'deg',x_id:'jounce_mm',x_label:'Wheel jounce',x_unit:'mm'},
+                {id:'roll_toe_deg',label:'Toe',unit:'deg',x_id:'roll_deg',x_label:'Axle roll',x_unit:'deg'}],
+    x_axes:{jounce_mm:[-10,0,10],roll_deg:[-1,0,1]},
+    axles:{front:{x_axes:{jounce_mm:[-12,0,12],roll_deg:[-2,0,2]},curves:{bump_camber_deg:[1,2,3]}},
+           rear:{x_axes:{jounce_mm:[-8,0,8],roll_deg:[-1,0,1]},curves:{roll_toe_deg:[4,5,6]}}},
+  };
+  assert.deepEqual(geometryXAxisOptions().map(x=>x.id),['jounce_mm','roll_deg']);
+  assert.equal(geometryXAxisOption('jounce_mm').label,'Wheel jounce');
+  assert.equal(geometryXAxisOption('roll_deg').unit,'deg');
+  assert.equal(geometryPlotDescriptorMap().size,2,'native results must not inherit unavailable KinPy curves');
+  assert.deepEqual(kinematicChartXValues(state.kinematicsPayload,{x_id:'jounce_mm'},'front'),[-12,0,12]);
+  assert.deepEqual(kinematicChartXValues(state.kinematicsPayload,{x_id:'jounce_mm'},'rear'),[-8,0,8]);
+  assert.deepEqual(kinematicChartXValues(state.kinematicsPayload,{x_id:'rack_mm'},'front'),[]);
+  state.kinematicsPayload = previous;
+}
+`,ctx);
+
+// Keep one request in flight and skip superseded intermediate setups.
+vm.runInContext(`
+(async () => {
+  const originalApi = api;
+  const originalArea = isKinematicPlotArea;
+  const originalDocument = document;
+  const calls = [];
+  const releases = [];
+  document = {getElementById:()=>null};
+  isKinematicPlotArea = () => false;
+  api = (_path, options) => new Promise(resolve => {
+    calls.push(JSON.parse(options.body).vehicle.revision);
+    releases.push(resolve);
+  });
+  state.kinematicsLoadedKey = null;
+  state.kinematicsInFlight = null;
+  const first = refreshKinematicsPayload({revision:1});
+  const second = refreshKinematicsPayload({revision:2});
+  const third = refreshKinematicsPayload({revision:3});
+  assert.deepEqual(calls,[1]);
+  releases.shift()({available:true,revision:1});
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(calls,[1,3]);
+  releases.shift()({available:true,revision:3});
+  await Promise.all([first,second,third]);
+  assert.equal(state.kinematicsPayload.revision,3);
+  await refreshKinematicsPayload({revision:3});
+  assert.deepEqual(calls,[1,3], 'unchanged setup reuses the visible result');
+  api = originalApi;
+  isKinematicPlotArea = originalArea;
+  document = originalDocument;
+})()
+`, ctx).catch(error => { console.error(error); process.exitCode = 1; });
+
+// Ordinary Architecture -> Setup navigation must request native metadata without
+// a preview launcher explicitly activating the Geometry group or fetching curves.
+{
+  const startupContext = vm.createContext({localStorage:{getItem:()=>null},console,assert,
+    document:{compatMode:'CSS1Compat',body:{classList:{toggle(){}}}}});
+  vm.runInContext(source,startupContext);
+  vm.runInContext(`
+    currentVehicleFormData=()=>({});
+    applyVehicleDataToPayload=()=>{};
+    renderMode=()=>{}; renderRailActions=()=>{};
+    renderVehicleLibrary=()=>{}; renderVehicleEditor=()=>{};
+    renderModelicaStack=()=>{}; renderVehiclePreview=()=>{};
+    isKinematicPlotArea=()=>state.activeParamGroup==='hardpoints';
+    let nativeRequests=0;
+    queueKinematicsRefresh=()=>{nativeRequests++;};
+    state.activeParamGroup='vehicle';
+    setView('setup');
+    assert.equal(nativeRequests,1,'entering Setup must load native plot definitions');
+    setView('architecture');
+    assert.equal(nativeRequests,1,'Architecture must not start a geometry solve');
+  `,startupContext);
+}
+
+vm.runInContext(`
+{
+  const payload={axles:{
+    front:{x_axes:{heave_mm:[-10,0,10],roll_deg:[-1,0,1]},load_split:{brake_anti_pct:[20,30,null],rc_left_mm:[-30,-20,-10],rc_right_mm:[-10,-20,-30]}},
+    rear:{x_axes:{heave_mm:[-10,0,10]},load_split:{brake_anti_pct:[10,20,30],drive_anti_pct:[30,40,50]}},
+  }};
+  state.geometryPlotForceShares={};
+  assert.deepEqual(kinematicPlotValues(payload,'front','bump_anti_dive_pct'),[10,15,null]);
+  assert.deepEqual(kinematicPlotValues(payload,'rear','bump_anti_lift_pct'),[5,10,15]);
+  assert.deepEqual(kinematicPlotValues(payload,'rear','bump_anti_squat_pct'),[30,40,50]);
+  assert.deepEqual(kinematicPlotValues(payload,'front','bump_anti_squat_pct'),[]);
+  assert.deepEqual(kinematicPlotValues(payload,'front','roll_force_rc_height_mm'),[-20,-20,-20]);
+  state.geometryPlotForceShares.roll_force_rc_height_mm=100;
+  assert.deepEqual(kinematicPlotValues(payload,'front','roll_force_rc_height_mm'),[-30,-20,-10]);
+  state.geometryPlotForceShares.roll_force_rc_height_mm=0;
+  assert.deepEqual(kinematicPlotValues(payload,'front','roll_force_rc_height_mm'),[-10,-20,-30]);
+  state.geometryPlotForceShares.bump_anti_dive_pct=75;
+  assert.deepEqual(kinematicPlotValues(payload,'front','bump_anti_dive_pct'),[15,22.5,null]);
+  assert.deepEqual(kinematicPlotValues(payload,'rear','bump_anti_lift_pct'),[5,10,15], 'sliders are independent');
+  assert.deepEqual(kinematicChartXValues(payload,{x_id:'roll_deg'},'front'),[-1,0,1]);
+  assert.deepEqual(kinematicChartXValues(payload,{x_id:'heave_mm'},'rear'),[-10,0,10]);
+  const descriptors=new Map([['roll_force_rc_height_mm',{id:'roll_force_rc_height_mm',x_id:'roll_deg'}]]);
+  assert.deepEqual(normalizeGeometryPlotSelection({x:'left_lateral_share_pct',y:'split_force_rc_height_mm'},descriptors),
+    {x:'roll_deg',y:'roll_force_rc_height_mm'}, 'saved split-axis plots migrate to the original roll axis');
+  assert.ok(geometryPlotPoseControl({id:'roll_force_rc_height_mm',label:'RC'}).includes('Left (+) lateral-force share'));
+  assert.ok(geometryPlotPoseControl({id:'bump_anti_squat_pct',label:'Anti-squat'}).includes('disabled'));
+  assert.equal(geometryPlotPoseControl({id:'bump_camber_deg'}),'');
+  state.geometryPlotForceShares={};
+}
+`,ctx);
+
+vm.runInContext(`
+{
+  const payload={axles:{front:{load_split:{jacking_left:[1,2,null],jacking_right:[-1,-2,3],
+    moment_left:[.1,.2,.3],moment_right:[.3,.2,.1],anti_left:[10,20,30],anti_right:[30,20,10]}}}};
+  state.geometryPlotForceShares={roll_jacking_ratio:75,roll_reaction_per_fy_m:0,roll_anti_roll_pct:100};
+  assert.deepEqual(kinematicPlotValues(payload,'front','roll_jacking_ratio'),[.5,1,null]);
+  assert.deepEqual(kinematicPlotValues(payload,'front','roll_reaction_per_fy_m'),[.3,.2,.1]);
+  assert.deepEqual(kinematicPlotValues(payload,'front','roll_anti_roll_pct'),[10,20,30]);
+  for(const key of ['roll_jacking_ratio','roll_reaction_per_fy_m','roll_anti_roll_pct'])
+    assert.ok(geometryPlotPoseControl({id:key,label:key}).includes('Left (+) lateral-force share'));
+  state.geometryPlotForceShares={};
+}
+`,ctx);
+
+vm.runInContext(`
+{
+  const original=standardWorkflows;
+  standardWorkflows=()=>['four-post','maneuver','mbd-maneuver','reduced-ramp-steer','reduced-step-steer',
+    'ggv','ymd','racing-line','lap-qss','lap-transient'].map(id=>({id}));
+  assert.deepEqual(simulationCards().map(w=>w.id),
+    ['four-post','mbd-maneuver','ggv','ymd','racing-line','lap-qss','lap-transient']);
+  assert.ok(!responseModelPicker({id:'mbd-maneuver',model:{engine:'BobLib'}}).includes('<select'));
+  assert.ok(responseModelPicker({id:'mbd-maneuver',model:{engine:'BobLib'}}).includes('Modelica'));
+  standardWorkflows=original;
+}
+`,ctx);
