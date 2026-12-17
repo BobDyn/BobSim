@@ -281,3 +281,15 @@ python common/deploy/deploy.py --release --version 2026.06.27 --upload-release
 ```
 
 Uploading requires the GitHub CLI (`gh`) to be installed and authenticated.
+
+## Driver FMU for BobDIL
+
+`make build-lite` runs the pinned BobLib exporter on a Linux x86-64 host with the OpenModelica and native toolchain described in [BobLib export tools](../engines/boblib/Tools/README.md). Each build needs a fresh directory. The default is `Build/driving` or `$BOBSIM_OUT/driving`. BobDIL can import the resulting `LiteDirect.fmu` from the Garage.
+
+```sh
+make build-lite LITE_LOW_SPEED=1 LITE_OUTPUT_DIR=Build/practice
+```
+
+The default calibration comes from BobLib's bellcrank and stabilizer EV with a clutch LSD and outboard brakes. `LITE_CONFIG=recipe.json` supplies nested BobLib record overrides such as `{"pVehicle":{"brakes":{"frontBrakeBias":0.65}}}`. The export reports unsupported parameters. The full study vehicle YAML has more architecture and initialization choices than this exporter supports. An explicit `BOBSIM_VEHICLE` stops this target to avoid silently applying a different vehicle.
+
+`LITE_LOW_SPEED=1` enables the shorter MF52 transient below 2 m/s. BobSim verifies the build hash, FMI interface, interpolation capability, driving inputs, pose, speed, handwheel angle and torque and four tire loads before reporting the archive.

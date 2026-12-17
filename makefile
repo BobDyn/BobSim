@@ -194,6 +194,7 @@ help:
 		'  shell-envelope            Open an EnvelopeSim shell' \
 		'  shell-opt                 Open an OptSim shell' \
 		'' \
+		'  build-lite                Build a BobDIL driver FMU on the Linux host (LITE_CONFIG, LITE_LOW_SPEED=1)' \
 		'  sync-vehicle              Report whether the BobLib records match vehicle.yml' \
 		'  sync-vehicle-write        Regenerate those records from vehicle.yml' \
 		'' \
@@ -623,3 +624,7 @@ clean-owned:
 	fi
 
 clean-all: clean clean-app clean-visual clean-standard clean-lap clean-envelope clean-opt clean-owned
+
+.PHONY: build-lite
+build-lite:
+	$(PYTHON) -m common.lite_build $(if $(LITE_OUTPUT_DIR),--output "$(LITE_OUTPUT_DIR)") $(if $(LITE_CONFIG),--config "$(LITE_CONFIG)") $(if $(filter 1,$(LITE_LOW_SPEED)),--low-speed-relaxation)
