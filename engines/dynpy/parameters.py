@@ -10,6 +10,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 import numpy as np
 from numpy.typing import NDArray
+from common.powertrain import DriveEnvelope, gear_schedule, motor_curve
 from common.damper_curves import ResolvedDamperCurve, resolve_axle_damper_curves
 
 from common.vehicle_io import (
@@ -48,6 +49,7 @@ class PowertrainLimits:
     peak_drive_force_n: float
     continuous_drive_force_n: float
     maximum_vehicle_speed_mps: float
+    drive_envelope: DriveEnvelope | None = None
 
 
 @dataclass(frozen=True)
@@ -89,6 +91,7 @@ class ReducedVehicleParameters:
     # consistent with the spring-rate projection; not a travel-dependent ratio.
     damper_curves: tuple[ResolvedDamperCurve, ...] = ()
     damper_motion_ratios: tuple[float, ...] = ()
+    drive_envelope: DriveEnvelope | None = None
 
     @property
     def tires(self) -> tuple[MF52Tire, MF52Tire, MF52Tire, MF52Tire]:
@@ -285,6 +288,7 @@ def load_reduced_vehicle_parameters(
         peak_drive_power_w=powertrain.peak_power_w,
         continuous_drive_power_w=powertrain.continuous_power_w,
         peak_drive_force_n=powertrain.peak_drive_force_n,
+        drive_envelope=powertrain.drive_envelope,
         continuous_drive_force_n=powertrain.continuous_drive_force_n,
         maximum_drive_speed_mps=powertrain.maximum_vehicle_speed_mps,
         drive_distribution_front=0.0,
@@ -339,7 +343,15 @@ def project_powertrain_limits(
     maximum_motor_speed_radps = (
         float(motor["rpm_max_peak"]) * 2.0 * math.pi / 60.0
     )
+    schedule = gear_schedule(data)
+    curve = motor_curve(motor)
+    ratios = tuple(ratio * gear for gear in schedule.get("gearRatios", (1.0,)))
+    envelope = None
+    if schedule or curve:
+        peak_torque = min(peak_torque, float(motor["I_peak_2min"]) * float(motor["Kt_Nm_per_A"]))
+        envelope = DriveEnvelope(curve, ratios, radius, peak_torque, float(motor["rpm_max_peak"]))
     return PowertrainLimits(
+        drive_envelope=envelope,
         peak_power_w=peak_power,
         continuous_power_w=continuous_power,
         hardware_peak_power_w=hardware_peak_power,
@@ -347,9 +359,9 @@ def project_powertrain_limits(
         peak_motor_torque_nm=peak_torque,
         continuous_motor_torque_nm=continuous_torque,
         final_drive_ratio=ratio,
-        peak_drive_force_n=peak_torque * ratio / radius,
-        continuous_drive_force_n=continuous_torque * ratio / radius,
-        maximum_vehicle_speed_mps=maximum_motor_speed_radps * radius / ratio,
+        peak_drive_force_n=peak_torque * ratios[0] / radius,
+        continuous_drive_force_n=continuous_torque * ratios[0] / radius,
+        maximum_vehicle_speed_mps=maximum_motor_speed_radps * radius / ratios[-1],
     )
 
 
