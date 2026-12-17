@@ -170,3 +170,9 @@ not Formula SAE competition points. BobSim does not contain a QSS-to-points
 conversion. Such a claim requires controlled correlation, uncertainty, matching
 competition telemetry, and demonstrated response-space coverage; absent that
 evidence, `summary.json` declares `competition_points_supported: false`.
+
+## Independent cone courses
+
+`python -m simulations.lap.driver.line ../BobDIL/Assets/BobDIL/Config/Tracks/michigan-2019-sae.json Build/line.npz` fits a periodic rear axle path. The destination directory must exist. The input is the BobDIL marker format in metres, with a progress guide, independent markers and a finite timing stripe.
+
+The spline optimizer penalizes curvature, length, irregular spacing and nearby markers at both axles. The optional `--wheelbase` and `--margin` arguments are in metres. The margin is a soft target. The output includes the line and projected marker gaps. Tire trajectories and overhang clearance still depend on the trajectory that the vehicle actually drives.
