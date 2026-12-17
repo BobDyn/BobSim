@@ -34,7 +34,8 @@ def save_report_data(path: Path, config: dict, result: dict) -> None:
         for key, value in cases[-1].items():
             if not key.startswith("_") and isinstance(value, (list, np.ndarray)):
                 result["series"]["raw:" + key] = value
-    data = {key: result[key] for key in ("series", "summary", "velocity_summaries", "setup") if key in result}
+    data = {key: result[key] for key in ("series", "summary", "velocity_summaries", "metrics", "setup")
+            if key in result}
     target = path.with_suffix(".report-data.json")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(json_values({"config": config, "result": data}), allow_nan=False), encoding="utf-8")

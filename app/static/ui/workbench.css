@@ -1,0 +1,17 @@
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: Inter, sans-serif; }
+.workbench { max-width: 1120px; margin: 0 auto; padding: 32px 24px; }
+.workbench header, .workbench-title { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.workbench h1 { margin: 0; font-size: 24px; font-weight: 600; }
+.workbench h2 { margin: 0; font-size: 19px; font-weight: 600; }
+.workbench header p, #status { color: var(--muted); font-size: 13px; }
+.workbench-controls { display: flex; flex-wrap: wrap; gap: 24px; margin: 24px 0; }
+.workbench-controls label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
+.workbench button, .workbench-controls select { font: inherit; font-size: 13px; min-height: var(--control-height); padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); }
+.workbench button { cursor: pointer; }
+.workbench button:focus-visible, .workbench-controls select:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.workbench-panel { padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.workbench-title { padding-bottom: 24px; }
+.workbench > details { margin: 24px 0; font-size: 13px; }
+.workbench pre { overflow: auto; font-size: 12px; }
+#status[data-error="true"] { color: var(--red); }
+@media(max-width:600px) { .workbench { padding: 16px; }.workbench-panel { padding: 16px; } }

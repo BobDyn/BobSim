@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from contextvars import ContextVar
 import os
 import platform
 from pathlib import Path
@@ -82,7 +83,6 @@ _copy_runtime_file = app_runtime._copy_runtime_file
 _copy_runtime_tree = app_runtime._copy_runtime_tree
 _same_file_content = app_runtime._same_file_content
 _source_path_current = app_runtime._source_path_current
-_fingerprint_paths = app_runtime._fingerprint_paths
 _read_runtime_seed_manifest = app_runtime._read_runtime_seed_manifest
 _write_runtime_seed_manifest = app_runtime._write_runtime_seed_manifest
 _runtime_seed_changed = app_runtime._runtime_seed_changed
@@ -128,6 +128,7 @@ MODELICA_BUILD_CACHE_ROOT = app_storage.MODELICA_BUILD_CACHE_ROOT
 SETTINGS_ROOT = app_storage.SETTINGS_ROOT
 OPENMODELICA_SETTINGS_PATH = app_storage.OPENMODELICA_SETTINGS_PATH
 RESULT_EXPLORER_ROOTS = (
+    Path("app/user_data/results/imported"),
     Path("simulations/mbd/generated_results"),
     Path("simulations/mbd/results"),
     Path("simulations/mbd/Build"),
@@ -287,21 +288,47 @@ def action_available(action: ActionSpec) -> bool:
             and (not action.requires_external_toolchain or external_toolchain_available()))
 
 
+_STATUS_CHECKS: ContextVar[dict | None] = ContextVar("status_checks", default=None)
+
+
+def _fingerprint_paths(root: Path, rel_paths) -> dict[str, Any]:
+    paths = tuple(rel_paths)
+    checks = _STATUS_CHECKS.get()
+    if checks is None:
+        return app_runtime._fingerprint_paths(root, paths)
+    key = ('source_fingerprint', root, paths)
+    if key not in checks:
+        checks[key] = app_runtime._fingerprint_paths(root, paths)
+    return checks[key]
+
+
 def unavailable_action_reason(action: ActionSpec) -> str:
-    from app.native_response import ACTIONS, unavailable_reason as response_reason
-    if action.id in ACTIONS:
+    checks = _STATUS_CHECKS.get()
+    if checks is None:
+        return _unavailable_action_reason(action)
+    key = ("action", action.id)
+    if key not in checks:
+        checks[key] = _unavailable_action_reason(action)
+    return checks[key]
+
+
+def _unavailable_action_reason(action: ActionSpec) -> str:
+    from app import native_preparation
+    if native_preparation.required_kinds(action.id):
         from common.vehicle_io import load_yaml
         try:
-            return response_reason(load_yaml(ROOT / "vehicle.yml"))
-        except (OSError, ValueError, TypeError):
-            return "Save a vehicle and build its maneuver binary in Architecture first."
-    if action.id == "run-four-post":
-        from app.native_four_post import unavailable_reason
-        from common.vehicle_io import load_yaml
-        try:
-            return unavailable_reason(load_yaml(ROOT / "vehicle.yml"))
-        except (OSError, ValueError, TypeError):
-            return "Save a vehicle and build its KnC binaries in Architecture first."
+            checks = _STATUS_CHECKS.get()
+            if checks is None:
+                vehicle = load_yaml(ROOT / "vehicle.yml")
+            else:
+                if "vehicle" not in checks:
+                    checks["vehicle"] = load_yaml(ROOT / "vehicle.yml")
+                vehicle = checks["vehicle"]
+            return native_preparation.unavailable_reason(
+                vehicle, action.id, external_toolchain_available(),
+            )
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            return f"Save a valid vehicle configuration before running: {exc}"
     if action.id in app_registry.LEGACY_RESPONSE_ACTIONS:
         return app_registry.MODELICA_RESPONSE_REASON
     if action_available(action):
@@ -914,6 +941,17 @@ def _modelica_build_payload(*args: Any, **kwargs: Any) -> Any:
     return app_modelica_build._modelica_build_payload(*args, **kwargs)
 
 def status_payload() -> dict[str, Any]:
+    """Inspect current readiness, sharing native verification within this request."""
+    from common.native_artifacts import inspection
+    token = _STATUS_CHECKS.set({})
+    try:
+        with inspection(reuse_file_digests=True):
+            return _status_payload()
+    finally:
+        _STATUS_CHECKS.reset(token)
+
+
+def _status_payload() -> dict[str, Any]:
     vehicle_exe = _modelica_build_exe_path(MODELICA_BUILD_TARGETS["vehicle"])
     four_post_exe = _modelica_build_exe_path(MODELICA_BUILD_TARGETS["four_post"])
     modelica = modelica_stack_payload()
@@ -1183,6 +1221,7 @@ def start_workflow(*args: Any, **kwargs: Any) -> Any:
 def _sync_server_runtime() -> None:
     _sync_actions_runtime()
     _sync_data_services_runtime()
+    app_server.studies.recover_once()
     app_server.ROOT = ROOT
     app_server.STATIC_ROOT = STATIC_ROOT
     app_server.JOBS = JOBS

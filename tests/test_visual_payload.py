@@ -319,3 +319,24 @@ def test_available_runs_pairs_a_config_with_its_signals(tmp_path: Path) -> None:
 def test_missing_results_directory_is_not_an_error(tmp_path: Path) -> None:
     """A fresh clone has never captured anything; the tab says so rather than failing."""
     assert visual.available_runs(tmp_path) == []
+
+
+def test_scene_catalog_reuses_metadata_and_detects_edits(tmp_path, monkeypatch):
+    """Menu reads reuse metadata, but edits and deleted signals appear immediately."""
+    results = tmp_path / visual.VISUAL_RESULTS_ROOT
+    results.mkdir(parents=True)
+    config = results / 'scene.yml'
+    config.write_text('source: {label: First, vehicle_key: vehicle-a}\n')
+    data = config.with_suffix('.npz')
+    data.touch()
+    reads = []
+    load = visual.safe_load
+    monkeypatch.setattr(visual, 'safe_load', lambda value: reads.append(value) or load(value))
+    for _ in range(2):
+        assert visual.available_runs(tmp_path)[0]['label'] == 'First'
+    assert len(reads) == 1
+    config.write_text('source: {label: Other, vehicle_key: vehicle-b}\n')
+    assert visual.available_runs(tmp_path)[0]['vehicle_key'] == 'vehicle-b'
+    assert len(reads) == 2
+    data.unlink()
+    assert visual.available_runs(tmp_path) == []

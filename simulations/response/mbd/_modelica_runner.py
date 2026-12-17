@@ -1,11 +1,14 @@
 from __future__ import annotations
 
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import lru_cache
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import time
+import threading
 from typing import Any
 
 import shutil
@@ -42,6 +45,56 @@ __all__ = [
     "load_init_variables",
     "plan_overrides",
 ]
+
+
+@lru_cache(maxsize=64)
+def _runtime_digest(path: str, signature: tuple[int, ...]) -> str:
+    """Reuse runtime fingerprints only while the complete file stat signature matches."""
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _runtime_identity(executable: Path, env: dict[str, str]) -> dict[str, Any]:
+    """Record numerical-library identity without copying unrelated environment secrets."""
+    keys = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "LD_PRELOAD")
+    files = [executable]
+    search = [Path(p) for p in env.get("LD_LIBRARY_PATH", "").split(os.pathsep) if p]
+    for name in ("libSimulationRuntimeC.so", "libOpenModelicaRuntimeC.so", "libomcgc.so"):
+        found = next((root / name for root in search if (root / name).is_file()), None)
+        if found is not None:
+            files.append(found)
+    # Loader search names remain in the environment record; fingerprint explicit
+    # paths as well so a local runtime correction cannot masquerade as stock IDA.
+    files.extend(Path(p) for p in re.split(r"[\s:]+", env.get("LD_PRELOAD", "")) if p and Path(p).is_file())
+    digests = {}
+    for path in files:
+        path = path.resolve()
+        stat = path.stat()
+        signature = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        digests[path.as_posix()] = _runtime_digest(path.as_posix(), signature)
+    return {"environment": {key: env[key] for key in keys if key in env}, "file_sha256": digests}
+
+
+def _requested_runtime_options(command: list[str]) -> dict[str, Any]:
+    """Record explicit numerical choices; absent options retain runtime defaults."""
+    names = {"s", "nls", "ls", "idaLS", "jacobian", "tolerance", "startTime", "stopTime",
+             "stepSize", "initialStepSize", "maxStepSize", "deltaXSolver", "noSuppressAlg",
+             "idaMaxNonLinIters", "idaMaxConvFails", "idaMaxErrorTestFails",
+             "noEquidistantTimeGrid", "noEventEmit"}
+    switches = {"noSuppressAlg", "noEquidistantTimeGrid", "noEventEmit"}
+    options: dict[str, Any] = {}
+    for index, argument in enumerate(command[1:], start=1):
+        if not argument.startswith("-"):
+            continue
+        name, separator, value = argument.removeprefix("-").partition("=")
+        if name in names:
+            if separator:
+                options[name] = value
+            elif name in switches:
+                options[name] = True
+            elif index + 1 < len(command):
+                options[name] = command[index + 1]
+    return options
 
 
 def _modelica_exec_base_name(exec_name: str) -> str:
@@ -137,6 +190,7 @@ class ModelicaRunner:
         self.build_dir = output_path(build_dir).resolve()
         self.exec_name = _modelica_exec_base_name(str(exec_name))
         self.simulation = simulation or {}
+        self.cancel_event: threading.Event | None = None
 
         executable_candidates = _modelica_executable_candidates(self.build_dir, str(exec_name))
         self.init_xml = self.build_dir / f"{self.exec_name}_init.xml"
@@ -178,7 +232,13 @@ class ModelicaRunner:
     def _plan_case(self, case, init_variables) -> OverridePlan:
         """Validate the architecture calibration and maneuver through one override plan."""
         settings = getattr(self, "simulation", {})
-        aliases = {**MODELICA_OVERRIDE_ALIASES, **settings.get("override_aliases", {})}
+        aliases = {**MODELICA_OVERRIDE_ALIASES, "frRampSteerDuration": "driver.stepDuration"}
+        for key, target in aliases.items():
+            if target.startswith("driver.") and target not in init_variables:
+                legacy = "vcu." + ("frRampSteerDuration" if key == "frRampSteerDuration" else key)
+                if legacy in init_variables:
+                    aliases[key] = legacy
+        aliases.update(settings.get("override_aliases", {}))
         values = {**settings.get("runtime_overrides", {}), **case}
         return plan_overrides(values, init_variables, aliases=aliases)
 
@@ -216,7 +276,10 @@ class ModelicaRunner:
             data = load_yaml(vehicle_yaml_path())
             vehicle_damper_provenance(data)  # Reject unsupported settings before queueing cases.
             self.simulation = {**self.simulation, "_runtime_damper_data": data}
-        execution = execution or {}
+        execution = dict(execution or {})
+        from common.compute_budget import worker_budget
+        budget = worker_budget(len(cases))["workers"]
+        execution["max_workers"] = min(int(execution.get("max_workers") or budget), budget)
 
         cleanup = bool(execution.get("cleanup", False))
         stream_logs = bool(execution.get("stream_logs", False))
@@ -301,14 +364,6 @@ class ModelicaRunner:
         fail_fast=False,
     ):
         plans = self.plan_cases(cases)
-
-        if fail_fast:
-            print(
-                "Note: fail_fast is only immediate for serial execution; "
-                "parallel cases already queued may continue until completion.",
-                flush=True,
-            )
-
         n_total = len(cases)
         results = [None] * n_total
 
@@ -318,7 +373,10 @@ class ModelicaRunner:
             flush=True,
         )
 
-        with ProcessPoolExecutor(max_workers=max_workers) as pool:
+        cancel_event = threading.Event()
+        # The expensive work runs in independent native processes. Threads let
+        # their supervisors share cancellation without orphaning solver children.
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
             futures = {}
 
             n_workers = max_workers or "default"
@@ -343,6 +401,7 @@ class ModelicaRunner:
                     cleanup,
                     stream_logs,
                     plan,
+                    cancel_event,
                 )
 
                 futures[future] = i - 1
@@ -355,6 +414,7 @@ class ModelicaRunner:
                 try:
                     result = future.result()
                 except OverrideError:
+                    cancel_event.set()
                     pool.shutdown(wait=True, cancel_futures=True)
                     raise
                 except Exception as exc:  # pragma: no cover - safety net
@@ -375,6 +435,9 @@ class ModelicaRunner:
                     n_failed += 1
                     print(f"[{n_done}/{n_total}] failed {label}", flush=True)
                     if fail_fast:
+                        cancel_event.set()
+                        for pending in futures:
+                            pending.cancel()
                         raise RuntimeError(
                             "Stopping after failed simulation case "
                             f"{label}: {result.get('_error', 'unknown error')}"
@@ -394,11 +457,67 @@ class ModelicaRunner:
         if plan is None:
             (plan,) = self.plan_cases([case])
         run_id = str(uuid.uuid4())[:8]
-        case_label = self._case_label(case)
-
         results_root = self._resolve_run_root()
         run_dir = results_root / f"run_{run_id}"
         run_dir.mkdir(parents=True, exist_ok=True)
+        manifest_file = run_dir / "manifest.json"
+        started = time.monotonic()
+        manifest = {
+            "schema_version": 1,
+            "run_id": run_id,
+            "job_id": os.environ.get("BOBSIM_JOB_ID"),
+            "workflow_id": os.environ.get("BOBSIM_WORKFLOW_ID"),
+            "case_label": self._case_label(case),
+            "status": "running",
+            "started_at": time.time(),
+            "build_dir": self.build_dir.as_posix(),
+            "executable": self.exe_path.as_posix(),
+            "run_dir": run_dir.as_posix(),
+            "log_file": (run_dir / "run.log").as_posix(),
+            "mode": mode,
+            "signals": list(signals or []),
+            "case": case,
+        }
+        self._write_run_manifest(manifest_file, manifest)
+        try:
+            result = self._execute_case(signals, mode, case, run_id, run_dir, stream_logs, plan)
+        except Exception as exc:
+            manifest = json.loads(manifest_file.read_text())
+            log = run_dir / "run.log"
+            manifest.update(
+                status="cancelled" if isinstance(exc, InterruptedError) else "failed",
+                ended_at=time.time(),
+                wall_seconds=time.monotonic() - started,
+                failure=self._failure_details(exc, log.read_text(errors="replace") if log.exists() else ""),
+            )
+            self._write_run_manifest(manifest_file, manifest)
+            raise
+        manifest = json.loads(manifest_file.read_text())
+        manifest.update(status="succeeded", ended_at=time.time(), wall_seconds=time.monotonic() - started)
+        self._write_run_manifest(manifest_file, manifest)
+        if cleanup:
+            shutil.rmtree(run_dir, ignore_errors=True)
+        return result
+
+    @staticmethod
+    def _failure_details(error: Exception, log: str) -> dict[str, Any]:
+        """Classify a terminal failure without treating recovered solver retries as failures."""
+        if isinstance(error, InterruptedError):
+            code, phase = "cancelled", "execution"
+        elif isinstance(error, TimeoutError):
+            code, phase = "timeout", "execution"
+        elif "assertion at initialization" in log.lower():
+            code, phase = "initialization_failed", "initialization"
+        elif "integrator failed" in log.lower() or "solver failed" in str(error).lower():
+            code, phase = "integration_failed", "integration"
+        elif isinstance(error, (KeyError, ValueError, FileNotFoundError)):
+            code, phase = "invalid_input_or_result", "validation"
+        else:
+            code, phase = "execution_failed", "execution"
+        return {"code": code, "phase": phase, "exception": type(error).__name__, "message": str(error)}
+
+    def _execute_case(self, signals, mode, case, run_id, run_dir, stream_logs, plan):
+        case_label = self._case_label(case)
 
         override_file = run_dir / "overrides.txt"
         result_file = run_dir / f"{self.exec_name}_res.csv"
@@ -427,6 +546,7 @@ class ModelicaRunner:
             override_file=override_file,
             result_file=result_file,
             case=case,
+            signals=signals,
         )
         run_record = {
             "run_id": run_id,
@@ -457,9 +577,21 @@ class ModelicaRunner:
         self._remove_stale_profile_files()
 
         env = self._build_environment()
+        manifest = json.loads(manifest_file.read_text())
+        runtime = _runtime_identity(self.exe_path, env)
+        runtime["requested_options"] = _requested_runtime_options(cmd)
+        manifest.update(command=cmd, runtime=runtime)
+        self._write_run_manifest(manifest_file, manifest)
         timeout_s = self._timeout_seconds(case)
 
-        if stream_logs:
+        if getattr(self, "cancel_event", None) is not None:
+            returncode = self._run_subprocess_cancellable(cmd, log_file, env, timeout_s)
+            stdout_tail = log_file.read_text(errors="replace")[-4000:]
+            if stream_logs:
+                for line in log_file.read_text(errors="replace").splitlines():
+                    if self._should_print_solver_line(line):
+                        print(line.rstrip(), flush=True)
+        elif stream_logs:
             returncode = self._run_subprocess_streamed(
                 cmd=cmd,
                 log_file=log_file,
@@ -532,6 +664,10 @@ class ModelicaRunner:
             signals=signals,
             mode=mode,
         )
+        # With -noEventEmit, the final CSV row can precede terminate(). Keep
+        # the runtime's actual termination event separately from sampled signals.
+        termination = self._termination_details(log_file)
+        extracted.update(termination)
 
         # Keep "_" metadata keys in the result. They do not go to the override file.
         for key, value in case.items():
@@ -543,24 +679,29 @@ class ModelicaRunner:
         extracted["_result_file"] = str(result_file)
         extracted["_log_file"] = str(log_file)
         extracted["_damper_curves"] = damper_provenance
+        extracted["_report_signals"] = list(signals or [])
         self._write_run_manifest(
             manifest_file,
             {
                 **run_record,
                 "status": "succeeded",
+                "termination": termination,
                 "ended_at": time.time(),
                 "overrides": plan.manifest(override_sha256, readback),
                 "damper_curves": damper_provenance,
             },
         )
 
-        if cleanup:
-            shutil.rmtree(run_dir, ignore_errors=True)
-
         return extracted
 
     def _write_run_manifest(self, path: Path, manifest: dict[str, Any]) -> None:
-        path.write_text(json.dumps(_json_ready(manifest), indent=2), encoding="utf-8")
+        if path.exists():
+            manifest = {**json.loads(path.read_text()), **manifest}
+        if self.simulation.get("neutral_setup"):
+            manifest["neutral_setup"] = self.simulation["neutral_setup"]
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(_json_ready(manifest), indent=2), encoding="utf-8")
+        temporary.replace(path)
 
     def _resolve_run_root(self) -> Path:
         results_root = self.build_dir / "results"
@@ -569,6 +710,33 @@ class ModelicaRunner:
                 return results_root
             return self.build_dir / "runs"
         return results_root
+
+    def _run_subprocess_cancellable(self, cmd, log_file, env, timeout_s):
+        """Reap a native solver promptly on batch failure or wall timeout."""
+        assert self.cancel_event is not None
+        if self.cancel_event.is_set():
+            raise InterruptedError("Cancelled after another maneuver case failed")
+        started = time.monotonic()
+        with subprocess.Popen(cmd, cwd=self.build_dir, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True,
+                              creationflags=_subprocess_creation_flags()) as process:
+            while True:
+                cancelled = self.cancel_event.is_set()
+                expired = timeout_s is not None and time.monotonic() - started >= timeout_s
+                if cancelled or expired:
+                    process.kill()
+                    output, _ = process.communicate()
+                    reason = ("Cancelled after another maneuver case failed" if cancelled else
+                              f"Simulation exceeded wall-clock timeout of {timeout_s:.1f} s")
+                    Path(log_file).write_text((output or "") + "\n" + reason + "\n")
+                    error = InterruptedError if cancelled else TimeoutError
+                    raise error(f"{reason}. See log: {log_file}")
+                try:
+                    output, _ = process.communicate(timeout=0.2)
+                    Path(log_file).write_text(output or "")
+                    return process.returncode
+                except subprocess.TimeoutExpired:
+                    pass
 
     def _run_subprocess_streamed(self, cmd, log_file, env, timeout_s=None):
         if timeout_s is not None:
@@ -666,17 +834,50 @@ class ModelicaRunner:
             "error test failed repeatedly",
             "failed to solve linear system of equations",
             "residual norm is inf",
-            "desired step to small",
+            "##cvode## desired step to small",
             "##cvode## -",
             "ddassl had repeated error test failures",
             "ddassl had repeated convergence test failures",
         )
 
-        if any(marker in text for marker in failure_markers):
+        # IDA logs "Desired step to small try next one" during a recovered
+        # retry. CVODE's similarly worded assertion is a real runtime failure.
+        tiny_step_assertion = any(
+            "desired step to small" in line and "log_assert" in line
+            for line in text.splitlines()
+        )
+        if tiny_step_assertion or any(marker in text for marker in failure_markers):
             raise RuntimeError(
                 f"Simulation solver failed. See log: {log_path}\n\n"
                 f"{stdout_tail}"
             )
+
+    @staticmethod
+    def _termination_details(log_file: Path) -> dict[str, Any]:
+        """Read the final explicit Modelica termination event.
+
+        Parameters
+        ----------
+        log_file : Path
+            Captured native runtime output.
+
+        Returns
+        -------
+        dict
+            Event time and message, or an empty mapping for an ordinary stop.
+        """
+        text = Path(log_file).read_text(errors="replace")
+        events = re.findall(
+            r"Simulation call terminate\(\) at time ([^\s]+)\s*\n"
+            r"[^\n]*?Message\s*:\s*([^\n]*)", text,
+        )
+        if not events:
+            return {}
+        time_text, message = events[-1]
+        event_time = float(time_text)
+        if not np.isfinite(event_time):
+            raise ValueError("Non-finite Modelica termination time.")
+        return {"_termination_time": event_time, "_termination_message": message.strip()}
 
     def _extract_signals(self, data, signals, mode):
         out = {}
@@ -824,15 +1025,16 @@ class ModelicaRunner:
         Path(path).write_bytes(data)
         return hashlib.sha256(data).hexdigest()
 
-    def _build_command(self, override_file, result_file, case=None):
+    def _build_command(self, override_file, result_file, case=None, signals=None):
         case = case or {}
 
         # OM executables read *_init.xml from the working directory, so run from build_dir.
-        cmd = [
-            str(self.exe_path),
-            f"-overrideFile={override_file}",
-            f"-r={result_file}",
-        ]
+        cmd = [str(self.exe_path), f"-r={result_file}"]
+        # OpenModelica rejects empty override files. An all-default case
+        # legitimately has no overrides and should run directly from init.xml.
+        override_path = Path(override_file)
+        if not override_path.exists() or override_path.stat().st_size:
+            cmd.append(f"-overrideFile={override_file}")
 
         start_time = _first_not_none(
             case.get("_startTime"),
@@ -875,12 +1077,16 @@ class ModelicaRunner:
         log_levels = [self.simulation.get("log_level"), *(arg[4:] for arg in extra_args if arg.startswith("-lv="))]
         cmd.append(f"-lv={with_readback_stream(','.join(str(level) for level in log_levels if level))}")
 
+        from visualization.from_results import variable_filter as geometry_filter
+        prefix = self.simulation.get("geometry_prefix", "chassis.detailedChassis.")
+        # Unfiltered native output includes tens of thousands of protected
+        # variables. Retain analysis, termination and replay signals by default;
+        # an explicit filter (including ".*" for diagnostics) can add more.
+        capture_filter = geometry_filter(extra=["terminationStatus", *(signals or [])], prefix=prefix)
         variable_filter = self.simulation.get("variable_filter")
         if variable_filter:
-            from visualization.from_results import variable_filter as geometry_filter
-            prefix = self.simulation.get("geometry_prefix", "chassis.detailedChassis.")
-            variable_filter += "|" + geometry_filter(prefix=prefix)
-            cmd.append(f"-variableFilter={variable_filter}")
+            capture_filter = str(variable_filter) + "|" + capture_filter
+        cmd.append(f"-variableFilter={capture_filter}")
         # Geometry is captured alongside scalar outputs for automatic replay.
         if "-emit_protected" not in self.simulation.get("extra_args", []):
             cmd.append("-emit_protected")
@@ -954,12 +1160,14 @@ def _run_case_worker(
     cleanup,
     stream_logs,
     plan=None,
+    cancel_event=None,
 ):
     runner = ModelicaRunner(
         build_dir=build_dir,
         exec_name=exec_name,
         simulation=simulation,
     )
+    runner.cancel_event = cancel_event
 
     label = runner._case_label(case)
     print(f"started {label}", flush=True)

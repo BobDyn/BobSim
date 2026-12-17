@@ -66,3 +66,38 @@ def test_applied_vectors_preserve_sign_and_magnitude_without_reaction_substituti
     del columns["fr.leftLoad.worldForce.force[1]"]
     with pytest.raises(ValueError, match="omitted applied force"):
         add_applied_forces(config, {}, columns)
+
+
+@pytest.mark.parametrize('simulation', [None, {'id': 'standalone'}])
+def test_native_capture_accepts_study_without_standalone_simulation(tmp_path, monkeypatch, simulation):
+    import json
+    from visualization import native_four_post as native
+    run = tmp_path / 'run'
+    run.mkdir()
+    (run / 'manifest.json').write_text(json.dumps({
+        'id': 'case', 'label': 'Study case', 'workflow': {'id': 'four-post'},
+        'simulation': simulation, 'vehicle_key': 'car', 'vehicle_snapshot': 'vehicle.yml',
+        'files': [{'label': 'Binary provenance', 'path': 'provenance.json'}],
+    }))
+    (tmp_path / 'vehicle.yml').write_text('{}')
+    kinds = ('knc-front', 'knc-rear', 'knc-rear-traction')
+    (tmp_path / 'provenance.json').write_text(json.dumps({'iterations': [{k: {} for k in kinds}]}))
+
+    def axle(record, work, root):
+        work.mkdir(parents=True)
+        return {}
+
+    def convert(csv, npz, template, **kwargs):
+        np.savez(npz, time=[0, 1])
+        template.write_text(yaml.safe_dump({'geometry': {'tires': {}}, 'plots': [], 'render': {}}))
+        return None, None, {}
+
+    monkeypatch.setattr(native, 'capture_axle', axle)
+    monkeypatch.setattr(native, 'combine', lambda frames: {'time': [0, 1]})
+    monkeypatch.setattr(native.from_results, 'convert', convert)
+    monkeypatch.setattr(native, 'add_applied_forces', lambda *args: None)
+    scene = native.capture(run, root=tmp_path)
+    source = yaml.safe_load(scene.read_text())['source']
+    assert source['simulation_id'] == (simulation or {}).get('id')
+    assert source['result_id'] == 'case'
+    assert source['vehicle_key'] == 'car'

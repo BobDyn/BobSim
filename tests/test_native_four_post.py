@@ -6,12 +6,12 @@ import os
 import numpy as np
 import pytest
 
-from app import app, native_four_post
+from app import app, native_four_post, native_preparation
 
 
 def test_four_post_uses_cached_binary_without_compiler_or_generated_record(monkeypatch):
     monkeypatch.setattr(app, "external_toolchain_available", lambda: False)
-    monkeypatch.setattr(native_four_post, "unavailable_reason", lambda vehicle: "")
+    monkeypatch.setattr(native_preparation, "missing", lambda vehicle, action: [])
     workflow = next(w for w in app.WORKFLOWS if w.id == "four-post")
     payload = app.workflow_payload(workflow)
     assert payload["available"]
@@ -19,9 +19,9 @@ def test_four_post_uses_cached_binary_without_compiler_or_generated_record(monke
     assert workflow.actions == ("run-four-post",)
     assert "run-four-post" not in app.MODELICA_RUN_TARGETS_BY_ACTION
     assert app.ACTION_SPECS["run-four-post"].argv[-1] == "app.native_four_post"
-    monkeypatch.setattr(native_four_post, "unavailable_reason", lambda vehicle: "Build in Architecture")
+    monkeypatch.setattr(native_preparation, "missing", lambda vehicle, action: [{"label":"Front KnC"}])
     assert not app.workflow_payload(workflow)["available"]
-    with pytest.raises(RuntimeError, match="Architecture"):
+    with pytest.raises(RuntimeError, match="Front KnC"):
         app.start_workflow("four-post")
 
 
@@ -54,6 +54,7 @@ def test_axle_adapter_preserves_four_corners_and_uses_rear_drive_torque(tmp_path
     assert result["frKnC.rightToe"].tolist() == [11, 11]
     assert result["rrKnC.leftToe"].tolist() == [30, 20]
     assert result["rrKnC.rightToe"].tolist() == [31, 21]
+    calls.sort(key=lambda item: native_four_post.KINDS.index(item[1]))
     assert [s["steerMagnitude"] for _, _, s in calls] == [.1, 0, 0]
     assert [s["lateralLeftShare"] for _, _, s in calls] == [.8, .2, .2]
     assert calls[0][0]["front"]["actuation"]["shock"]["free_length_m"] == .21

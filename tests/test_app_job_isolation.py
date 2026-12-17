@@ -78,10 +78,10 @@ def test_input_edit_is_rejected_while_job_owns_workspace():
         handler.do_POST()
         assert responses[0][0] == HTTPStatus.CONFLICT
         assert not handled
-        for path in ('/api/results/series', '/api/tracks/preview'):
+        for path in ('/api/results/series', '/api/tracks/preview', '/api/operating-points/cancel'):
             handler.path = path
             handler.do_POST()
-        assert handled == [True, True]
+        assert handled == [True, True, True]
     finally:
         execution.LOCK.release()
 

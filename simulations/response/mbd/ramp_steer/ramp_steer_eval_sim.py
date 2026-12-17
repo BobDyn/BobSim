@@ -459,6 +459,8 @@ class RampSteerEvalSim:
                 }
 
                 case.update(init_parameters)
+                # A copied setup must not turn this workflow into closed-loop Ay tracking.
+                case["useMode"] = 0
 
                 cases.append(case)
 

@@ -39,7 +39,8 @@ def test_numeric_display_roundtrip_preserves_precision_and_converts_edits():
     source = (Path(__file__).parents[1] / "app/static/app.js").read_text()
     helpers = source[source.index("function numericDisplayValue("):source.index("function fieldControl(")]
     collector = source[source.index("function collectScalarValue("):source.index("async function saveVehicleEdits(")]
-    script = helpers + collector + r'''
+    forms = (Path(__file__).parents[1] / "app/static/ui/forms.js").read_text()
+    script = forms + "\n" + helpers + collector + r'''
 const assert = require('node:assert/strict');
 for (const [original, scale, edited, expected] of [
   [0.1016123456789123, 1000, '125.5', 0.1255],

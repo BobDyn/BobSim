@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict');
+require('../app/static/operating_plot.js');
+const {accepted,segments,identity}=globalThis.BobSimOperatingPlot;
+const point=(b,d,s=15)=>({beta_deg:b,steering_deg:d,speed:s,ay:b+d,yaw_moment_Nm:d-b,accepted:true});
+const points=[point(0,0),point(0,5),point(0,15),point(1,0),point(0,0,20),point(0,5,20)];
+assert.equal(accepted({...points, bad:{...point(0,10),accepted:false},nan:{...point(2,0),ay:NaN}}).length,6);
+const lines=segments(points);
+assert.equal(lines.length,3);
+assert.ok(lines.every(s=>s.a.speed===s.b.speed));
+assert.ok(!lines.some(s=>s.a.steering_deg===5 && s.b.steering_deg===15));
+assert.notEqual(identity(points[0]),identity(points[4]));
+console.log('Operating-point plots preserve gaps and velocity identity');

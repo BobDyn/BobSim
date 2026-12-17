@@ -1,0 +1,113 @@
+/* Shared form geometry. Colors use the application's semantic theme tokens. */
+:root {
+  --control-height: 34px;
+  --control-font-size: 13px;
+  --field-gap: 6px;
+  --section-gap: 20px;
+}
+
+.ui-section {
+  min-inline-size: 0;
+  margin: 0 0 var(--section-gap);
+  padding: 0;
+  border: 0;
+}
+
+.ui-section > legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 12px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ui-field { min-width: 0; gap: var(--field-gap); }
+.ui-field .field-heading { min-height: 20px; }
+.ui-field .field-heading-name {
+  font-size: var(--control-font-size);
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--ink);
+  cursor: pointer;
+}
+.ui-field :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height);
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--control-font-size);
+}
+.ui-field input[type="checkbox"] { accent-color: var(--blue); }
+.ui-field :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.ui-field :is(input, select, textarea):user-invalid {
+  border-color: var(--red);
+}
+.ui-field :is(input, select, textarea):disabled {
+  color: var(--muted);
+  background: var(--surface-2);
+  cursor: not-allowed;
+}
+.ui-analysis-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.analysis-setup { width: 100%; max-width: 1100px; }
+.analysis-setup .field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  align-items: start;
+  gap: 16px 24px;
+}
+.analysis-setup .array-field { min-width: 0; }
+.analysis-setup .ui-advanced { margin-top: 0; border-top: 1px solid var(--line); }
+.analysis-setup .ui-advanced > summary { padding: 12px 0; }
+.analysis-setup .ui-advanced[open] > summary { margin-bottom: 12px; }
+.analysis-setup .ui-section:last-child { margin-bottom: 0; }
+.analysis-setup [hidden] { display: none !important; }
+
+.analysis-shell .analysis-header h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.4;
+  font-weight: 600;
+  letter-spacing: -.02em;
+  color: var(--ink);
+}
+.analysis-shell .analysis-header { margin-bottom: 16px; }
+.analysis-shell .analysis-header p { font-size: 12px; color: var(--muted); }
+.ui-field[data-ui-list] { grid-column: 1 / -1; }
+.ui-field[data-ui-list] .array-inline-cells { flex-wrap: wrap; gap: 8px; }
+.ui-field[data-ui-list] .array-cell input { width: 90px; min-width: 0; }
+.ui-section.field-subsection { border: 0; }
+.analysis-shell.simulation-inline-config .simulation-modal-card { border: 0; border-radius: 0; }
+.analysis-shell.simulation-inline-config .analysis-header { padding: 24px 24px 0; border: 0; }
+.analysis-shell.simulation-inline-config #setup-panel { padding: 0 24px 24px; }
+
+/* Opt-in typography for native controls outside the main editor containers. */
+.ui-controls :is(button, input, select, textarea) { font:inherit; font-size:var(--control-font-size); }
+.ui-controls :is(input[type="checkbox"], input[type="radio"]) { accent-color:var(--blue); }
+.ui-controls :is(button, input, select, textarea):focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+.ui-controls button:disabled { opacity:.45; cursor:default; }
+
+.analysis-context { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px 24px; margin:0 0 20px; padding:14px 0; border-bottom:1px solid var(--line); font-size:13px; }
+.analysis-context dt { color:var(--muted); font-size:12px; margin-bottom:5px; }
+.analysis-context dd { margin:0; color:var(--ink); line-height:1.5; }
+.analysis-reference { margin-top:20px; font-size:12px; color:var(--muted); }
+.ui-analysis-fields .array-bracket,.ui-analysis-fields .array-list-row > span { display:none; }
+.ui-analysis-fields .array-inline-cells { gap:8px; }
+.run-specification { margin:8px 0 0; font-size:12px; color:var(--muted); }
+.run-specification > div { display:flex; gap:8px; margin:3px 0; }
+.run-specification dt { min-width:80px; }
+.run-specification dd { margin:0; }

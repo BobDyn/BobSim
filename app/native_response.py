@@ -38,17 +38,27 @@ def unavailable_reason(vehicle: dict) -> str:
 
 def configure(config: dict, vehicle: dict | None = None) -> dict:
     """Bind a report workflow to its binary and runtime calibration."""
-    directory, manifest, overrides = bundle(vehicle if vehicle is not None else load_yaml(vehicle_yaml_path()))
+    vehicle = vehicle if vehicle is not None else load_yaml(vehicle_yaml_path())
+    bundle(vehicle)  # Fail readiness checks before running the neutral rigs.
+    from app.native_balance import calibrate
+    effective_vehicle, neutral_setup = calibrate(vehicle, artifacts.ROOT)
+    directory, manifest, overrides = bundle(effective_vehicle)
     from simulations.response.mbd._modelica_runner import MODELICA_OVERRIDE_ALIASES
     result = copy.deepcopy(config)
     simulation = result.setdefault('simulation', {})
+    simulation['neutral_setup'] = neutral_setup
+    simulation.setdefault('case_timeout_s', 180)
     simulation.update(build_dir=directory.as_posix(), exec_name=manifest['executable'],
                       runtime_overrides=overrides, strict_overrides=True, geometry_prefix="chassis.",
                       override_aliases={key: value.replace('vcu.', 'driver.')
                                         for key, value in MODELICA_OVERRIDE_ALIASES.items()})
     simulation['override_aliases']['frRampSteerDuration'] = 'driver.stepDuration'
     simulation['extra_args'] = [arg for arg in simulation.get('extra_args', []) if not arg.startswith('-nls=')]
-    simulation['extra_args'].append('-nls=' + manifest['nonlinear_solver'])
+    # Do not force sparse KINSOL routing for the coupled mechanical block.
+    # General plate-clutch builds can have mixed nonlinear systems without an
+    # analytical Jacobian; forcing that route caused zero-slip event chattering.
+    # Preserve explicit advanced routing arguments and solver choices.
+    simulation['extra_args'].append('-nls=' + simulation.get('nonlinear_solver', 'hybrid'))
     return result
 
 
@@ -67,6 +77,14 @@ def run(workflow: str, config_path: Path | None = None) -> None:
     result = classes[workflow](config).run()
     if config.get('report', {}).get('enabled', True):
         ReportEngine(config).build(result)
+    summary = result.get('summary', {})
+    failed = int(result.get('n_failed_cases', summary.get('n_failed_cases', 0)))
+    if failed:
+        total = int(result.get('n_cases', summary.get('n_cases', failed)))
+        raise RuntimeError(
+            f'{workflow}: {failed} of {total} simulation cases failed. '
+            'Partial results are retained; this study is incomplete.'
+        )
 
 
 if __name__ == '__main__':

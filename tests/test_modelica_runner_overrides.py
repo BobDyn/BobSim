@@ -6,7 +6,6 @@ warning and still exits 0. These tests use a fake executable, so no build is nee
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -140,7 +139,7 @@ def test_automatic_tables_reject_manual_overrides_before_dispatch(
     runner: ModelicaRunner, build_dir: Path, monkeypatch: pytest.MonkeyPatch, case: dict[str, Any],
 ) -> None:
     runner.simulation["runtime_damper_tables"] = True
-    monkeypatch.setattr(_modelica_runner, "ProcessPoolExecutor", _never)
+    monkeypatch.setattr(_modelica_runner, "ThreadPoolExecutor", _never)
     with pytest.raises(OverrideError, match="runtime_damper_tables=false") as excinfo:
         runner.run_cases_parallel(signals=["sig"], mode="last", cases=[case])
     assert _reasons(excinfo.value) == [(next(iter(case)), "conflicting_aliases")]
@@ -189,7 +188,7 @@ def test_an_unknown_name_fails_before_any_process_starts(
 ) -> None:
     monkeypatch.setattr(_modelica_runner.subprocess, "run", _never)
     monkeypatch.setattr(_modelica_runner.subprocess, "Popen", _never)
-    monkeypatch.setattr(_modelica_runner, "ProcessPoolExecutor", _never)
+    monkeypatch.setattr(_modelica_runner, "ThreadPoolExecutor", _never)
     good = {"targetVel": 12.0, "_case_label": "good"}
     typo = {"targetVel": 12.0, "velGian": 90.0, "_case_label": "typo"}
 
@@ -407,8 +406,14 @@ def test_a_run_log_refusal_fails_with_not_applied_and_keeps_the_run_dir(
 def test_not_applied_stops_a_parallel_run_instead_of_failing_one_case(
     runner: ModelicaRunner, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(_modelica_runner.subprocess, "run", FakeExecutable(extra_log=REFUSED_CALCULATED))
-    monkeypatch.setattr(_modelica_runner, "ProcessPoolExecutor", ThreadPoolExecutor)
+    fake = FakeExecutable(extra_log=REFUSED_CALCULATED)
+
+    def simulate(self, cmd, log_file, env, timeout_s):
+        result = fake(cmd)
+        log_file.write_text(result.stdout)
+        return result.returncode
+
+    monkeypatch.setattr(ModelicaRunner, "_run_subprocess_cancellable", simulate)
 
     with pytest.raises(OverrideError) as excinfo:
         runner.run(
@@ -521,7 +526,7 @@ def test_a_typo_in_ramp_steer_init_parameters_fails_before_any_case_runs(
     from simulations.response.mbd.ramp_steer.ramp_steer_eval_sim import RampSteerEvalSim
 
     monkeypatch.setattr(_modelica_runner.subprocess, "run", _never)
-    monkeypatch.setattr(_modelica_runner, "ProcessPoolExecutor", _never)
+    monkeypatch.setattr(_modelica_runner, "ThreadPoolExecutor", _never)
     config = {
         "simulation": {
             "build_dir": str(build_dir),
