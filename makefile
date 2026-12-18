@@ -578,12 +578,31 @@ binaries-release: binaries-build
 	$(MAKE) binaries-publish
 
 # Node is a development/build dependency; packaged apps serve static assets.
+#
+# With Docker (RUN set, the default), frontend-build runs npm in a pinned Node
+# container, so the host needs no Node. It builds from a copy of frontend/, so
+# a macOS or Windows host keeps its own native frontend/node_modules. It runs as
+# your user and writes only app/static/dist and the npm cache in .cache/npm.
+# frontend-test always uses the host's npm, because the Playwright browsers are
+# installed there. To move the image, pull the tag and copy
+# `docker image inspect --format '{{index .RepoDigests 0}}'`.
+FRONTEND_NODE_IMAGE ?= node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+
 .PHONY: frontend-build frontend-test
 frontend/node_modules/.package-lock.json: frontend/package.json frontend/package-lock.json
 	npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
 
+# Keep host shell syntax out of the build, including on native Windows Make.
+FRONTEND_DOCKER = docker run --rm $(if $(filter Windows_NT,$(OS)),,--user $(shell id -u):$(shell id -g)) \
+	-v "$(CURDIR):/workspace" -e HOME=/tmp -e npm_config_cache=/workspace/.cache/npm -e npm_config_update_notifier=false
+ifneq ($(RUN),)
+frontend-build:
+	$(FRONTEND_DOCKER) $(FRONTEND_NODE_IMAGE) sh /workspace/frontend/build-container.sh
+else
 frontend-build: frontend/node_modules/.package-lock.json
 	npm --prefix frontend run build
+endif
 
-frontend-test: frontend-build
+frontend-test: frontend/node_modules/.package-lock.json
+	npm --prefix frontend run build
 	npm --prefix frontend test -- --update-snapshots=none
