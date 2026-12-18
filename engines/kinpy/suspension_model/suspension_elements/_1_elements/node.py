@@ -2,7 +2,6 @@ from engines.kinpy.misc_math import rotation_matrix
 from engines.kinpy.updateable import Updateable
 
 from typing import Sequence, Tuple, Union, MutableSequence, cast
-from copy import deepcopy
 import numpy as np
 
 
@@ -22,8 +21,8 @@ class Node:
         self.listeners: MutableSequence[Updateable] = []
         self.child_nodes: MutableSequence[Node] = []
 
-        self.position: MutableSequence[float] = deepcopy(list(position))
-        self.initial_position: MutableSequence[float] = deepcopy(list(position))
+        self.position: MutableSequence[float] = list(position)
+        self.initial_position: MutableSequence[float] = list(position)
 
         # Last translation and rotation, read by listeners.
         self.translation: Union[None, Sequence[float]] = None
