@@ -57,6 +57,26 @@ independently for compression and rebound:
 Other valve specifications and combinations such as LS=6/HS=2 fail explicitly.
 No extrapolation in adjuster setting or interpolation between valve specs occurs.
 
+#### Measured adjuster sweeps
+
+A local CSV can supply a family of measured curves for one damper and valve
+combination. The columns, in order, are `low_speed,high_speed,velocity_mps,force_n`.
+Each adjuster pair uses the same signed velocity grid, including the origin.
+The two adjuster columns use the units of the measurement fixture.
+
+```bash
+python -m common.damper_data.fit_table measurements.csv --compression 2 1 --rebound 5 0
+```
+
+The command prints a `damper_table` mapping for an axle or corner, including
+the input digest and selected settings. A single adjuster sweep interpolates
+between adjacent settings. For two varying adjusters, the fit normalizes both
+ranges and blends the three curves of the surrounding Delaunay triangle.
+The convex hull sets the interpolation boundary. A gap inside that boundary
+can span unmeasured settings, so separate sweeps belong in separate files
+when interpolation across the gap has no physical basis. All curves pass the
+same force sign and terminal slope checks as an explicit table.
+
 #### Inspect, generate, and run
 
 From the BobSim root, inspect the resolved table and its provenance:
