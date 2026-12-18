@@ -59,22 +59,23 @@ FRAME_MAP: dict[str, str] = {
     "BellcrankRod": "{axle}.{side}Bellcrank.pickupFrame1",
     "BellcrankShock": "{axle}.{side}Bellcrank.pickupFrame2",
     "BellcrankStabar": "{axle}.{side}Bellcrank.pickupFrame3",
-    "PushrodOuter": "{axle}.{side}Pushrod.frame_a",
-    "PushrodInner": "{axle}.{side}Pushrod.frame_b",
+    "PushrodWishbone": "{axle}.{side}Bellcrank.rodFrame",
     "ShockOuter": "{axle}.{side}ShockLinkage.frame_a",
     "ShockInner": "{axle}.{side}ShockLinkage.frame_b",
-    "DroplinkLower": "{axle}.{side}Droplink.frame_a",
-    "DroplinkUpper": "{axle}.{side}Droplink.frame_b",
     "BarEnd": "{axle}.stabar.to{Side}BarEnd.frame_b",
     "ArmEnd": "{axle}.stabar.to{Side}ArmEnd.frame_b",
 }
 
+# Where a frame is missing from a result, the converter tries these rewrites.
 # Native BobLib rods expose pickup origins through their physical frames.
+# Before BobLib #92 the push/pullrod was a separate axle component; results
+# from those pins carry the wishbone end as Pushrod.frame_b.
 FRAME_ALIASES = {
     "lowerFrameToFore.frame_b": "lowerForeRod.frame_a",
     "lowerFrameToAft.frame_b": "lowerAftRod.frame_a",
     "upperFrameToFore.frame_b": "upperForeRod.frame_a",
     "upperFrameToAft.frame_b": "upperAftRod.frame_a",
+    "Bellcrank.rodFrame": "Pushrod.frame_b",
 }
 
 
@@ -90,15 +91,16 @@ LINK_GROUPS: dict[str, list[tuple[str, str]]] = {
         ("Upper_o", "WheelCenter"), ("Tie_o", "WheelCenter"),
         ("WheelCenter", "ContactPatch"),
     ],
-    "pushrod": [("PushrodOuter", "PushrodInner")],
+    # BobLib #92 put the push/pullrod inside the bellcrank and the drop links
+    # inside the stabilizer bar, so each rod runs between existing hardpoints.
+    "pushrod": [("PushrodWishbone", "BellcrankRod")],
     "bellcrank": [
         ("BellcrankPivot", "BellcrankRod"),
         ("BellcrankPivot", "BellcrankShock"),
         ("BellcrankPivot", "BellcrankStabar"),
     ],
     "shock": [("ShockOuter", "ShockInner")],
-    "arb": [("DroplinkLower", "DroplinkUpper"), ("BarEnd", "ArmEnd"),
-            ("ArmEnd", "DroplinkUpper")],
+    "arb": [("BarEnd", "ArmEnd"), ("ArmEnd", "BellcrankStabar")],
 }
 
 AXLE_LINKS: list[tuple[tuple[str, str], tuple[str, str]]] = [

@@ -21,6 +21,7 @@ from visualization.from_results import (
     ANCHOR_FRAME,
     CORNERS,
     FRAME_MAP,
+    LINK_GROUPS,
     LOAD_SIGNALS,
     UPRIGHT_TRIAD,
     ResultMappingError,
@@ -195,6 +196,34 @@ def test_convert_refits_the_points_alias_elimination_removes(tmp_path: Path) -> 
         patch_z = raw["pos/fl_ContactPatch_z"]
         assert np.allclose(patch_z, 0.0)
         assert np.all(raw["pos/fl_WheelCenter_z"] > 0.1)
+
+
+def test_every_link_joins_two_mapped_hardpoints() -> None:
+    # A link to a point that is not in FRAME_MAP is dropped without a word.
+    for group, pairs in LINK_GROUPS.items():
+        for pair in pairs:
+            assert set(pair) <= set(FRAME_MAP), f"{group}: {pair}"
+
+
+@pytest.mark.parametrize("prefix", ["", "chassis.detailedChassis."])
+def test_convert_draws_the_pushrod_from_a_result_before_boblib_92(
+    tmp_path: Path, prefix: str
+) -> None:
+    # Before BobLib #92 the wishbone end of the push/pullrod was the separate
+    # Pushrod component's frame_b. Old results must still draw the rod.
+    result = tmp_path / "Model_res.csv"
+    _write_result_csv(result, prefix=prefix)
+    header, *rows = result.read_text(encoding="utf-8").splitlines()
+    legacy = header.replace("Bellcrank.rodFrame.", "Pushrod.frame_b.")
+    assert legacy != header
+    result.write_text("\n".join([legacy, *rows]) + "\n", encoding="utf-8")
+
+    _, template_path, summary = convert(result, tmp_path / "o.npz", tmp_path / "o.yml")
+
+    assert not summary["missing"]
+    links = yaml.safe_load(template_path.read_text(encoding="utf-8"))["geometry"]["links"]
+    assert len(links["pushrod"]) == len(CORNERS)
+    assert len(links["arb"]) == 2 * len(CORNERS)
 
 
 def test_detect_prefix_finds_the_axles_wherever_the_model_nests_them() -> None:
