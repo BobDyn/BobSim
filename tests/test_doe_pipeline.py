@@ -634,3 +634,56 @@ def test_soft_compile_failure_cannot_reuse_old_variant(tmp_path, monkeypatch):
                             returncode=0, stdout='Error: translation failed', stderr=''))
     assert not compiler.compile_variant(tmp_path, 'SteadyStateEval', {'model': 'VehicleSim'}, tmp_path / 'package.mo')
     assert not (build / 'VehicleSim').exists()
+
+
+def test_restore_sweep_rebuilds_targets_for_current_record(doe_config: Path, tmp_path: Path):
+    """Older damper sweeps wrote only two cells, even on a measured curve."""
+    from optimization.response.pipeline.sampler import read_baseline
+
+    current = yaml.safe_load(doe_config.read_text())
+    specs = {v["path"]: v for v in current["variables"]}
+    paths = ["rear.wheel.toe_deg", "front.actuation.damper_rate_n_s_per_m", "front.wheel.toe_deg"]
+    old = dict(current, seed=91, variables=[
+        dict(path=paths[0], range=[-0.1, 0.1], block="pRrPartialWheel", param="staticAlpha"),
+        dict(path=paths[1], range=[680, 1020], intervals=3, targets=[
+            dict(block="pFrAxleDW", param="damperTable", index=[i, 1]) for i in (0, 2)
+        ]),
+        dict(path=paths[2], range=[-0.2, 0.2], block="pFrPartialWheel", param="staticAlpha"),
+    ])
+    old_path = tmp_path / "saved.yml"
+    old_path.write_text(yaml.safe_dump(old))
+    output = tmp_path / "migrated" / "sweep.yml"
+    cfg = generate_configs.refresh_doe_config(doe_config_path=output, restore=old_path)
+    assert yaml.safe_load(old_path.read_text()) == old
+    assert cfg["seed"] == 91
+    assert [v["path"] for v in cfg["variables"]] == paths
+    rear, damper, front = cfg["variables"]
+    assert rear["block"] != front["block"]
+    assert damper["targets"] == specs[paths[1]]["targets"]
+    assert len(damper["targets"]) > 2
+    assert damper["range"] == [680, 1020] and damper["intervals"] == 3
+    record = (output.parent / cfg["baseline_mo"]).resolve()
+    assert (output.parents[1] / cfg["architecture"]["template"]).is_file()
+    assert set(read_baseline(record, cfg["variables"])) == set(paths)
+    text = record.read_text()
+    assert generator.substitute_variable(text, damper, 850) == generator.substitute_variable(text, specs[paths[1]], 850)
+
+
+@pytest.mark.parametrize("problem", ["record", "path", "repeated", "range", "same_file"])
+def test_invalid_restore_leaves_files_alone(doe_config: Path, tmp_path: Path, problem: str):
+    saved = yaml.safe_load(doe_config.read_text())
+    if problem == "record":
+        saved["architecture"]["record"] = "OtherRecord"
+    if problem == "path":
+        saved["variables"][0]["path"] = "missing"
+    if problem == "repeated":
+        saved["variables"].append(saved["variables"][0])
+    if problem == "range":
+        saved["variables"][0]["range"] = [float("nan"), 1]
+    source = tmp_path / "saved.yml"
+    source.write_text(yaml.safe_dump(saved))
+    out = source if problem == "same_file" else doe_config
+    before = out.read_bytes()
+    with pytest.raises(ValueError):
+        generate_configs.refresh_doe_config(doe_config_path=out, restore=source)
+    assert out.read_bytes() == before
