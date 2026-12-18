@@ -71,6 +71,11 @@ you used it, fix the skill in the same PR.
   keep working. See [Bring your own car](docs/workflows.md#bring-your-own-car-and-output-folder).
 - **BobLib changes are a separate repo.** They need a PR in `BobDyn/BobLib` plus
   a pin bump here — not an edit committed from inside the submodule directory.
+- **CI runs only the newest commit.** Every workflow that runs on pull requests
+  or on pushes to `main` has a `concurrency` group per PR or branch with
+  `cancel-in-progress: true`, so a new push cancels the run it replaces. Only
+  release and tag workflows keep `cancel-in-progress: false`. Give a new
+  workflow the same block.
 
 ## Common agent mistakes
 

@@ -15,8 +15,9 @@ on:
       - .github/workflows/image.yml
 
 concurrency:
+  # A newer push to main supersedes the image an older one is building.
   group: image
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
