@@ -74,7 +74,8 @@ accelerator pedal, brake pedal). `PedalMap` in `engines/dynpy/pedals.py`
 resolves them with the law of `BobLib.Controllers.VCU`, so the same commands
 drive DynPy and BobLib's `VehicleFMI`:
 
-- Accelerator: pedal × `pVCU.tau_max` × final drive at the driven axle. The
+- Accelerator: pedal × `pVCU.tau_max` × final drive × active gear ratio at
+  the driven axle. The
   motor, power, gear and rpm limits then saturate that demand.
 - Brake: pedal × `pVCU.mechanicalBrakeTorqueLimit` (1500 N m when `vehicle.yml`
   does not set it, the BobLib record default), split by `brake.front_bias`.

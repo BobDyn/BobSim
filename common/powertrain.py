@@ -103,3 +103,8 @@ class DriveEnvelope:
     def force(self, speed: float) -> float:
         rpm = abs(speed) * 30 / (math.pi * self.radius_m)
         return max(self.torque(rpm * ratio) * ratio / self.radius_m for ratio in self.ratios)
+
+    def ratio(self, speed: float) -> float:
+        """Ratio of the gear that gives ``force(speed)``. The lowest gear wins a tie."""
+        rpm = abs(speed) * 30 / (math.pi * self.radius_m)
+        return max(self.ratios, key=lambda ratio: self.torque(rpm * ratio) * ratio)

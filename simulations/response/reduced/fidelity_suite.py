@@ -140,7 +140,7 @@ def run_fidelity_suite(
                 )
             # Pedals let the same case drive BobLib's VehicleFMI for the MBD reference.
             controls = case.controls(
-                vehicle.pedal_map.pedals_for_wheel_torques(trim.inputs.wheel_torques_nm),
+                vehicle.pedal_map.pedals_for_wheel_torques(trim.inputs.wheel_torques_nm, case.speed_mps),
                 parameters.wheelbase_m,
             )
             time = np.arange(

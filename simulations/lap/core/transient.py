@@ -134,7 +134,9 @@ def simulate_transient_lap(
         dynamic_pressure = 0.5 * model.parameters.rho_air_kg_m3 * speed**2
         drag = dynamic_pressure * model.parameters.cd_area_m2
         # The driver asks for a force. The pedal map applies the drive limits.
-        accelerator, brake = pedal_map.pedals_for_force(model.parameters.mass_kg * acceleration + drag)
+        accelerator, brake = pedal_map.pedals_for_force(
+            model.parameters.mass_kg * acceleration + drag, speed
+        )
         return PedalInputs(steering_rad=steering, accelerator_pedal=accelerator, brake_pedal=brake)
 
     evaluation_time = np.arange(0.0, horizon + 0.5 * sample_period_s, sample_period_s)

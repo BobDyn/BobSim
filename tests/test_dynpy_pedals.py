@@ -9,6 +9,7 @@ import pytest
 
 from engines.dynpy import ModelInputs, PedalInputs, PedalMap, Vehicle
 from engines.dynpy.parameters import DEFAULT_BRAKE_TORQUE_LIMIT_NM, project_powertrain_limits
+from common.powertrain import DriveEnvelope
 from common.vehicle_io import load_yaml, vehicle_yaml_path
 
 
@@ -83,7 +84,8 @@ def test_full_pedal_saturates_at_the_force_power_speed_and_gear_limits():
     assert sum(pedal_map.wheel_torques_nm(1.0, 0.0, 40.1)) == 0.0
     # Below 1 m/s the power limit uses 1 m/s, so launch torque stays finite.
     assert pedal_map.drive_force_limit_n(0.0) == 3000.0
-    geared = synthetic_map(drive_envelope=SimpleNamespace(force=lambda speed: 1000.0))
+    geared = synthetic_map(drive_envelope=SimpleNamespace(
+        force=lambda speed: 1000.0, ratio=lambda speed: 4.0, ratios=(4.0, 2.0)))
     assert sum(geared.wheel_torques_nm(1.0, 0.0, 10.0)) == pytest.approx(250.0)
     # The limits saturate the demand. They do not rescale a part pedal.
     assert sum(pedal_map.wheel_torques_nm(0.25, 0.0, 30.0)) == pytest.approx(200.0)
@@ -92,7 +94,7 @@ def test_full_pedal_saturates_at_the_force_power_speed_and_gear_limits():
 @pytest.mark.parametrize("force", (-6000.0, -1200.0, 0.0, 700.0, 2500.0))
 def test_force_request_round_trips_through_the_pedals(force):
     pedal_map = synthetic_map()
-    accelerator, brake = pedal_map.pedals_for_force(force)
+    accelerator, brake = pedal_map.pedals_for_force(force, 5.0)
     assert min(accelerator, brake) == 0.0
     torques = np.asarray(pedal_map.wheel_torques_nm(accelerator, brake, 5.0))
     assert np.sum(torques / pedal_map.wheel_radius_m) == pytest.approx(force)
@@ -100,14 +102,14 @@ def test_force_request_round_trips_through_the_pedals(force):
 
 def test_requests_past_the_pedal_range_report_a_pedal_above_one():
     pedal_map = synthetic_map()
-    assert pedal_map.pedals_for_force(4000.0)[0] > 1.0
-    assert pedal_map.pedals_for_force(-10000.0)[1] > 1.0
-    assert pedal_map.pedals_for_wheel_torques((0, 0, 500, 500))[0] == pytest.approx(1.25)
-    assert pedal_map.pedals_for_wheel_torques((-900, -900, -100, -100)) == (0.0, pytest.approx(2000 / 1500))
+    assert pedal_map.pedals_for_force(4000.0, 5.0)[0] > 1.0
+    assert pedal_map.pedals_for_force(-10000.0, 5.0)[1] > 1.0
+    assert pedal_map.pedals_for_wheel_torques((0, 0, 500, 500), 5.0)[0] == pytest.approx(1.25)
+    assert pedal_map.pedals_for_wheel_torques((-900, -900, -100, -100), 5.0) == (0.0, pytest.approx(2000 / 1500))
     with pytest.raises(ValueError, match="finite"):
-        pedal_map.pedals_for_force(math.nan)
+        pedal_map.pedals_for_force(math.nan, 5.0)
     with pytest.raises(ValueError, match="finite"):
-        pedal_map.pedals_for_wheel_torques((math.nan, 0, 0, 0))
+        pedal_map.pedals_for_wheel_torques((math.nan, 0, 0, 0), 5.0)
 
 
 def test_a_vehicle_without_pedal_calibration_is_rejected(vehicle):
@@ -120,7 +122,7 @@ def test_a_vehicle_without_pedal_calibration_is_rejected(vehicle):
 def test_trim_pedals_reproduce_the_trim_torques(vehicle):
     trim = vehicle.steady_state(6, speed_mps=15.0, yaw_rate_radps=0.3)
     assert trim.success
-    accelerator, brake = vehicle.pedal_map.pedals_for_wheel_torques(trim.inputs.wheel_torques_nm)
+    accelerator, brake = vehicle.pedal_map.pedals_for_wheel_torques(trim.inputs.wheel_torques_nm, 15.0)
     assert 0.0 < accelerator < 1.0 and brake == 0.0
     inputs = vehicle.pedal_map.model_inputs(
         PedalInputs(steering_rad=trim.inputs.steering_rad, accelerator_pedal=accelerator,
@@ -164,3 +166,23 @@ def test_wheel_torque_inputs_still_drive_the_plant(vehicle):
     state = vehicle.initial_state(3, 10.0)
     result = vehicle.simulate(3, initial_state=state, controls=ModelInputs(), time_s=[0.0, 0.01])
     assert result.success and "brakePedalCommand" not in result.signals
+
+
+def test_part_pedal_scales_with_the_active_gear_after_an_upshift():
+    # First gear passes the 4000 rpm cutoff at 30 m/s, so second gear is active.
+    envelope = DriveEnvelope((), (4.0, 2.0), 0.25, 100.0, 4000.0)
+    pedal_map = synthetic_map(
+        full_scale_drive_torque_nm=100.0 * 4.0, wheel_radius_m=(0.25,) * 4,
+        peak_drive_force_n=100.0 * 4.0 / 0.25, peak_drive_power_w=math.inf,
+        maximum_drive_speed_mps=math.inf, drive_envelope=envelope,
+    )
+    assert envelope.ratio(10.0) == 4.0 and envelope.ratio(30.0) == 2.0
+    assert sum(pedal_map.wheel_torques_nm(0.25, 0.0, 10.0)) == pytest.approx(0.25 * 100 * 4)
+    assert sum(pedal_map.wheel_torques_nm(0.25, 0.0, 30.0)) == pytest.approx(0.25 * 100 * 2)
+    assert sum(pedal_map.wheel_torques_nm(1.0, 0.0, 30.0)) == pytest.approx(100 * 2)
+    # The inverse uses the same gear, so a force request round trips in second gear.
+    accelerator, brake = pedal_map.pedals_for_force(120.0, 30.0)
+    assert (accelerator, brake) == (pytest.approx(120 * 0.25 / 200), 0.0)
+    assert sum(pedal_map.wheel_torques_nm(accelerator, brake, 30.0)) / 0.25 == pytest.approx(120.0)
+    assert pedal_map.pedals_for_wheel_torques((0, 0, 25, 25), 30.0)[0] == pytest.approx(0.25)
+    assert pedal_map.pedals_for_wheel_torques((0, 0, 25, 25), 10.0)[0] == pytest.approx(0.125)

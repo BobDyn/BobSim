@@ -53,16 +53,16 @@ class PedalInputs:
 class PedalMap:
     """Pedal-to-wheel-torque law of the vehicle's VCU and friction brakes.
 
-    The accelerator scales the VCU torque limit at the driven axle. The motor,
-    power and speed limits then saturate that demand, so a full pedal does not
-    always give the full-scale torque. The brake pedal scales the mechanical
+    The accelerator scales the VCU torque limit at the driven axle, through the
+    ratio of the active gear. The motor, power and speed limits then saturate
+    that demand, so a full pedal does not always give the full-scale torque. The brake pedal scales the mechanical
     brake torque limit, split by the front brake bias. Regenerative braking is
     off, as in the BobLib default VCU.
 
     Attributes
     ----------
     full_scale_drive_torque_nm : float
-        Driven-axle torque demand at a full accelerator pedal.
+        Driven-axle torque demand at a full accelerator pedal, in first gear.
     brake_torque_limit_nm : float
         Total wheel brake torque at a full brake pedal.
     drive_distribution_front : float
@@ -78,7 +78,8 @@ class PedalMap:
     maximum_drive_speed_mps : float
         Vehicle speed above which the motor gives no drive torque.
     drive_envelope : object or None
-        Optional scheduled-gear tractive limit with a ``force(speed)`` method.
+        Optional scheduled-gear tractive limit with ``force(speed)``,
+        ``ratio(speed)`` and ``ratios``. Its first ratio is first gear.
     """
 
     full_scale_drive_torque_nm: float
@@ -137,6 +138,24 @@ class PedalMap:
     def _driven_radius_m(self) -> float:
         return _driven_radius(self.wheel_radius_m, self.drive_distribution_front)
 
+    def full_scale_drive_torque_at_nm(self, speed_mps: float) -> float:
+        """## Full-Pedal Axle Torque Demand In The Active Gear
+
+        Parameters
+        ----------
+        speed_mps : float
+            Vehicle speed in meters per second. It selects the gear.
+
+        Returns
+        -------
+        float
+            Driven-axle torque demand at a full accelerator pedal, in newton meters.
+        """
+        if self.drive_envelope is None:
+            return self.full_scale_drive_torque_nm
+        envelope = self.drive_envelope
+        return self.full_scale_drive_torque_nm * envelope.ratio(speed_mps) / envelope.ratios[0]
+
     def drive_force_limit_n(self, speed_mps: float) -> float:
         """## Available Tractive Force
 
@@ -177,7 +196,7 @@ class PedalMap:
         accelerator = _clip_pedal(accelerator_pedal, "accelerator_pedal")
         brake = _clip_pedal(brake_pedal, "brake_pedal")
         drive = min(
-            accelerator * self.full_scale_drive_torque_nm,
+            accelerator * self.full_scale_drive_torque_at_nm(speed_mps),
             self.drive_force_limit_n(speed_mps) * self._driven_radius_m,
         )
         braking = brake * self.brake_torque_limit_nm
@@ -209,7 +228,7 @@ class PedalMap:
             rack_displacement_m=pedals.rack_displacement_m,
         )
 
-    def pedals_for_force(self, force_n: float) -> tuple[float, float]:
+    def pedals_for_force(self, force_n: float, speed_mps: float) -> tuple[float, float]:
         """## Pedals For A Longitudinal Force Request
 
         A request above the pedal range returns a pedal above 1. The forward
@@ -219,6 +238,8 @@ class PedalMap:
         ----------
         force_n : float
             Requested total tire force in newtons. Negative brakes.
+        speed_mps : float
+            Vehicle speed in meters per second. It selects the gear.
 
         Returns
         -------
@@ -228,13 +249,13 @@ class PedalMap:
         if not math.isfinite(force_n):
             raise ValueError("Requested force must be finite.")
         if force_n >= 0.0:
-            return force_n * self._driven_radius_m / self.full_scale_drive_torque_nm, 0.0
+            return force_n * self._driven_radius_m / self.full_scale_drive_torque_at_nm(speed_mps), 0.0
         front = self.brake_distribution_front
         radii = self.wheel_radius_m
         force_per_torque = front / (0.5 * (radii[0] + radii[1])) + (1.0 - front) / (0.5 * (radii[2] + radii[3]))
         return 0.0, -force_n / force_per_torque / self.brake_torque_limit_nm
 
-    def pedals_for_wheel_torques(self, wheel_torques_nm: Any) -> tuple[float, float]:
+    def pedals_for_wheel_torques(self, wheel_torques_nm: Any, speed_mps: float) -> tuple[float, float]:
         """## Pedals For A Trim's Wheel Torques
 
         QSS trims solve for one total wheel torque. This returns the pedal
@@ -244,6 +265,8 @@ class PedalMap:
         ----------
         wheel_torques_nm : array-like
             Four wheel torques in newton meters.
+        speed_mps : float
+            Vehicle speed in meters per second. It selects the gear.
 
         Returns
         -------
@@ -254,7 +277,7 @@ class PedalMap:
         if not math.isfinite(total):
             raise ValueError("Wheel torques must be finite.")
         if total >= 0.0:
-            return total / self.full_scale_drive_torque_nm, 0.0
+            return total / self.full_scale_drive_torque_at_nm(speed_mps), 0.0
         return 0.0, -total / self.brake_torque_limit_nm
 
 

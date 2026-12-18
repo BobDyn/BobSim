@@ -113,7 +113,7 @@ def run_step_steer(
     def controls(time_s: float, state: np.ndarray[Any, Any], integral: np.ndarray[Any, Any]) -> PedalInputs:
         fraction = np.clip((time_s - step_time_s) / max(rise_time_s, 1e-9), 0.0, 1.0)
         _, _, force = demand(state, integral)
-        accelerator, brake = pedal_map.pedals_for_force(force)
+        accelerator, brake = pedal_map.pedals_for_force(force, speed(state))
         return PedalInputs(
             steering_rad=float(steering_input(time_s) if steering_input else fraction * target_steer),
             accelerator_pedal=accelerator,
