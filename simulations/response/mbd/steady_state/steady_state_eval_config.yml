@@ -29,7 +29,9 @@ simulation:
     steadyStateMaxHandwheel: 3.141592653589793
     steadyStateSteerTimeConstant: 0.15
 
-    steadyHoldDuration: 0.5
+    # useMode 3 accepts a point after this hold. steadyHoldDuration is the
+    # open-loop ramp (useMode 0) hold and does nothing here.
+    steadyStateHoldDuration: 1.0
     steadyStateAyTolerance: 0.10
     steadyStateAyRateTolerance: 0.05
     steadyStateSpeedTolerance: 0.20
