@@ -9,7 +9,7 @@ suspension geometry, performance envelopes, optimization, and lap simulation.
 
 ## Start the app
 
-With Git, Docker Compose, Make, and Node 22.12 or newer installed, run from the repository root:
+With Git, Docker Compose and Make installed, run from the repository root:
 
 ```sh
 make init
@@ -18,7 +18,9 @@ make app
 ```
 
 Open **http://127.0.0.1:8765**. The container provides OpenModelica and the Python
-dependencies. `make docker-build` reuses the image layers that `main`
+dependencies. `make app` builds the frontend in a pinned Node container, so the
+host needs no Node. Node 22.12 or newer is needed only with `RUN=` and for the
+frontend tests. `make docker-build` reuses the image layers that `main`
 publishes to `ghcr.io/bobdyn/bobsim`, so a first build downloads them instead of
 rebuilding them. Use `make app APP_PORT=8766` to change the port. With a local toolchain,
 use `make app RUN= PYTHON=.venv/bin/python`.
