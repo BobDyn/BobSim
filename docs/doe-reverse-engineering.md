@@ -101,6 +101,22 @@ Variants are content-hashed (`pipeline/_pipeline_hash.py`), so re-running skips
 work whose inputs didn't change. `prepare_variants(force_rebuild=False)` is the
 knob if you need to force a rebuild.
 
+## Restoring a saved sweep
+
+A saved sweep can reuse the current vehicle record when its vehicle name and
+record match. This example writes a separate configuration.
+
+```bash
+python -m optimization.response.pipeline.generate_configs --restore saved.yaml --output restored.yaml
+```
+
+Restoration keeps the selected paths, their order, ranges and sampling settings.
+The current architecture supplies all Modelica bindings and scale factors.
+For example, a damper rate applies to every active force row in the current
+curve, even when the saved sweep used a three-point damper table. Custom
+bindings belong in the architecture file. Unknown or repeated paths stop the
+conversion before it writes the output.
+
 ## Configuring the sweep
 
 `_doe_config.yaml` is **generated**. The file you edit is

@@ -14,6 +14,8 @@ reverse lookup in particular — can tell a scoped population from a full one.
 
 from __future__ import annotations
 
+import argparse
+import math
 import os
 from common.vehicle_io import repo_root
 from pathlib import Path
@@ -333,17 +335,63 @@ def build_doe_config(
     }
 
 
+def _restore_sweep(current: dict[str, Any], saved: dict[str, Any]) -> None:
+    """Keep the saved sampling plan and rebuild every target from the current record."""
+    identity = saved.get("architecture")
+    if not isinstance(identity, dict) or any(
+        identity.get(k) != current["architecture"][k] for k in ("vehicle", "record")
+    ):
+        raise ValueError("Saved sweep and selected vehicle must use the same vehicle and record")
+
+    by_path = {v["path"]: v for v in current["variables"]}
+    if len(by_path) != len(current["variables"]):
+        raise ValueError("Duplicate physical paths in the current architecture")
+    variables = saved.get("variables")
+    if not isinstance(variables, list) or not variables:
+        raise ValueError("Expected a nonempty list of saved sweep variables")
+    restored = []
+    for old in variables:
+        path = old.get("path") if isinstance(old, dict) else None
+        if not isinstance(path, str) or path not in by_path:
+            raise ValueError(f"Unknown, repeated or out-of-scope sweep path {path!r}")
+        bounds = old.get("range")
+        if (not isinstance(bounds, list) or len(bounds) != 2
+                or any(type(x) not in (int, float) or not math.isfinite(x) for x in bounds)
+                or bounds[0] > bounds[1]):
+            raise ValueError(f"Invalid saved range for {path}")
+        variable = by_path.pop(path).copy()
+        for key in ("range", "intervals", "values"):
+            variable.pop(key, None)
+            if key in old:
+                variable[key] = old[key]
+        restored.append(variable)
+
+    current["variables"] = restored
+    for key in ("sampling", "seed", "samples", "intervals"):
+        if key in saved:
+            current[key] = saved[key]
+
+
 def refresh_doe_config(
     architecture_config_path: Path = ARCHITECTURE_CONFIG,
     compiler_config_path: Path = COMPILER_CONFIG,
     doe_config_path: Path = DOE_CONFIG,
     scope: str | None = None,
+    *,
+    restore: Path | None = None,
 ) -> dict[str, Any]:
     """Generate the active DOE config from the selected vehicle architecture.
 
     `scope` restricts which sweep variables are written; it defaults to
     BOBSIM_DOE_SCOPE, and to `all` when that is unset.
     """
+    saved = None
+    if restore is not None:
+        if restore.resolve() == doe_config_path.resolve():
+            raise ValueError("Choose a separate output file to preserve the saved sweep")
+        saved = load_yaml(restore)
+        scope = _validate_scope(str(saved.get("scope", "all")), "saved sweep scope")
+
     architecture_cfg = load_yaml(architecture_config_path)
     template_ref = architecture_cfg.get("vehicle_template")
     if template_ref is None:
@@ -386,6 +434,14 @@ def refresh_doe_config(
         scope=scope,
     )
 
+    if saved is not None:
+        _restore_sweep(doe_cfg, saved)
+        # The generator reads the record relative to the config and the template one level up.
+        base = doe_config_path.resolve().parent
+        doe_cfg["baseline_mo"] = _relpath_posix(CONFIG_DIR / doe_cfg["baseline_mo"], base)
+        doe_cfg["architecture"]["template"] = _relpath_posix(template_cfg_path, base.parent)
+        doe_cfg["architecture"]["source"] = _relpath_posix(architecture_config_path, base.parent)
+
     doe_config_path.parent.mkdir(parents=True, exist_ok=True)
     with doe_config_path.open("w", encoding="utf-8") as f:
         yaml.safe_dump(doe_cfg, f, sort_keys=False)
@@ -394,7 +450,12 @@ def refresh_doe_config(
 
 
 if __name__ == "__main__":
-    cfg = refresh_doe_config()
-    print(f"Generated DOE config: {DOE_CONFIG}")
-    print(f"  scope: {_resolve_sweep_scope()} ({len(cfg['variables'])} variables)")
-    print(cfg)
+    parser = argparse.ArgumentParser(description="Generate a sweep for the current vehicle.")
+    parser.add_argument("--restore", type=Path, help="Recover sampling settings and ranges by physical path")
+    parser.add_argument("--output", type=Path, help="Destination for the restored sweep")
+    args = parser.parse_args()
+    if (args.restore is None) != (args.output is None):
+        parser.error("--restore and --output must be supplied together")
+    destination = args.output or DOE_CONFIG
+    cfg = refresh_doe_config(doe_config_path=destination, restore=args.restore)
+    print(f"Generated {destination} ({cfg['scope']}, {len(cfg['variables'])} variables)")
