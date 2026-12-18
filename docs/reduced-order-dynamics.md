@@ -2,9 +2,14 @@
 
 **TL;DR:** `engines/dynpy` is a fast, inspectable reduced-order vehicle model for envelopes and transient lap simulation. Intentionally lower fidelity than BobLib but explicitly correlated against it. Choose 3/6/10/14 DOF to quantify the value of each added state.
 
-KinPy owns the suspension geometry. DynPy and the app use its original
-`QuarterCar`, `Wishbone`, `Link`, `Node` and `Tire` elements through a vehicle YAML
-adapter. Lookup tables are sampled from that same assembly.
+KinPy owns the suspension geometry. DynPy and the app reach it through a
+vehicle YAML adapter, `CornerKinematics`. The adapter solves each corner with
+`engines/kinpy/corner_solver.py`. That solver has the same unknowns and
+residual as the original `QuarterCar` assembly, written on plain floats, and
+uses Newton's method with an exact Jacobian. The same Jacobian gives the
+contact-patch motion per unit jounce, so instant links need no extra solves.
+`tests/test_corner_solver.py` holds the two in step. Lookup tables are sampled
+from that solver.
 
 ## Using the unified vehicle interface
 
@@ -149,7 +154,10 @@ checks and travel outside the grid use the direct solve. Contact positions
 and their jounce derivatives share the same interpolation polynomial.
 
 The Python API retains `nonlinear` evaluation as a correlation reference.
-The existing benchmark covers zero-rack travel curves:
+It costs about 0.3 ms for four corners. Each solve starts from a guess
+predicted off a cached solve on a fixed 2.5 mm jounce by 1 mm rack grid, so a
+result does not depend on call order. The existing benchmark covers zero-rack
+travel curves:
 
 ```bash
 make reduced-kinematics-benchmark
