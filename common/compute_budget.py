@@ -60,8 +60,26 @@ def available_cpus() -> int:
     return cpus
 
 
+def reserved_cpus(cpus: int) -> int:
+    """Return the CPU threads to keep free for interactive work.
+
+    The default keeps two threads free, but never more than a quarter of the
+    host. A 4-thread CI runner then runs 3 workers, not 2. Set
+    ``BOBSIM_RESERVED_CPUS`` to choose the count, for example 0 on a CI runner.
+
+    Parameters
+    ----------
+    cpus : int
+        CPU threads available to this process.
+    """
+    configured = os.environ.get('BOBSIM_RESERVED_CPUS')
+    if configured is not None and configured.strip():
+        return max(0, int(configured))
+    return min(2, cpus // 4)
+
+
 def worker_budget(tasks: int, *, memory_per_worker: int = 1536 * 1024**2) -> dict:
-    """Reserve two CPU threads and 2 GiB for interactive work; cap nested pools.
+    """Reserve CPU threads and 2 GiB for interactive work; cap nested pools.
 
     Parameters
     ----------
@@ -74,6 +92,8 @@ def worker_budget(tasks: int, *, memory_per_worker: int = 1536 * 1024**2) -> dic
     available = available_memory()
     memory_slots = max(1, (available - 2 * GIB) // memory_per_worker) if available is not None else 1
     cap = max(1, int(os.environ.get('BOBSIM_MAX_WORKERS', '8')))
-    workers = max(1, min(tasks, max(1, cpus - 2), memory_slots, cap))
-    return {'workers': workers, 'cpu_threads': cpus, 'available_memory_bytes': available,
+    reserved = reserved_cpus(cpus)
+    workers = max(1, min(tasks, max(1, cpus - reserved), memory_slots, cap))
+    return {'workers': workers, 'cpu_threads': cpus, 'reserved_cpu_threads': reserved,
+            'available_memory_bytes': available,
             'memory_per_worker_bytes': memory_per_worker, 'reserved_memory_bytes': 2 * GIB}
