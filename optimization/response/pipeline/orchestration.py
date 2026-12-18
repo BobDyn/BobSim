@@ -8,6 +8,7 @@ import shutil
 
 import pandas as pd
 
+from optimization.response.pipeline.active_inputs import active_doe_config
 from optimization.response.pipeline.generate_configs import refresh_doe_config
 from optimization.response.pipeline.generator import generate_variants
 from optimization.response.pipeline.sampler import sample
@@ -15,7 +16,7 @@ from optimization.response.pipeline.sampler import sample
 
 STANDARD_DIR = repo_root() / "optimization/response"
 OPTSIM_DIR = STANDARD_DIR.parent
-DOE_CONFIG = STANDARD_DIR / "configs/_doe_config.yaml"
+DOE_CONFIG = active_doe_config()
 COMPILER_CONFIG = STANDARD_DIR / "configs/compiler_config.yaml"
 AGGREGATOR_CONFIG = STANDARD_DIR / "configs/aggregator_config.yaml"
 ARCHITECTURE_CONFIG = STANDARD_DIR / "configs/vehicle_architecture.yaml"
