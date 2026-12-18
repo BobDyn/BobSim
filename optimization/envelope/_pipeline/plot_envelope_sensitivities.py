@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
-from common.vehicle_io import repo_root
+from common.vehicle_io import output_path, repo_root
 from pathlib import Path
 import textwrap
 from typing import Any, cast
@@ -30,15 +30,18 @@ from optimization._shared.plot_sensitivity_tornado import (
 PIPELINE_DIR = repo_root() / "optimization/envelope/_pipeline"
 ENVELOPE_DIR = PIPELINE_DIR.parent
 OPTSIM_DIR = ENVELOPE_DIR.parent
+# Generated inputs and reports. BOBSIM_OUT moves both folders.
+BUILD_ROOT = output_path(OPTSIM_DIR / "Build")
+RESULTS_ROOT = output_path(OPTSIM_DIR / "results")
 DEFAULT_INPUTS = (
-    OPTSIM_DIR / "Build/EnvelopeSens/envelope_sensitivity_inputs.csv"
+    BUILD_ROOT / "EnvelopeSens/envelope_sensitivity_inputs.csv"
 )
 DEFAULT_METRICS = (
-    OPTSIM_DIR
-    / "Build/EnvelopeSens/envelope_sensitivities/envelope_sensitivity_metrics.csv"
+    BUILD_ROOT
+    / "EnvelopeSens/envelope_sensitivities/envelope_sensitivity_metrics.csv"
 )
-DEFAULT_OUTPUT = OPTSIM_DIR / "results/envelope_sensitivity_report.pdf"
-DEFAULT_RAW_DIR = OPTSIM_DIR / "Build/EnvelopeSens/envelope_sensitivities"
+DEFAULT_OUTPUT = RESULTS_ROOT / "envelope_sensitivity_report.pdf"
+DEFAULT_RAW_DIR = BUILD_ROOT / "EnvelopeSens/envelope_sensitivities"
 G = 9.80665
 
 METRICS = [

@@ -15,8 +15,10 @@ FOUR_POST_SIM_MODEL := $(BOBLIB_PACKAGE_PATH)/Experiments/Standards/FourPostSim.
 # Bring your own car and output folder. BOBSIM_VEHICLE replaces vehicle.yml for
 # every workflow, and its records go into a staged BobLib copy instead of the
 # submodule. BOBSIM_OUT takes everything simulations/mbd/ would hold (builds,
-# results, reports). Both unset is the in-repo behaviour. Under Docker, name
-# paths inside this checkout, since only it is mounted.
+# results, reports), and the lap, envelope, vehicle review and optimization
+# results under their repo-relative paths. Both unset is the in-repo behaviour.
+# The clean-* targets clean only this checkout. Under Docker, name paths inside
+# this checkout, since only it is mounted.
 BOBSIM_VEHICLE ?=
 BOBSIM_OUT ?=
 export BOBSIM_VEHICLE BOBSIM_OUT
@@ -38,7 +40,7 @@ REDUCED_DOF ?= 6
 REDUCED_KINEMATICS ?= lookup
 REDUCED_BOBLIB_CSV ?=
 REDUCED_MBD_DIR ?=
-REDUCED_SUSPENSION_METRICS ?= simulations/mbd/generated_results/four_post_eval_report_metrics.csv
+REDUCED_SUSPENSION_METRICS ?= $(GENERATED_ROOT)/generated_results/four_post_eval_report_metrics.csv
 LAP_CONFIG ?= simulations/lap/lap_time_eval_config.yml
 LAP_SCENARIO ?= both
 LAP_DOF ?=
@@ -55,7 +57,7 @@ DOE_ENV := \
 	$(if $(DOE_INTERVALS),BOBSIM_DOE_INTERVALS=$(DOE_INTERVALS),) \
 	$(if $(DOE_SCOPE),BOBSIM_DOE_SCOPE=$(DOE_SCOPE),)
 
-FOUR_POST_METRICS := simulations/mbd/generated_results/four_post_eval_report_metrics.csv
+FOUR_POST_METRICS := $(GENERATED_ROOT)/generated_results/four_post_eval_report_metrics.csv
 
 # BobVis targets write scenes into $(VISUAL_RESULTS). The app's Replay tab draws them.
 VISUAL_DIR := visualization

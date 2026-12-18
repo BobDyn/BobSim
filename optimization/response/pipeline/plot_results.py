@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import argparse
 import os
-from common.vehicle_io import repo_root
+from common.vehicle_io import output_path, repo_root
 from pathlib import Path
 
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
@@ -29,7 +29,7 @@ import pandas as pd
 
 STANDARD_DIR = repo_root() / "optimization/response"
 OPTSIM_DIR = STANDARD_DIR.parent
-OPTSIM_RESULTS_DIR = OPTSIM_DIR / "results"
+OPTSIM_RESULTS_DIR = output_path(OPTSIM_DIR / "results")
 DEFAULT_INPUT = OPTSIM_RESULTS_DIR / "standard_sensitivity_results.csv"
 DEFAULT_OUTPUT = OPTSIM_RESULTS_DIR / "standard_sensitivity_overview.pdf"
 

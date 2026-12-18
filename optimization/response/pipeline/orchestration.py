@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from common.vehicle_io import repo_root
+from common.vehicle_io import output_path, repo_root
 from pathlib import Path
 import shutil
 
@@ -19,9 +19,9 @@ DOE_CONFIG = STANDARD_DIR / "configs/_doe_config.yaml"
 COMPILER_CONFIG = STANDARD_DIR / "configs/compiler_config.yaml"
 AGGREGATOR_CONFIG = STANDARD_DIR / "configs/aggregator_config.yaml"
 ARCHITECTURE_CONFIG = STANDARD_DIR / "configs/vehicle_architecture.yaml"
-STANDARD_BUILD_DIR = OPTSIM_DIR / "Build" / "StandardSens"
+STANDARD_BUILD_DIR = output_path(OPTSIM_DIR / "Build" / "StandardSens")
 POPULATION_DIR = STANDARD_BUILD_DIR / "population"
-RESULTS_DIR = OPTSIM_DIR / "results"
+RESULTS_DIR = output_path(OPTSIM_DIR / "results")
 
 
 def clean_population(population_dir: Path = POPULATION_DIR) -> None:

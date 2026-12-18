@@ -113,7 +113,21 @@ make standard-eval-all BOBSIM_VEHICLE=/path/to/vehicle.yml BOBSIM_OUT=/path/to/o
   checked-in one shares its cached build.
 - `BOBSIM_OUT` takes everything `simulations/mbd/` would hold: `BuildBobLib/`,
   `generated_results/`, `results/`. Config paths under `simulations/mbd/` move
-  with it (`common/config_io.relocate_outputs`); other paths stay as written.
+  with it (`common/config_io.relocate_outputs`).
+- The lap, envelope, vehicle review and optimization workflows write to the
+  folders in `GENERATED_DIRS` (`common/vehicle_io.py`). With `BOBSIM_OUT` set,
+  each keeps its repo-relative path under the output folder. For example,
+  `simulations/lap/results/` becomes `$BOBSIM_OUT/simulations/lap/results/`.
+  Other paths stay as written.
+- These workflows read the standard report metrics (FourPost, steady state,
+  transient) from where the reports write them: `generated_results/`, under
+  `BOBSIM_OUT` when it is set. If the file is not there, they read the older
+  `results/` folder (`report_metrics_path()` in `common/vehicle_io.py`). So a
+  run under `BOBSIM_OUT` uses the metrics of your car and not the metrics in
+  this checkout.
+- The optimization modules read `BOBSIM_OUT` when they load. `make` sets it
+  before Python starts. If you import them in your own process, set it first.
+- The `clean-*` targets clean only this checkout. You own the output folder.
 - Unset or empty, both keep the in-repo behaviour. Under Docker
   (`RUN` not empty) only this checkout is mounted, so name paths inside it.
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from common.vehicle_io import repo_root
+from common.vehicle_io import output_path, repo_root
 
 from optimization._shared.console import elapsed, stage
 from optimization._shared.plot_sensitivity_tornado import (
@@ -25,9 +25,9 @@ from optimization.response.pipeline.orchestration import (
 
 STANDARD_DIR = repo_root() / "optimization/response"
 OPTSIM_DIR = STANDARD_DIR.parent
-BUILD_DIR = OPTSIM_DIR / "Build" / "StandardSens"
+BUILD_DIR = output_path(OPTSIM_DIR / "Build" / "StandardSens")
 POPULATION_DIR = BUILD_DIR / "population"
-RESULTS_DIR = OPTSIM_DIR / "results"
+RESULTS_DIR = output_path(OPTSIM_DIR / "results")
 
 
 def run() -> None:
