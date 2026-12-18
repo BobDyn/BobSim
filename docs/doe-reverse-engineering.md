@@ -221,7 +221,7 @@ So `make opt-standard-setup` followed by `make opt-search` reports 14 parameters
 and gives the reason. `python -m optimization.response.pipeline.generate_configs` prints
 `scope: setup (14 variables)`. The pipeline run itself does not print it.
 
-Run `make clean-opt` when you change scope. The variant count changes with the
+Run `make clean` when you change scope. The variant count changes with the
 scope. So a rerun against an existing population stops. It does not quietly use
 that population again. The population-count check in `prepare_variants()` and
 the pipeline-hash check both tell you to clean first. It does not matter which

@@ -193,7 +193,7 @@ def test_make_help_uses_intentional_target_language() -> None:
         "standard-regression-four-post",
         "envelope-ggv",
         "opt-standard",
-        "clean-all",
+        "clean",
     ):
         assert target in help_text
 

@@ -422,7 +422,7 @@ def test_scope_warning_is_the_only_one_and_names_the_missing_params(
     assert "covers 2 of the 4 parameters" in err
     for param in absent:
         assert param in err, f"{param} must still be named"
-    assert "make clean-opt" in err, "the remedy must survive the merge"
+    assert "make clean" in err, "the remedy must survive the merge"
 
 
 def test_scoped_population_warning_also_names_missing_params(
@@ -440,7 +440,7 @@ def test_scoped_population_warning_also_names_missing_params(
     assert err.count("WARNING:") == 1, f"expected exactly one warning, got:\n{err}"
     assert "setup-only population" in err
     assert "sprung_mass.mass_kg" in err
-    assert "make clean-opt" in err
+    assert "make clean" in err
 
 
 def test_search_input_params_match_doe_variables(doe_config: Path) -> None:

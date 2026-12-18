@@ -86,7 +86,7 @@ will silently get the old commit.
 After any bump, regenerate and re-check:
 
 ```bash
-make clean-standard
+make clean
 make regression-baseline
 ```
 
