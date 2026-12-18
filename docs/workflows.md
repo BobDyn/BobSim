@@ -309,6 +309,14 @@ The default calibration comes from BobLib's bellcrank and stabilizer EV with a c
 
 `LITE_LOW_SPEED=1` enables the shorter MF52 transient below 2 m/s. BobSim verifies the build hash, FMI interface, interpolation capability, driving inputs, pose, speed, handwheel angle and torque and four tire loads before reporting the archive.
 
+## Native and DAE artifacts
+
+`make binaries-plan` lists the vehicle configurations and formats.
+`make binaries-build` prepares the artifacts locally. The separate
+`make binaries-publish-plan` dry run shows the proposed publication.
+The [representation benchmark](simulation-entrypoints.md#comparing-native-fmu-and-dae-runs)
+compares equivalent plant exports on the same inputs.
+
 ## Precompiled geometry catalog
 
 ```bash

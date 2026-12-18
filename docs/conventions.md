@@ -213,17 +213,21 @@ The horizontal axis is absolute shaft speed in rpm and the vertical axis is
 torque in Nm. Linear interpolation holds the endpoint values outside the
 table. The current and power limits still apply.
 
-The following entries extend the existing `powertrain` mapping. The example
-uses two forward gears and the existing final reduction.
+This six-speed example extends the existing `powertrain` records. A total
+first-gear reduction of 19.25 and a final drive of 3.33 give a gearbox ratio
+of 19.25 / 3.33 ≈ 5.78078. The example shift speeds suit the 0.2045 m wheel
+and stay below 6500 rpm during acceleration through each upshift.
 
 ```yaml
 pMotor:
   useTorqueTable: true
   torqueTable: [[0, 150], [3000, 120], [6000, 60]]
+pDriveline:
+  finalDriveRatio: 3.33
 pTransmission:
-  gearRatios: [1.2, 1.0]
-  upshiftSpeeds: [12]
-  downshiftSpeeds: [10]
+  gearRatios: [5.78078, 4.20420, 3.50450, 3.03604, 2.74174, 2.54054]
+  upshiftSpeeds: [6.0, 8.3, 10.1, 11.7, 13.0]
+  downshiftSpeeds: [5.0, 7.1, 9.0, 10.5, 12.0]
   initialGear: 1
   shiftTime: 0.1
 ```
@@ -231,8 +235,8 @@ pTransmission:
 Each gear multiplies `pDriveline.finalDriveRatio`. The driven wheel radius
 converts shaft speed to road speed in m/s. The shift thresholds apply at
 each boundary and the ratio approaches its target with a time constant
-of `shiftTime` seconds. The example holds the selected gear between 10 and
-12 m/s. Clutch slip and torque interruption fall outside this approximation.
+of `shiftTime` seconds. Between 5 and 6 m/s the example retains whichever of
+first and second gear was already engaged. Clutch slip and torque interruption fall outside this approximation.
 
 VehicleSim uses the scheduled ratio in the transmission and VCU. A custom
 schedule requires a vehicle-specific build and `modelica_initialization: legacy`
