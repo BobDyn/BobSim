@@ -1,0 +1,166 @@
+"""The response DOE (opt-standard, opt-solve, opt-trade) sweeps the car it is given.
+
+With BOBSIM_VEHICLE set, the sweep must sample, write and compile that car's
+record from the staged BobLib copy, and its config must live outside the
+checkout. Without the env, everything stays as committed.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+from common.vehicle_io import OUTPUT_ENV, VEHICLE_ENV, load_yaml, repo_root, repo_vehicle_yaml_path
+
+pytest.importorskip("scipy", reason="DOE sampling requires scipy")
+
+from app.modelica_generator import stage_modelica_stack  # noqa: E402
+from optimization.response.pipeline import active_inputs, compiler, generate_configs, generator  # noqa: E402
+from optimization.response.pipeline.orchestration import ARCHITECTURE_CONFIG, COMPILER_CONFIG  # noqa: E402
+from optimization.response.pipeline.sampler import sample  # noqa: E402
+
+PINNED = repo_root() / "engines/boblib/BobLib"
+CHECKED_IN_RECORD = "EVBatInvMotDiff_DWBCStabar_DWBCStabarRecord"
+
+
+@pytest.fixture(autouse=True)
+def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (VEHICLE_ENV, OUTPUT_ENV, active_inputs.BOBLIB_ENV):
+        monkeypatch.delenv(name, raising=False)
+    active_inputs._stage_outside_car.cache_clear()
+
+
+@pytest.fixture
+def outside_car(tmp_path: Path) -> Path:
+    if not (PINNED / "package.mo").is_file():
+        pytest.skip("BobLib submodule is not initialized")
+    data = load_yaml(repo_vehicle_yaml_path())
+    data["vehicle"]["name"] = "OutsideCar"
+    # The checked-in calibrated pose belongs to the checked-in record name.
+    data["modelica_initialization"] = "legacy"
+    car = tmp_path / "car" / "vehicle.yml"
+    car.parent.mkdir()
+    car.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    return car
+
+
+@pytest.fixture
+def staged(outside_car: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The outside car staged the way make stages it, and named in BOBSIM_BOBLIB."""
+    stage = stage_modelica_stack(outside_car, tmp_path / "out/BuildBobLib/BobLib", root=repo_root()).package
+    monkeypatch.setenv(VEHICLE_ENV, str(outside_car))
+    monkeypatch.setenv(active_inputs.BOBLIB_ENV, str(stage))
+    return stage
+
+
+def _refresh(path: Path) -> dict:
+    return generate_configs.refresh_doe_config(
+        architecture_config_path=ARCHITECTURE_CONFIG,
+        compiler_config_path=COMPILER_CONFIG,
+        doe_config_path=path,
+    )
+
+
+# --- Where the sweep config lives ---------------------------------------------
+
+
+def test_checked_in_car_keeps_the_committed_sweep_config() -> None:
+    assert active_inputs.active_doe_config() == generate_configs.DOE_CONFIG
+
+
+def test_output_folder_moves_the_sweep_config_out_of_the_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(OUTPUT_ENV, str(tmp_path / "out"))
+    assert active_inputs.active_doe_config() == (tmp_path / "out/optimization/Build/_doe_config.yaml").resolve()
+
+
+def test_outside_car_never_rewrites_the_committed_sweep_config(
+    outside_car: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(VEHICLE_ENV, str(outside_car))
+    path = active_inputs.active_doe_config()
+    assert path == repo_root() / "optimization/Build/_doe_config.yaml"
+    assert path != generate_configs.DOE_CONFIG
+
+
+# --- Which car and BobLib the sweep uses --------------------------------------
+
+
+def test_checked_in_car_builds_against_the_pinned_boblib() -> None:
+    assert active_inputs.active_boblib_root(PINNED) == PINNED
+
+
+def test_sweep_samples_and_writes_the_outside_car(
+    staged: Path, outside_car: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Stub the FourPostEval motion ratios so this test does not simulate.
+    metrics = tmp_path / "four_post_eval_report_metrics.csv"
+    metrics.write_text("metric,value,status\nstatic_motion_ratio_front,0.62,ok\nstatic_motion_ratio_rear,0.71,ok\n")
+    monkeypatch.setattr(generator, "FOUR_POST_METRICS_CANDIDATES", (metrics,))
+    config = tmp_path / "out/optimization/Build/_doe_config.yaml"
+    cfg = _refresh(config)
+
+    assert cfg["architecture"]["vehicle"] == "OutsideCar"
+    assert cfg["architecture"]["record"] == "OutsideCarRecord"
+    assert (config.parent / cfg["baseline_mo"]).resolve() == staged / "Records/VehicleDefn/OutsideCarRecord.mo"
+    assert (config.parent.parent / cfg["architecture"]["template"]).resolve() == outside_car.resolve()
+
+    variants = sample(config)
+    written = generator.generate_variants(config, variants[:2], tmp_path / "population")
+    text = written[0].read_text(encoding="utf-8")
+    assert "OutsideCarRecord" in text
+    assert CHECKED_IN_RECORD not in text
+
+
+def test_outside_car_is_staged_when_make_did_not_stage_it(
+    outside_car: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = tmp_path / "out"
+    monkeypatch.setenv(VEHICLE_ENV, str(outside_car))
+    monkeypatch.setenv(OUTPUT_ENV, str(out))
+
+    root = active_inputs.active_boblib_root(PINNED)
+
+    assert root == (out / "BuildBobLib/BobLib").resolve()
+    assert (root / "Records/VehicleDefn/OutsideCarRecord.mo").is_file()
+    assert "OutsideCar" in (root / "Experiments/Standards/VehicleSim.mo").read_text(encoding="utf-8")
+
+
+def test_compiler_builds_the_variants_against_the_staged_boblib(
+    staged: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, Path] = {}
+
+    def stop(population_dir, doe_config, compiler_config, boblib_path, *args):
+        seen["boblib"] = boblib_path
+        raise RuntimeError("stop before omc")
+
+    monkeypatch.setattr(compiler, "check_pipeline_hash", stop)
+    with pytest.raises(RuntimeError, match="stop before omc"):
+        compiler.compile_all(tmp_path / "population", COMPILER_CONFIG)
+    assert seen["boblib"] == staged / "package.mo"
+
+
+def test_variant_store_sweeps_the_outside_car(staged: Path, tmp_path: Path) -> None:
+    from optimization.response.pipeline.variants import VariantStore
+
+    store = VariantStore(tmp_path / "store")
+
+    assert store.doe_config["architecture"]["vehicle"] == "OutsideCar"
+    assert Path(store.doe_config["baseline_mo"]) == staged / "Records/VehicleDefn/OutsideCarRecord.mo"
+    assert store._boblib_path == staged / "package.mo"
+
+
+def test_variant_store_resolves_the_checked_in_car_from_its_own_folder(tmp_path: Path) -> None:
+    from optimization.response.pipeline.variants import VariantStore
+
+    if not (PINNED / "package.mo").is_file():
+        pytest.skip("BobLib submodule is not initialized")
+    store = VariantStore(tmp_path / "store")
+
+    assert Path(store.doe_config["baseline_mo"]) == PINNED / "Records/VehicleDefn" / f"{CHECKED_IN_RECORD}.mo"
+    assert Path(store.doe_config["architecture"]["template"]) == repo_vehicle_yaml_path().resolve()
+

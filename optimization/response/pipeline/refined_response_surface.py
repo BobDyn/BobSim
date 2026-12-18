@@ -7,6 +7,7 @@ from copy import deepcopy
 import fnmatch
 import os
 from common.vehicle_io import output_path, repo_root
+from optimization.response.pipeline.active_inputs import active_doe_config
 from pathlib import Path
 import shutil
 from typing import Any
@@ -23,7 +24,7 @@ STANDARD_DIR = repo_root() / "optimization/response"
 OPTSIM_DIR = STANDARD_DIR.parent
 OPTSIM_RESULTS_DIR = output_path(OPTSIM_DIR / "results")
 STANDARD_BUILD_DIR = output_path(OPTSIM_DIR / "Build" / "StandardSens")
-DEFAULT_BASE_DOE_CONFIG = STANDARD_DIR / "configs/_doe_config.yaml"
+DEFAULT_BASE_DOE_CONFIG = active_doe_config()
 DEFAULT_REFINED_BUILD_DIR = STANDARD_BUILD_DIR / "refined_response_surfaces"
 DEFAULT_SENSITIVITY_RESULTS = OPTSIM_RESULTS_DIR / "standard_sensitivity_results.csv"
 DEFAULT_REFINED_CONFIG = DEFAULT_REFINED_BUILD_DIR / "_refined_response_surface_config.yaml"

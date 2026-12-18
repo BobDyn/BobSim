@@ -125,8 +125,23 @@ make standard-eval-all BOBSIM_VEHICLE=/path/to/vehicle.yml BOBSIM_OUT=/path/to/o
   `results/` folder (`report_metrics_path()` in `common/vehicle_io.py`). So a
   run under `BOBSIM_OUT` uses the metrics of your car and not the metrics in
   this checkout.
-- The optimization modules read `BOBSIM_OUT` when they load. `make` sets it
-  before Python starts. If you import them in your own process, set it first.
+- The response DOE (`opt-standard`, `opt-solve`, `opt-trade`, `opt-refined`,
+  `opt-search`) sweeps the car in `BOBSIM_VEHICLE`. It samples and compiles
+  that car's record from the staged BobLib copy. It uses `BOBSIM_BOBLIB` when
+  set, and otherwise stages the copy itself
+  (`optimization/response/pipeline/active_inputs.py`).
+- With `BOBSIM_VEHICLE` or `BOBSIM_OUT` set, the sweep config is
+  `optimization/Build/_doe_config.yaml`, under `BOBSIM_OUT` when it is set.
+  Only a run of the checked-in car into this checkout writes the committed
+  `optimization/response/configs/_doe_config.yaml`.
+- `envelope-ymd` keeps its slice cache under `BOBSIM_OUT` when it is set, not
+  in `app/user_data/cache/ymd/`.
+- The optimization modules read `BOBSIM_VEHICLE` and `BOBSIM_OUT` when they
+  load. `make` sets them before Python starts. If you import them in your own
+  process, set them first.
+- `shark-overlay`, `knc-catalog` and the `visual-*` targets do not take your car
+  or output folder yet. `shark-overlay` swaps `vehicle.yml` in place and builds
+  in this checkout.
 - The `clean-*` targets clean only this checkout. You own the output folder.
 - Unset or empty, both keep the in-repo behaviour. Under Docker
   (`RUN` not empty) only this checkout is mounted, so name paths inside it.

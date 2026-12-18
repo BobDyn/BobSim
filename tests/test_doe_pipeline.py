@@ -32,21 +32,33 @@ np = pytest.importorskip("numpy", reason="normalization ranges are numpy arrays"
 from optimization.response.pipeline import generate_configs, generator, search  # noqa: E402
 
 
+def _resolved(cfg: dict, config_dir: Path) -> dict:
+    """The config with its file references made absolute.
+
+    `build_doe_config` writes the record relative to the config's own folder and
+    the template and architecture relative to that folder's parent, so two
+    configs in different folders compare equal only once both are resolved.
+    """
+    cfg = dict(cfg, architecture=dict(cfg["architecture"]))
+    cfg["baseline_mo"] = (config_dir / cfg["baseline_mo"]).resolve().as_posix()
+    for key in ("template", "source"):
+        cfg["architecture"][key] = (
+            (config_dir.parent / cfg["architecture"][key]).resolve().as_posix()
+        )
+    return cfg
+
+
 def _localize(doe_config_path: Path) -> Path:
     """Rewrite the config's relative paths as absolute ones.
 
-    `build_doe_config` always emits paths relative to the real configs/
-    directory, so a config generated into a tmp dir cannot resolve them. Tests
-    write outside the repo to avoid dirtying the checked-in config, so resolve
-    the references against their true base here.
+    Tests write outside the repo to avoid dirtying the checked-in config. The
+    references are written relative to that tmp folder, so make them absolute
+    for helpers that read them from somewhere else.
     """
     cfg = yaml.safe_load(doe_config_path.read_text())
-    config_dir = generate_configs.DOE_CONFIG.parent
-    cfg["baseline_mo"] = str((config_dir / cfg["baseline_mo"]).resolve())
-    cfg["architecture"]["template"] = str(
-        (config_dir.parent / cfg["architecture"]["template"]).resolve()
+    doe_config_path.write_text(
+        yaml.safe_dump(_resolved(cfg, doe_config_path.parent), sort_keys=False)
     )
-    doe_config_path.write_text(yaml.safe_dump(cfg, sort_keys=False))
     return doe_config_path
 
 
@@ -91,7 +103,8 @@ def test_checked_in_config_matches_regeneration(doe_config: Path) -> None:
     """
     import subprocess
 
-    regenerated = yaml.safe_load(doe_config.read_text())
+    regenerated = _resolved(yaml.safe_load(doe_config.read_text()), doe_config.parent)
+    committed_dir = generate_configs.DOE_CONFIG.parent
 
     rel = generate_configs.DOE_CONFIG.relative_to(ROOT).as_posix()
     try:
@@ -105,11 +118,11 @@ def test_checked_in_config_matches_regeneration(doe_config: Path) -> None:
     except (OSError, subprocess.CalledProcessError):
         pytest.skip("git is unavailable or the config is not committed")
 
-    committed = yaml.safe_load(blob)
+    committed = _resolved(yaml.safe_load(blob), committed_dir)
     if committed == regenerated:
         return
 
-    on_disk = yaml.safe_load(generate_configs.DOE_CONFIG.read_text())
+    on_disk = _resolved(yaml.safe_load(generate_configs.DOE_CONFIG.read_text()), committed_dir)
     if on_disk == regenerated:
         pytest.skip(
             f"{rel} was regenerated but not committed. Commit it so that this "

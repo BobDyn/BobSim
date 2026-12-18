@@ -16,6 +16,7 @@ import argparse
 import fnmatch
 import os
 from common.vehicle_io import output_path, repo_root
+from optimization.response.pipeline.active_inputs import active_doe_config
 from pathlib import Path
 import textwrap
 from typing import TypedDict, cast
@@ -39,7 +40,7 @@ RESULTS_ROOT = output_path(ROOT / "results")
 
 from optimization.response.pipeline.sampler import sample  # noqa: E402
 
-DEFAULT_DOE_CONFIG = ROOT / "response/configs/_doe_config.yaml"
+DEFAULT_DOE_CONFIG = active_doe_config()
 DEFAULT_STANDARD_INPUTS = (
     BUILD_ROOT / "StandardSens/standard_sensitivity_inputs.csv"
 )
