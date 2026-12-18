@@ -12,10 +12,16 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import root_scalar
 
-from engines.kinpy.kinematics import CornerKinematics, CornerPointSet
+from engines.kinpy.corner_solver import CornerSolution
+from engines.kinpy.kinematics import CornerKinematics, CornerPointSet, corner_point_set
 
 
 FloatArray = NDArray[np.float64]
+
+# Anchor spacing for Newton guesses. Finer anchors save little: two Jacobians per solve is the floor.
+_ANCHOR_JOUNCE_STEP_M = 0.0025
+_ANCHOR_RACK_STEP_M = 0.001
+
 KinematicsMode = Literal["lookup", "nonlinear"]
 
 
@@ -264,26 +270,19 @@ class DoubleWishboneKinematicLookup:
 class NonlinearDoubleWishboneKinematics:
     """Solve the rigid suspension constraints inside every dynamics evaluation.
 
-    This backend is intentionally expensive.  It is useful as a correlation
-    oracle for lookup-grid selection and for short, high-accuracy transients.
-    The centered jounce perturbation is required to recover the reciprocal
-    instant-link slopes used by the force balance.
+    Each corner is one Newton solve on an exact Jacobian. The guess is
+    predicted from a cached cold solve at the nearest anchor on a fixed jounce
+    and rack grid, so results do not depend on call order. The same Jacobian
+    gives the contact-patch tangent, and so the reciprocal instant-link slopes
+    used by the force balance, without extra solves.
     """
 
     mode: KinematicsMode = "nonlinear"
 
-    def __init__(
-        self,
-        vehicle: Mapping[str, Any],
-        *,
-        derivative_step_m: float = 1e-4,
-    ) -> None:
-        if derivative_step_m <= 0.0 or not np.isfinite(derivative_step_m):
-            raise ValueError("derivative_step_m must be finite and positive.")
+    def __init__(self, vehicle: Mapping[str, Any]) -> None:
         data = dict(vehicle)
         self.front = CornerKinematics.from_vehicle(data, "front")
         self.rear = CornerKinematics.from_vehicle(data, "rear")
-        self.derivative_step_m = float(derivative_step_m)
 
     def at(self, jounce_m: ArrayLike, rack_displacement_m: float = 0.0) -> VehicleKinematicState:
         """Evaluate corner geometry at individual travel and shared front rack input.
@@ -355,15 +354,34 @@ class NonlinearDoubleWishboneKinematics:
         self, axle: Literal["front", "rear"], jounce_m: float, rack_displacement_m: float = 0.0,
     ) -> AxleKinematicState:
         corner = self.front if axle == "front" else self.rear
-        step = self.derivative_step_m
-        _, points, _ = corner.solve_jounce(jounce_m, np.zeros(3), rack_displacement_m=rack_displacement_m)
-        _, below, _ = corner.solve_jounce(jounce_m - step, np.zeros(3), rack_displacement_m=rack_displacement_m)
-        _, above, _ = corner.solve_jounce(jounce_m + step, np.zeros(3), rack_displacement_m=rack_displacement_m)
-        tangent = (
-            np.asarray(above.contact_patch, dtype=float)
-            - np.asarray(below.contact_patch, dtype=float)
-        ) / (2.0 * step)
-        return _state_from_solution(corner, points, tangent)
+        try:
+            guess = self._seed(axle, jounce_m, rack_displacement_m)
+            solved = corner.solver.solve(jounce_m, rack_displacement_m, guess)
+        except ValueError:
+            # A cold start from the static pose is the reference branch.
+            solved = corner.solver.solve(jounce_m, rack_displacement_m, (0.0, 0.0, 0.0))
+        return _state_from_solution(corner, corner_point_set(solved), solved.contact_patch_tangent)
+
+    def _seed(self, axle: Literal["front", "rear"], jounce_m: float, rack_m: float) -> FloatArray:
+        """Predict rotations from the nearest anchor solve.
+
+        The guess depends only on the inputs, never on earlier calls, so a
+        result does not change with call order or between processes.
+        """
+        jounce_index = round(jounce_m / _ANCHOR_JOUNCE_STEP_M)
+        rack_index = round(rack_m / _ANCHOR_RACK_STEP_M)
+        anchor = self._anchor(axle, jounce_index, rack_index)
+        return anchor.rotations + anchor.rotation_rates @ (
+            jounce_m - jounce_index * _ANCHOR_JOUNCE_STEP_M,
+            rack_m - rack_index * _ANCHOR_RACK_STEP_M,
+        )
+
+    @lru_cache(maxsize=4096)
+    def _anchor(self, axle: Literal["front", "rear"], jounce_index: int, rack_index: int) -> CornerSolution:
+        corner = self.front if axle == "front" else self.rear
+        return corner.solver.solve(
+            jounce_index * _ANCHOR_JOUNCE_STEP_M, rack_index * _ANCHOR_RACK_STEP_M, (0.0, 0.0, 0.0),
+        )
 
 
 class _SteeredCornerLookup:
@@ -512,7 +530,6 @@ def create_kinematics(
     mode: KinematicsMode = "lookup",
     travel_limit_m: float = 0.06,
     sample_count: int = 49,
-    derivative_step_m: float = 1e-4,
 ) -> VehicleKinematics:
     """Build a selectable lookup or in-loop nonlinear evaluator."""
 
@@ -523,10 +540,7 @@ def create_kinematics(
             sample_count=sample_count,
         )
     if mode == "nonlinear":
-        return NonlinearDoubleWishboneKinematics(
-            vehicle,
-            derivative_step_m=derivative_step_m,
-        )
+        return NonlinearDoubleWishboneKinematics(vehicle)
     raise ValueError(f"Unsupported kinematics mode: {mode!r}")
 
 

@@ -6,6 +6,7 @@ import math
 from typing import Any
 
 import numpy as np
+from engines.kinpy.corner_solver import CornerSolution, CornerSolver
 from engines.kinpy.suspension_model.suspension_elements._1_elements.node import Node
 from engines.kinpy.suspension_model.suspension_elements._1_elements.link import Link
 from engines.kinpy.suspension_model.suspension_elements._2_elements.tire import Tire
@@ -212,6 +213,19 @@ class CornerPointSet:
     tire_front: Any
 
 
+def corner_point_set(solved: CornerSolution) -> CornerPointSet:
+    """Return the hardpoints of a solved corner as a ``CornerPointSet``."""
+    contact, wheel_center, tire_front, tie_o = solved.points
+    return CornerPointSet(
+        lower_o=solved.lower_o,
+        upper_o=solved.upper_o,
+        tie_o=tie_o,
+        wheel_center=wheel_center,
+        contact_patch=contact,
+        tire_front=tire_front,
+    )
+
+
 @dataclass
 class CornerKinematics:
     axle: str
@@ -366,6 +380,7 @@ class CornerKinematics:
         -------
         QuarterCar
             Original KinPy elements assembled from the vehicle hardpoints.
+            ``solve_jounce`` uses ``solver``, which solves the same constraints.
         """
         def wishbone(fore: Any, aft: Any, outboard: Any) -> Wishbone:
             pickup = Node(position=outboard)
@@ -384,6 +399,29 @@ class CornerKinematics:
             lower_wishbone=wishbone(self.lower_fore_i, self.lower_aft_i, self.lower_o_initial),
             upper_wishbone=wishbone(self.upper_fore_i, self.upper_aft_i, self.upper_o_initial),
             tie_rod=Link(Node(position=self.rack_pickup_initial), Node(position=self.tie_o_initial)),
+        )
+
+    @cached_property
+    def solver(self) -> CornerSolver:
+        """## Corner Solver
+
+        Returns
+        -------
+        CornerSolver
+            Flat solver for the ``QuarterCar`` constraints, with an exact Jacobian.
+        """
+        return CornerSolver(
+            lower_fore_i=self.lower_fore_i,
+            lower_aft_i=self.lower_aft_i,
+            upper_fore_i=self.upper_fore_i,
+            upper_aft_i=self.upper_aft_i,
+            lower_o=self.lower_o_initial,
+            upper_o=self.upper_o_initial,
+            tie_i=self.rack_pickup_initial,
+            tie_o=self.tie_o_initial,
+            contact_patch=self.contact_patch_initial,
+            wheel_center=self.wheel_center_initial,
+            tire_front=self.tire_front_initial,
         )
 
     def solve_jounce(
@@ -405,16 +443,8 @@ class CornerKinematics:
         tuple
             KinPy rotations, an independent snapshot of the points, and residual norm.
         """
-        corner = self.quarter_car
-        solution, residual = corner.solve_position(jounce_m, rack_displacement_m, guess)
-        return solution, CornerPointSet(
-            lower_o=np.array(corner.lower_wishbone.fore_link.outboard_node.position, copy=True),
-            upper_o=np.array(corner.upper_wishbone.fore_link.outboard_node.position, copy=True),
-            tie_o=np.array(corner.tie_rod.outboard_node.position, copy=True),
-            wheel_center=np.array(corner.tire.center_node.position, copy=True),
-            contact_patch=np.array(corner.tire.contact_patch.position, copy=True),
-            tire_front=np.array(corner.tire.front_node.position, copy=True),
-        ), residual
+        solved = self.solver.solve(float(jounce_m), float(rack_displacement_m), guess)
+        return solved.rotations, corner_point_set(solved), solved.residual_norm
 
     def curve_values(self, point_set: CornerPointSet, solution: Any, residual_norm: float) -> dict[str, float | None]:
         radial = point_set.wheel_center - point_set.contact_patch
@@ -649,11 +679,11 @@ class CornerKinematics:
 
     @property
     def lower_axis(self) -> Any:
-        return np.asarray(self.quarter_car.lower_wishbone.direction)
+        return np.asarray(self.solver.lower_axis)
 
     @property
     def upper_axis(self) -> Any:
-        return np.asarray(self.quarter_car.upper_wishbone.direction)
+        return np.asarray(self.solver.upper_axis)
 
 
 def kinematic_curves_payload(
