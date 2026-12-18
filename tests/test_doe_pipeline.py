@@ -89,6 +89,28 @@ def test_generated_config_uses_posix_separators(doe_config: Path) -> None:
     assert "/" in cfg["architecture"]["template"]
 
 
+def test_checked_in_config_writes_its_paths_relative_to_its_folder() -> None:
+    """The committed config names its inputs as the generator would write them.
+
+    The drift check compares resolved paths, so it accepts any spelling that
+    points at the same file. This check pins the spelling: POSIX paths relative
+    to the config's folder (the record) and to its parent (the template and
+    source). An absolute path or a native separator would work on one machine
+    only.
+    """
+    committed_dir = generate_configs.DOE_CONFIG.parent
+    cfg = yaml.safe_load(generate_configs.DOE_CONFIG.read_text())
+    resolved = _resolved(cfg, committed_dir)
+
+    assert cfg["baseline_mo"] == generate_configs._relpath_posix(
+        Path(resolved["baseline_mo"]), committed_dir
+    )
+    for key in ("template", "source"):
+        assert cfg["architecture"][key] == generate_configs._relpath_posix(
+            Path(resolved["architecture"][key]), committed_dir.parent
+        )
+
+
 def test_checked_in_config_matches_regeneration(doe_config: Path) -> None:
     """The committed _doe_config.yaml should not drift from its source.
 

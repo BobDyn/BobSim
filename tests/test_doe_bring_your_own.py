@@ -7,7 +7,9 @@ checkout. Without the env, everything stays as committed.
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -17,7 +19,14 @@ from common.vehicle_io import OUTPUT_ENV, VEHICLE_ENV, load_yaml, repo_root, rep
 pytest.importorskip("scipy", reason="DOE sampling requires scipy")
 
 from app.modelica_generator import stage_modelica_stack  # noqa: E402
-from optimization.response.pipeline import active_inputs, compiler, generate_configs, generator  # noqa: E402
+from optimization.response.pipeline import (  # noqa: E402
+    _pipeline_hash,
+    active_inputs,
+    build_pipeline,
+    compiler,
+    generate_configs,
+    generator,
+)
 from optimization.response.pipeline.orchestration import ARCHITECTURE_CONFIG, COMPILER_CONFIG  # noqa: E402
 from optimization.response.pipeline.sampler import sample  # noqa: E402
 
@@ -93,6 +102,14 @@ def test_checked_in_car_builds_against_the_pinned_boblib() -> None:
     assert active_inputs.active_boblib_root(PINNED) == PINNED
 
 
+def test_staged_boblib_without_an_outside_car_is_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The checked-in car's sweep config is committed and must name the pinned record.
+    monkeypatch.setenv(active_inputs.BOBLIB_ENV, str(tmp_path / "stray/BobLib"))
+    assert active_inputs.active_boblib_root(PINNED) == PINNED
+
+
 def test_sweep_samples_and_writes_the_outside_car(
     staged: Path, outside_car: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -144,6 +161,38 @@ def test_compiler_builds_the_variants_against_the_staged_boblib(
     assert seen["boblib"] == staged / "package.mo"
 
 
+def test_build_pipeline_builds_the_variants_against_the_staged_boblib(
+    staged: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # opt-standard and opt-refined compile through build_all, not compile_all.
+    seen: dict[str, Path] = {}
+
+    def stop(population_dir, doe_config, compiler_config, boblib_path, *args):
+        seen["boblib"] = boblib_path
+        raise RuntimeError("stop before omc")
+
+    monkeypatch.setattr(build_pipeline, "check_pipeline_hash", stop)
+    with pytest.raises(RuntimeError, match="stop before omc"):
+        build_pipeline.build_all(tmp_path / "population", COMPILER_CONFIG)
+    assert seen["boblib"] == staged / "package.mo"
+
+
+def test_staged_boblib_hash_follows_its_files_not_the_checkout_commit(
+    staged: Path, tmp_path: Path
+) -> None:
+    # The output folder may sit inside a git checkout (lhre puts it under its
+    # own repo). git rev-parse in the staged copy would then answer with that
+    # repo's commit, so every unrelated commit would mark the sweep stale.
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", str(tmp_path)]
+    try:
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "outer"], check=True)
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("git is unavailable")
+    package = staged / "package.mo"
+    assert _pipeline_hash._boblib_sha(package) == _pipeline_hash._hash_file(package)
+
+
 def test_variant_store_sweeps_the_outside_car(staged: Path, tmp_path: Path) -> None:
     from optimization.response.pipeline.variants import VariantStore
 
@@ -164,3 +213,31 @@ def test_variant_store_resolves_the_checked_in_car_from_its_own_folder(tmp_path:
     assert Path(store.doe_config["baseline_mo"]) == PINNED / "Records/VehicleDefn" / f"{CHECKED_IN_RECORD}.mo"
     assert Path(store.doe_config["architecture"]["template"]) == repo_vehicle_yaml_path().resolve()
 
+
+
+# --- The refined sweep config ------------------------------------------------
+
+
+def test_refined_config_keeps_every_file_reference_working(tmp_path: Path) -> None:
+    from optimization.response.pipeline.refined_response_surface import rebase_path_field
+
+    base = tmp_path / "configs/_doe_config.yaml"
+    refined = tmp_path / "Build/refined/deeper/_doe_config.yaml"
+    config: dict[str, Any] = {
+        "baseline_mo": "../records/Car.mo",
+        "architecture": {"template": "car/vehicle.yml", "source": "car/vehicle.yml"},
+    }
+    for field, from_parent in (
+        ("baseline_mo", False),
+        ("architecture.template", True),
+        ("architecture.source", True),
+    ):
+        rebase_path_field(
+            config, field, source_config_path=base, target_config_path=refined, from_parent=from_parent
+        )
+
+    assert (refined.parent / config["baseline_mo"]).resolve() == (tmp_path / "records/Car.mo").resolve()
+    for key in ("template", "source"):
+        value = config["architecture"][key]
+        assert "\\" not in value
+        assert (refined.parent.parent / value).resolve() == (tmp_path / "car/vehicle.yml").resolve()

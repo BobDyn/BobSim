@@ -22,8 +22,8 @@ from typing import Any
 import yaml
 
 from optimization.response.pipeline._pipeline_hash import check_pipeline_hash
-from optimization.response.pipeline.active_inputs import active_boblib_package
 from optimization.response.pipeline.compiler import (
+    boblib_package,
     PIPELINE_TOOLING_INPUTS,
     compile_all,
     find_exe,
@@ -65,9 +65,7 @@ class VariantStore:
 
         compiler_cfg = load_compiler_config(COMPILER_CONFIG)
         self.standard_cfg: dict[str, Any] = compiler_cfg["standards"][BUILD_STANDARD]
-        self._boblib_path = active_boblib_package(
-            (COMPILER_CONFIG.resolve().parent / compiler_cfg["boblib_path"]).resolve()
-        )
+        self._boblib_path = boblib_package(COMPILER_CONFIG, compiler_cfg)
 
         # A cache must never outlive the inputs it was built from.
         self.was_reset = self.variants_dir.exists() and self._inputs_changed()

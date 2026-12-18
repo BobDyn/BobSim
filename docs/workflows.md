@@ -129,7 +129,10 @@ make standard-eval-all BOBSIM_VEHICLE=/path/to/vehicle.yml BOBSIM_OUT=/path/to/o
   `opt-search`) sweeps the car in `BOBSIM_VEHICLE`. It samples and compiles
   that car's record from the staged BobLib copy. It uses `BOBSIM_BOBLIB` when
   set, and otherwise stages the copy itself
-  (`optimization/response/pipeline/active_inputs.py`).
+  (`optimization/response/pipeline/active_inputs.py`). Without
+  `BOBSIM_VEHICLE` it ignores `BOBSIM_BOBLIB` and uses the pinned BobLib.
+  `opt-solve` and `opt-trade` write their own config under
+  `optimization/Build/StandardSens/solve/` and `.../trade/`.
 - With `BOBSIM_VEHICLE` or `BOBSIM_OUT` set, the sweep config is
   `optimization/Build/_doe_config.yaml`, under `BOBSIM_OUT` when it is set.
   Only a run of the checked-in car into this checkout writes the committed

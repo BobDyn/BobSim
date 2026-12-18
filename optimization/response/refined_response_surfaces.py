@@ -120,12 +120,18 @@ def run() -> None:
         grid_levels=args.grid_levels,
         top_k=args.top_k,
     )
-    rebase_path_field(
-        refined_config,
-        "baseline_mo",
-        source_config_path=args.base_doe_config,
-        target_config_path=args.refined_config,
-    )
+    for field, from_parent in (
+        ("baseline_mo", False),
+        ("architecture.template", True),
+        ("architecture.source", True),
+    ):
+        rebase_path_field(
+            refined_config,
+            field,
+            source_config_path=args.base_doe_config,
+            target_config_path=args.refined_config,
+            from_parent=from_parent,
+        )
     config_changed = write_yaml_if_changed(args.refined_config, refined_config)
     if config_changed:
         clean_population(args.population_dir)

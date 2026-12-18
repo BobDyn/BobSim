@@ -124,6 +124,17 @@ def _native_cflags() -> str:
     return "-O3 -march=native -mtune=native"
 
 
+def boblib_package(compiler_config_path: Path, cfg: dict) -> Path:
+    """``package.mo`` that every variant compiles against.
+
+    The compiler config names the pinned package. An outside car
+    (``BOBSIM_VEHICLE``) compiles against its staged copy instead, which holds
+    its records and its standard models (see ``active_inputs``).
+    """
+    pinned = (compiler_config_path.resolve().parent / cfg["boblib_path"]).resolve()
+    return active_boblib_package(pinned)
+
+
 def generate_mos(
         variant_mo: Path,
         build_dir: Path,
@@ -278,8 +289,7 @@ def compile_all(
         standards = {name: standards[name] for name in only_standards}
     max_workers: int = cfg.get("max_workers", 2)
 
-    config_dir = compiler_config_path.resolve().parent
-    boblib_path = active_boblib_package((config_dir / cfg["boblib_path"]).resolve())
+    boblib_path = boblib_package(compiler_config_path, cfg)
 
     if not boblib_path.exists():
         raise FileNotFoundError(

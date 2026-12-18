@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Iterable
 from copy import deepcopy
 import fnmatch
-import os
 from common.vehicle_io import output_path, repo_root
 from optimization.response.pipeline.active_inputs import active_doe_config
 from pathlib import Path
@@ -16,6 +15,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from optimization.response.pipeline.generate_configs import _relpath_posix
 from optimization.response.pipeline.generator import generate_variants
 from optimization.response.pipeline.sampler import sample
 
@@ -92,15 +92,35 @@ def rebase_path_field(
     *,
     source_config_path: Path,
     target_config_path: Path,
+    from_parent: bool = False,
 ) -> None:
-    if field not in config:
+    """Rewrite a file reference so it still works from the target config.
+
+    Parameters
+    ----------
+    config : dict
+        The config to change in place.
+    field : str
+        The key, or a dotted key such as ``architecture.template``.
+    source_config_path, target_config_path : Path
+        The config the value was written for, and the config it moves to.
+    from_parent : bool
+        True for a value that is relative to the parent of the config's folder.
+        ``build_doe_config`` writes the template and source that way.
+    """
+    *parents, key = field.split(".")
+    for name in parents:
+        config = config.get(name) or {}
+    if key not in config:
         return
 
     source_dir = source_config_path.resolve().parent
     target_dir = target_config_path.resolve().parent
-    source_value = Path(str(config[field]))
+    if from_parent:
+        source_dir, target_dir = source_dir.parent, target_dir.parent
+    source_value = Path(str(config[key]))
     resolved = source_value if source_value.is_absolute() else source_dir / source_value
-    config[field] = os.path.relpath(resolved.resolve(), target_dir)
+    config[key] = _relpath_posix(resolved.resolve(), target_dir)
 
 
 def metric_column(

@@ -51,15 +51,21 @@ def active_boblib_root(pinned_root: Path) -> Path:
     Returns
     -------
     Path
-        ``BOBSIM_BOBLIB`` when set. For an outside car without it, the staged
-        copy that holds that car's records, staged now if it is missing or
-        stale. Otherwise ``pinned_root``.
+        ``pinned_root`` for the checked-in car. For an outside car,
+        ``BOBSIM_BOBLIB`` when set, otherwise the staged copy that holds that
+        car's records, staged now if it is missing or stale.
+
+    Notes
+    -----
+    ``BOBSIM_BOBLIB`` without ``BOBSIM_VEHICLE`` is ignored. The sweep config
+    of the checked-in car is the committed one, and it must name the pinned
+    record.
     """
+    if not external_vehicle():
+        return pinned_root
     staged = os.environ.get(BOBLIB_ENV, "").strip()
     if staged:
         return Path(staged).expanduser().resolve()
-    if not external_vehicle():
-        return pinned_root
     return _stage_outside_car(str(vehicle_yaml_path()), str(output_path(STAGED_BOBLIB)))
 
 
