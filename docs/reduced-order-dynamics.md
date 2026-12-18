@@ -68,6 +68,23 @@ against each corner's active fit.
 - Capability limited by: motor/VCU peak torque, FSAE motoring-power limit, peak power, rpm ceiling
 - Competition limit (80 kW) ≠ hardware rating (124 kW)
 
+**Driver inputs (pedals):** the plant integrates wheel torques (`ModelInputs`).
+Drivers, lap controllers and maneuver cases give `PedalInputs` (steering,
+accelerator pedal, brake pedal). `PedalMap` in `engines/dynpy/pedals.py`
+resolves them with the law of `BobLib.Controllers.VCU`, so the same commands
+drive DynPy and BobLib's `VehicleFMI`:
+
+- Accelerator: pedal × `pVCU.tau_max` × final drive at the driven axle. The
+  motor, power, gear and rpm limits then saturate that demand.
+- Brake: pedal × `pVCU.mechanicalBrakeTorqueLimit` (1500 N m when `vehicle.yml`
+  does not set it, the BobLib record default), split by `brake.front_bias`.
+- Regenerative braking is off, as in the BobLib default VCU.
+- A pedal-driven run adds `acceleratorPedalCommand` and `brakePedalCommand` to
+  its signals. `Vehicle.pedal_map.pedals_for_wheel_torques` gives the pedals of
+  a QSS trim.
+
+QSS trims and the GGV still solve for wheel torque. A trim has no driver.
+
 **Power limiting (event studies):** Use `Vehicle.with_power_limit()` to cap capability without modifying `vehicle.yml`. Endurance default is 32 kW constant cap (energy-budget proxy, not thermal model).
 
 The 10/14DOF QSS constraints retain wheel inertia. A prescribed vehicle
@@ -309,7 +326,9 @@ It writes common-axis 3/6/10/14DOF overlays under
 may contain `step_steer.csv`, `slalom.csv`, `brake_in_turn.csv`, and
 `four_wheel_bump.csv`. Each available BobLib CSV is drawn as `MBD (BobLib)`, a
 reduced-minus-MBD residual page is added, and RMSE/normalized RMSE/max error/
-bias are written to JSON.
+bias are written to JSON. Each case holds the trim pedals and `brake_in_turn`
+ramps to a 20% brake pedal, so the same steering and pedal commands can drive
+`VehicleFMI` for the reference CSV.
 
 The cases are intentionally not redundant:
 
@@ -350,8 +369,9 @@ transient lap for 3/6/10/14DOF. Inspect the generated figures under
   wheel rotation with `J*omega_dot = torque + My - Fx*radius`. The chassis
   moment balance excludes torque accelerating wheel spin. Wheel gyroscopic
   coupling and steering inertia remain outside the reduced model.
-- The powertrain is represented by wheel torque in the transient equations;
-  the GGV and lap-controller power cap remains an outer feasibility constraint.
+- The powertrain is represented by wheel torque in the transient equations.
+  The pedal map is static: it has no motor, inverter or brake-line dynamics.
+  The GGV power cap remains an outer feasibility constraint.
 - The 32 kW endurance setting is a constant event cap, not an accumulator-energy
   or motor/inverter thermal state. A defensible endurance study must add those
   histories or treat the cap as a sensitivity case.

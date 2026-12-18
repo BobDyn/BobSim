@@ -14,7 +14,8 @@ import pandas as pd
 
 from engines.dynpy import (
     DOFModel,
-    ModelInputs,
+    PedalInputs,
+    PedalMap,
     TransientResult,
     Vehicle,
     compare_transient_signals,
@@ -91,6 +92,7 @@ def run_step_steer(
     trim_torques = np.asarray(initial_trim.inputs.wheel_torques_nm)
     parameters = vehicle.parameters
     radii = np.asarray(parameters.wheel_radius_m)
+    pedal_map = PedalMap.from_parameters(parameters)
     trim_force = float(np.sum(trim_torques / radii))
 
     def speed(state: np.ndarray[Any, Any]) -> float:
@@ -101,26 +103,21 @@ def run_step_steer(
         current_speed = speed(state)
         error = speed_mps - current_speed
         requested = trim_force + parameters.mass_kg * (5.0 * error + 10.0 * integral[0])
-        limit = min(parameters.peak_drive_force_n, parameters.peak_drive_power_w / max(current_speed, 1.0))
-        if getattr(parameters, "drive_envelope", None) is not None:
-            limit = min(limit, parameters.drive_envelope.force(current_speed))
-        if current_speed > parameters.maximum_drive_speed_mps:
-            limit = 0.0
+        limit = pedal_map.drive_force_limit_n(current_speed)
         return error, requested, min(requested, limit)
 
     def integral_derivative(_time: float, state: np.ndarray[Any, Any], integral: np.ndarray[Any, Any]):
         error, requested, applied = demand(state, integral)
         return np.array([0.0 if requested > applied and error > 0.0 else error])
 
-    def controls(time_s: float, state: np.ndarray[Any, Any], integral: np.ndarray[Any, Any]) -> ModelInputs:
+    def controls(time_s: float, state: np.ndarray[Any, Any], integral: np.ndarray[Any, Any]) -> PedalInputs:
         fraction = np.clip((time_s - step_time_s) / max(rise_time_s, 1e-9), 0.0, 1.0)
         _, _, force = demand(state, integral)
-        front = parameters.drive_distribution_front if force >= 0.0 else parameters.brake_distribution_front
-        distribution = np.array([front, front, 1.0 - front, 1.0 - front]) / 2.0
-        torques = force * distribution * radii
-        return ModelInputs(
+        accelerator, brake = pedal_map.pedals_for_force(force)
+        return PedalInputs(
             steering_rad=float(steering_input(time_s) if steering_input else fraction * target_steer),
-            wheel_torques_nm=tuple(torques),
+            accelerator_pedal=accelerator,
+            brake_pedal=brake,
         )
 
     time = np.arange(0.0, stop_time_s + 0.5 * sample_period_s, sample_period_s)
