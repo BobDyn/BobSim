@@ -155,3 +155,22 @@ def test_worker_snapshots_external_tires_and_confines_outputs(tmp_path, monkeypa
     assert not (root / 'vehicle.yml').exists()
     with pytest.raises(ValueError, match='outputs must stay inside'):
         study_workers.stage(vehicle, {**analysis, 'config_text': 'report:\n  output_path: ../../shared.pdf\n'})
+
+
+@pytest.mark.parametrize('cpus, workers', [(2, 2), (4, 3), (8, 6), (16, 8)])
+def test_cpu_reserve_scales_down_on_small_hosts(monkeypatch, cpus, workers):
+    monkeypatch.setattr(compute_budget, 'available_cpus', lambda: cpus)
+    monkeypatch.setattr(compute_budget, 'available_memory', lambda: 64 * compute_budget.GIB)
+    monkeypatch.delenv('BOBSIM_RESERVED_CPUS', raising=False)
+    monkeypatch.setenv('BOBSIM_MAX_WORKERS', '8')
+    assert compute_budget.worker_budget(100)['workers'] == workers
+
+
+def test_cpu_reserve_override(monkeypatch):
+    monkeypatch.setattr(compute_budget, 'available_cpus', lambda: 4)
+    monkeypatch.setattr(compute_budget, 'available_memory', lambda: 64 * compute_budget.GIB)
+    monkeypatch.setenv('BOBSIM_MAX_WORKERS', '8')
+    monkeypatch.setenv('BOBSIM_RESERVED_CPUS', '0')
+    assert compute_budget.worker_budget(100)['workers'] == 4
+    monkeypatch.setenv('BOBSIM_RESERVED_CPUS', '10')
+    assert compute_budget.worker_budget(100)['workers'] == 1

@@ -906,8 +906,10 @@ parsing, and legacy YAML uses the same safe compiled parser as vehicle loading.
 ### Local compute budget
 
 `common/compute_budget.py` sizes worker pools from the available CPU affinity and
-free RAM, including Linux cgroup v2 limits. It reserves two CPU threads and 2 GiB
-for the UI and other applications. Study cases budget 1.5 GiB each, with a default
+free RAM, including Linux cgroup v2 limits. It reserves 2 GiB and up to two CPU
+threads for the UI and other applications. The CPU reserve is at most a quarter
+of the host, so a 4-thread CI runner keeps 3 workers. `BOBSIM_RESERVED_CPUS`
+sets the reserve, for example 0 on a CI runner. Study cases budget 1.5 GiB each, with a default
 ceiling of eight workers; isolated axle probes budget 512 MiB each. Unknown memory
 capacity falls back to one worker. `BOBSIM_MAX_WORKERS` can lower the ceiling.
 These are conservative admission estimates, not enforced OS memory limits.
