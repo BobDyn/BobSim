@@ -8,7 +8,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from engines.dynpy import (
-    ModelInputs,
+    PedalInputs,
+    PedalMap,
     TransientResult,
     VehicleDynamicsSystem,
     simulate_transient,
@@ -98,7 +99,9 @@ def simulate_transient_lap(
         initial_steering_rad=float(trim.inputs.steering_rad),
     )
 
-    def controls(_time_s: float, state: FloatArray) -> ModelInputs:
+    pedal_map = PedalMap.from_parameters(model.parameters)
+
+    def controls(_time_s: float, state: FloatArray) -> PedalInputs:
         x_m, y_m = float(state[0]), float(state[1])
         station = line.project_station_m(x_m, y_m)
         preview_station = station + lookahead_m
@@ -130,38 +133,11 @@ def simulate_transient_lap(
         )
         dynamic_pressure = 0.5 * model.parameters.rho_air_kg_m3 * speed**2
         drag = dynamic_pressure * model.parameters.cd_area_m2
-        requested_force = model.parameters.mass_kg * acceleration + drag
-        if requested_force >= 0.0:
-            if speed > model.parameters.maximum_drive_speed_mps:
-                drive_force_limit = 0.0
-            else:
-                drive_force_limit = min(
-                    model.parameters.peak_drive_force_n,
-                    model.parameters.peak_drive_power_w / max(speed, 1.0),
-                )
-            if getattr(model.parameters, "drive_envelope", None) is not None:
-                drive_force_limit = min(drive_force_limit, model.parameters.drive_envelope.force(speed))
-            total_force = min(requested_force, drive_force_limit)
-        else:
-            total_force = requested_force
-        front_fraction = (
-            model.parameters.drive_distribution_front
-            if total_force >= 0.0
-            else model.parameters.brake_distribution_front
+        # The driver asks for a force. The pedal map applies the drive limits.
+        accelerator, brake = pedal_map.pedals_for_force(
+            model.parameters.mass_kg * acceleration + drag, speed
         )
-        wheel_forces = total_force * np.array(
-            [
-                front_fraction / 2.0,
-                front_fraction / 2.0,
-                (1.0 - front_fraction) / 2.0,
-                (1.0 - front_fraction) / 2.0,
-            ]
-        )
-        torques = wheel_forces * np.asarray(model.parameters.wheel_radius_m)
-        return ModelInputs(
-            steering_rad=steering,
-            wheel_torques_nm=tuple(float(value) for value in torques),  # type: ignore[arg-type]
-        )
+        return PedalInputs(steering_rad=steering, accelerator_pedal=accelerator, brake_pedal=brake)
 
     evaluation_time = np.arange(0.0, horizon + 0.5 * sample_period_s, sample_period_s)
     transient = simulate_transient(

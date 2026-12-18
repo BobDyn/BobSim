@@ -13,7 +13,7 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Mapping, cast
+from typing import Any, Callable, Mapping
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("MPLCONFIGDIR", "temp/matplotlib")
@@ -23,7 +23,7 @@ import pandas as pd
 
 from engines.dynpy import (
     DOFModel,
-    ModelInputs,
+    PedalInputs,
     TransientResult,
     Vehicle,
     compare_transient_signals,
@@ -33,7 +33,8 @@ from common.vehicle_io import repo_root
 
 
 FloatArray = np.ndarray[Any, np.dtype[np.float64]]
-ControlLaw = Callable[[float, FloatArray], ModelInputs]
+ControlLaw = Callable[[float, FloatArray], PedalInputs]
+TrimPedals = tuple[float, float]
 MODEL_DOFS: tuple[DOFModel, ...] = (3, 6, 10, 14)
 COMMON_SIGNALS = (
     "velX",
@@ -58,7 +59,7 @@ class ManeuverCase:
     speed_mps: float
     stop_time_s: float
     sample_period_s: float
-    controls: Callable[[tuple[float, float, float, float], float], ControlLaw]
+    controls: Callable[[TrimPedals, float], ControlLaw]
 
 
 def default_cases() -> tuple[ManeuverCase, ...]:
@@ -85,7 +86,7 @@ def default_cases() -> tuple[ManeuverCase, ...]:
         ),
         ManeuverCase(
             name="brake_in_turn",
-            description="2 deg steer followed by 80 Nm/corner braking at 15 m/s",
+            description="2 deg steer followed by a 20% brake pedal at 15 m/s",
             exposes="combined slip, pitch transfer, and wheel rotational dynamics",
             speed_mps=15.0,
             stop_time_s=4.0,
@@ -137,7 +138,11 @@ def run_fidelity_suite(
                 raise RuntimeError(
                     f"Could not initialize {dof}DOF {case.name}: {trim.message}"
                 )
-            controls = case.controls(trim.inputs.wheel_torques_nm, parameters.wheelbase_m)
+            # Pedals let the same case drive BobLib's VehicleFMI for the MBD reference.
+            controls = case.controls(
+                vehicle.pedal_map.pedals_for_wheel_torques(trim.inputs.wheel_torques_nm, case.speed_mps),
+                parameters.wheelbase_m,
+            )
             time = np.arange(
                 0.0,
                 case.stop_time_s + 0.5 * case.sample_period_s,
@@ -192,56 +197,57 @@ def run_fidelity_suite(
 
 
 def _step_steer_controls(
-    trim_torques: tuple[float, float, float, float],
+    trim_pedals: TrimPedals,
     wheelbase_m: float,
 ) -> ControlLaw:
     del wheelbase_m
 
-    def controls(time_s: float, _state: FloatArray) -> ModelInputs:
+    def controls(time_s: float, _state: FloatArray) -> PedalInputs:
         fraction = np.clip((time_s - 1.0) / 0.02, 0.0, 1.0)
-        return ModelInputs(
+        return PedalInputs(
             steering_rad=float(fraction * np.deg2rad(5.0)),
-            wheel_torques_nm=trim_torques,
+            accelerator_pedal=trim_pedals[0],
+            brake_pedal=trim_pedals[1],
         )
 
     return controls
 
 
 def _slalom_controls(
-    trim_torques: tuple[float, float, float, float],
+    trim_pedals: TrimPedals,
     wheelbase_m: float,
 ) -> ControlLaw:
     del wheelbase_m
 
-    def controls(time_s: float, _state: FloatArray) -> ModelInputs:
+    def controls(time_s: float, _state: FloatArray) -> PedalInputs:
         active_time = max(time_s - 0.75, 0.0)
         ramp = float(np.clip(active_time / 0.25, 0.0, 1.0))
         steering = ramp * np.deg2rad(3.0) * np.sin(2.0 * np.pi * 1.2 * active_time)
-        return ModelInputs(steering_rad=float(steering), wheel_torques_nm=trim_torques)
+        return PedalInputs(steering_rad=float(steering), accelerator_pedal=trim_pedals[0], brake_pedal=trim_pedals[1])
 
     return controls
 
 
 def _brake_in_turn_controls(
-    trim_torques: tuple[float, float, float, float],
+    trim_pedals: TrimPedals,
     wheelbase_m: float,
 ) -> ControlLaw:
     del wheelbase_m
 
-    def controls(time_s: float, _state: FloatArray) -> ModelInputs:
+    def controls(time_s: float, _state: FloatArray) -> PedalInputs:
         steer = np.clip((time_s - 0.5) / 0.1, 0.0, 1.0) * np.deg2rad(2.0)
         brake = np.clip((time_s - 1.5) / 0.1, 0.0, 1.0)
-        torques = (1.0 - brake) * np.asarray(trim_torques) - brake * 80.0
-        return ModelInputs(
+        return PedalInputs(
             steering_rad=float(steer),
-            wheel_torques_nm=cast(tuple[float, float, float, float], tuple(torques)),
+            accelerator_pedal=float((1.0 - brake) * trim_pedals[0]),
+            brake_pedal=float(trim_pedals[1] + brake * (0.2 - trim_pedals[1])),
         )
 
     return controls
 
 
 def _four_wheel_bump_controls(
-    trim_torques: tuple[float, float, float, float],
+    trim_pedals: TrimPedals,
     wheelbase_m: float,
 ) -> ControlLaw:
     speed_mps = 12.0
@@ -256,11 +262,12 @@ def _four_wheel_bump_controls(
         speed = 0.02 * np.pi / duration * np.sin(2.0 * np.pi * phase)
         return float(height), float(speed)
 
-    def controls(time_s: float, _state: FloatArray) -> ModelInputs:
+    def controls(time_s: float, _state: FloatArray) -> PedalInputs:
         front_height, front_speed = pulse(time_s, 1.0)
         rear_height, rear_speed = pulse(time_s, 1.0 + rear_delay)
-        return ModelInputs(
-            wheel_torques_nm=trim_torques,
+        return PedalInputs(
+            accelerator_pedal=trim_pedals[0],
+            brake_pedal=trim_pedals[1],
             road_heights_m=(front_height, front_height, rear_height, rear_height),
             road_vertical_speeds_mps=(front_speed, front_speed, rear_speed, rear_speed),
         )
