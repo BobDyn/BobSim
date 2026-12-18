@@ -80,7 +80,6 @@ DEPLOY_SKIP_CONFLICT_CHECK ?= 0
 DEPLOY_VERSION ?=
 DEPLOY_UPLOAD_RELEASE ?= 0
 DEPLOY_TOOL := common/deploy/deploy.py
-DEPLOY_REQUIREMENTS := common/deploy/requirements.txt
 DEPLOY_ASSET_DIR := common/deploy/assets
 DEPLOY_BUILD_DIR := common/deploy/build
 DEPLOY_DIST_DIR := common/deploy/dist
@@ -318,7 +317,7 @@ deploy: frontend-build
 	@printf '%s\n' 'Deploy output: $(DEPLOY_OUTPUT_DIR)'
 
 deploy-deps:
-	$(PYTHON) -m pip install -r $(DEPLOY_REQUIREMENTS)
+	$(PYTHON) $(DEPLOY_TOOL) --deps-only
 
 deploy-assets:
 	$(PYTHON) $(DEPLOY_TOOL) --assets-only $(DEPLOY_INSTALL_DEPS_ARG)

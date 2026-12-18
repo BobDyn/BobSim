@@ -7,7 +7,7 @@ aren't obvious from the target names.
 
 ```bash
 make init          # git submodule update --init --recursive  ← do not skip
-make docker-build  # OpenModelica + requirements.txt
+make docker-build  # OpenModelica + the packages in uv.lock
 make app           # in Docker, http://127.0.0.1:8765
 ```
 
@@ -26,10 +26,24 @@ Makefile auto-detects context: inside container (`/.dockerenv` exists) targets r
 | Target | Runs on | Needs on host | Needs in container |
 | --- | --- | --- | --- |
 | `make app` | Container (`app` service) or host with `RUN=` | — | Auto-built |
-| `make deploy-*` | Host (not in `RUN`) | `requirements.txt` installed | — |
+| `make deploy-*` | Host (not in `RUN`) | `uv sync --group deploy` | — |
 | `make visual-*` | Container (in `RUN`) | — | Auto-built |
 | `make lint`, `make test`, `make typecheck` | Container (in `RUN`) | — | Auto-built |
 | `make standard-*`, `make envelope-*`, `make opt-*` | Container or host | `omc` on `PATH` (OpenModelica) | Auto-built |
+
+### Python dependencies
+
+`pyproject.toml` lists the packages and `uv.lock` pins every one of them,
+transitive packages included, for Linux, Windows and macOS. The image, CI and
+the release builds all install from the lock with `uv sync --locked`, so they
+get the same versions. `uv sync` also gets the Python version in
+`.python-version` (3.11).
+
+- Native setup: `uv sync` (add `--group deploy` for the desktop bundle).
+- Add or bump a package: `uv add <package>==<version>` or edit
+  `pyproject.toml` and run `uv lock`. Commit both files. `--locked` fails CI
+  and the image build when the lock is stale.
+- Bump packages within their pins: `uv lock --upgrade`.
 
 **Shortcut for native testing:** `make shell` opens a container shell for any workflow.
 
@@ -290,9 +304,8 @@ To generate a platform asset from another machine:
 ```bash
 git fetch --tags
 git checkout v2026.06.27
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt -r common/deploy/requirements.txt
-python common/deploy/deploy.py --release --version 2026.06.27 --upload-release
+uv sync --locked --group deploy
+uv run python common/deploy/deploy.py --release --version 2026.06.27 --upload-release
 ```
 
 Uploading requires the GitHub CLI (`gh`) to be installed and authenticated.

@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 from typing import Iterable
 import zipfile
 
@@ -31,7 +32,6 @@ WORK_ROOT = DEPLOY_ROOT / "build" / "pyinstaller"
 ASSET_ROOT = DEPLOY_ROOT / "assets"
 LOGO_PATH = ROOT / "engines" / "boblib" / "BobLib" / "Resources" / "Images" / "bobdyn.png"
 FALLBACK_LOGO_PATH = ROOT / "common" / "reporting" / "media" / "bob.png"
-DEPLOY_REQUIREMENTS = DEPLOY_ROOT / "requirements.txt"
 
 DATA_PATHS = (
     "vehicle.yml",
@@ -141,10 +141,29 @@ def _has_module(module: str) -> bool:
         return False
 
 
+def _deploy_requirements() -> list[str]:
+    """Return the ``deploy`` dependency group from pyproject.toml.
+
+    Returns
+    -------
+    list of str
+        Requirement specifiers for the desktop bundle.
+    """
+    with (ROOT / "pyproject.toml").open("rb") as handle:
+        groups = tomllib.load(handle).get("dependency-groups", {})
+    requirements = groups.get("deploy")
+    if not requirements:
+        raise SystemExit("pyproject.toml has no `deploy` dependency group.")
+    return list(requirements)
+
+
 def _install_deploy_dependencies() -> None:
-    if not DEPLOY_REQUIREMENTS.is_file():
-        raise SystemExit(f"Missing deploy requirements file: {DEPLOY_REQUIREMENTS}")
-    _run([sys.executable, "-m", "pip", "install", "-r", str(DEPLOY_REQUIREMENTS)])
+    # A uv-made venv has no pip, so prefer uv when it is installed.
+    requirements = _deploy_requirements()
+    if shutil.which("uv"):
+        _run(["uv", "pip", "install", "--python", sys.executable, *requirements])
+    else:
+        _run([sys.executable, "-m", "pip", "install", *requirements])
 
 
 def _ensure_build_dependencies(install_deps: bool) -> None:
@@ -227,7 +246,7 @@ def _is_text_file(path: Path) -> bool:
 
 
 def _iter_conflict_check_files() -> Iterable[Path]:
-    roots = [ROOT / item for item in DATA_PATHS] + [ROOT / "makefile", ROOT / "requirements.txt", ROOT / "README.md"]
+    roots = [ROOT / item for item in DATA_PATHS] + [ROOT / "makefile", ROOT / "pyproject.toml", ROOT / "README.md"]
     seen: set[Path] = set()
     for root in roots:
         if not root.exists():
@@ -742,7 +761,12 @@ def build_release(
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build BobSim desktop deploy artifacts.")
     parser.add_argument("--mode", choices=("onefile", "onedir"), default="onefile")
-    parser.add_argument("--install-deps", action="store_true", help="Install missing deploy dependencies with pip.")
+    parser.add_argument(
+        "--install-deps",
+        action="store_true",
+        help="Install missing deploy dependencies (the pyproject.toml deploy group).",
+    )
+    parser.add_argument("--deps-only", action="store_true", help="Only install the deploy dependencies.")
     parser.add_argument("--assets-only", action="store_true", help="Only generate deploy icon assets.")
     parser.add_argument("--clean", action="store_true", help="Remove generated artifacts and deploy outputs.")
     parser.add_argument("--release", action="store_true", help="Clean, build, and package a release artifact.")
@@ -765,6 +789,9 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+    if args.deps_only:
+        _install_deploy_dependencies()
+        return
     if args.assets_only:
         _ensure_icon_dependencies(args.install_deps)
         generate_icon_assets()
