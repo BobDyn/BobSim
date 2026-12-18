@@ -2,7 +2,7 @@ name: Image
 
 # Publishes the BobSim dev image so `make docker-build`, CI's container job and
 # lhre's FourPost job reuse its layers instead of rebuilding them. The image
-# carries its own layer cache (inline), which is what docker-compose.yml's
+# carries its own layer cache (inline), which is what common/deploy/docker/compose.yml's
 # cache_from reads, so a build with an unchanged Dockerfile is a download.
 
 on:

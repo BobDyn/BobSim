@@ -70,6 +70,12 @@ Standard VehicleSim studies resolve the active `vehicle.yml`
 damper settings at launch. Each simulation case receives its own
 `damper_tables.txt` and `damper_curves.json` under its ignored run directory.
 BobLib reads the named front and rear tables during simulation initialization.
+For independent settings, `shock.damper_by_side` contains both `left` and `right`.
+Each side accepts the same `damper` or `damper_table` mapping as the axle.
+The axle curve remains the embedded fallback. If one axle has side settings,
+the other axle supplies its shared curve to both wheels. These studies require
+a VehicleSim build with corner table support. The fitted Compact suspension
+uses its own damping calibration and rejects runtime curve replacement.
 After one initial build with runtime-table support, changing supported damper
 settings reuses the same executable. No record write, submodule commit, or
 rebuild is needed for a damper-only change. Changes apply to the next study;
@@ -179,3 +185,52 @@ External suspension exports (e.g. Lotus SHARK `.shk`) are typically in **millime
 Unresolved: Z may be the road surface, or it may not, depending on whether reference radii in external files are loaded or unloaded. A SHA-256 digest (`<vehicle>.datum.json` sidecar per axle) records the verdict. If the digest does not match the current geometry, z-dependent output is withheld until someone confirms the frame with the data source.
 
 This is deliberate: better to withhold than to publish silently wrong height-dependent metrics.
+
+## Motor curves and scheduled gearing
+
+The optional motor curve limits torque magnitude in drive and regeneration.
+The horizontal axis is absolute shaft speed in rpm and the vertical axis is
+torque in Nm. Linear interpolation holds the endpoint values outside the
+table. The current and power limits still apply.
+
+The following entries extend the existing `powertrain` mapping. The example
+uses two forward gears and the existing final reduction.
+
+```yaml
+pMotor:
+  useTorqueTable: true
+  torqueTable: [[0, 150], [3000, 120], [6000, 60]]
+pTransmission:
+  gearRatios: [1.2, 1.0]
+  upshiftSpeeds: [12]
+  downshiftSpeeds: [10]
+  initialGear: 1
+  shiftTime: 0.1
+```
+
+Each gear multiplies `pDriveline.finalDriveRatio`. The driven wheel radius
+converts shaft speed to road speed in m/s. The shift thresholds apply at
+each boundary and the ratio approaches its target with a time constant
+of `shiftTime` seconds. The example holds the selected gear between 10 and
+12 m/s. Clutch slip and torque interruption fall outside this approximation.
+
+VehicleSim uses the scheduled ratio in the transmission and VCU. A custom
+schedule requires a vehicle-specific build and `modelica_initialization: legacy`
+for a settling start with the supplied fixed-gear vehicle. The reusable native
+binary supports a fixed reduction. GGV and the reduced acceleration limits
+use the strongest available gear below the motor speed limit at each speed.
+Their force envelope omits shift timing and hysteresis.
+
+## Vehicle response measurements
+
+The standard transient study samples the model every millisecond for the
+sine fit. The solver still chooses its internal integration steps. Step
+response endpoints use the time average over the final 0.5 seconds,
+matching the settling hold. A positive `simulation.measurement_window_s`
+sets this interval in seconds. Older step configurations that omit the field
+use their final 20 samples.
+
+In steady-state studies, `simulation.steady_state_strategy: continuation`
+keeps the vehicle running through successive lateral acceleration targets
+at the same speed. Each accepted target has its own settling event. A limit
+at a later target leaves previously accepted results available.

@@ -401,12 +401,35 @@ class SteadyStateEvalSim:
     def run(self) -> dict[str, Any]:
         cases = self.build_cases()
 
-        results = self.runner.run(
-            signals=STEADY_STATE_EVAL_SIGNALS,
-            mode="last",
-            cases=cases,
-            execution=self.config.get("execution", {}),
-        )
+        strategy = self.config.get("simulation", {}).get("steady_state_strategy", "independent")
+        if strategy == "continuation":
+            from simulations.response.mbd.steady_state.continuation import sequence_cases, extract_points
+            simulation = self.config["simulation"]
+            duration = float(simulation.get("measurement_window_s", 0.5))
+            if not np.isfinite(duration) or duration <= 0:
+                raise ValueError("measurement_window_s must be finite and positive.")
+            sequences = sequence_cases(cases, simulation, self.runner.init_variables())
+            execution = dict(self.config.get("execution", {}), cleanup=False)
+            # A regular output grid bounds the gap before each acceptance event.
+            capture = dict(self.runner.simulation, no_grid=False, no_event_emit=False,
+                           step_size=min(0.002, duration/100))
+            capture["extra_args"] = [arg for arg in capture.get("extra_args", [])
+                                     if not str(arg).startswith(("-noEquidistantTimeGrid", "-noEventEmit"))]
+            runner = ModelicaRunner(self.runner.build_dir, self.runner.exec_name, capture)
+            runner.cancel_event = getattr(self.runner, "cancel_event", None)
+            runs = runner.run(signals=STEADY_STATE_EVAL_SIGNALS, mode="raw",
+                              cases=sequences, execution=execution)
+            results = []
+            for sequence, run in zip(sequences, runs, strict=True):
+                results.extend(extract_points(sequence, run, STEADY_STATE_EVAL_SIGNALS, duration))
+        elif strategy == "independent":
+            results = self.runner.run(
+                signals=STEADY_STATE_EVAL_SIGNALS, cases=cases,
+                mode="steady" if "measurement_window_s" in self.config.get("simulation", {}) else "last",
+                execution=self.config.get("execution", {}),
+            )
+        else:
+            raise ValueError("steady_state_strategy must be independent or continuation.")
 
         return self.summarize(results)
 
@@ -417,8 +440,7 @@ class SteadyStateEvalSim:
             if result.get("_status") == "failed":
                 continue
 
-            settled = _float_or_nan(result.get("steadyStateConditionsMet", 1.0))
-            if np.isfinite(settled) and settled < 0.5:
+            if self._settling_error(result):
                 continue
 
             vel = _float_or_nan(_first_not_none(result.get("_testVel"), result.get("targetVel")))
@@ -485,6 +507,32 @@ class SteadyStateEvalSim:
 
         return rows
 
+    @staticmethod
+    def _settling_error(result: dict[str, Any]) -> str:
+        """Return why a point lacks confirmed steady-state acceptance.
+
+        Parameters
+        ----------
+        result : dict
+            Final sampled signals and the native termination event.
+
+        Returns
+        -------
+        str
+            Failure reason, or an empty string for an accepted point.
+        """
+        settled = _float_or_nan(result.get("steadyStateConditionsMet"))
+        if not np.isfinite(settled) or settled < 0.5:
+            return "closed-loop steady-state conditions were not met"
+        point = result.get("_acceptance_event", {})
+        accepted_point = (point.get("kind") == "sequence_point" and
+                          np.isfinite(_float_or_nan(point.get("time"))))
+        if not accepted_point and result.get("_termination_message") != (
+            "Reached closed-loop steady-state lateral-acceleration target"
+        ):
+            return "closed-loop steady-state hold was not confirmed by the Modelica termination event"
+        return ""
+
     def _successful_and_failed(
         self,
         results: list[dict[str, Any]],
@@ -497,11 +545,11 @@ class SteadyStateEvalSim:
                 failed.append(result)
                 continue
 
-            settled = _float_or_nan(result.get("steadyStateConditionsMet", 1.0))
-            if np.isfinite(settled) and settled < 0.5:
+            settling_error = self._settling_error(result)
+            if settling_error:
                 skipped = dict(result)
                 skipped["_status"] = "failed"
-                skipped["_error"] = "closed-loop steady-state conditions were not met"
+                skipped["_error"] = settling_error
                 failed.append(skipped)
                 continue
 

@@ -2,14 +2,14 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const source = fs.readFileSync('app/static/simulation_diagrams.js', 'utf8') + '\n' + fs.readFileSync('app/static/vendor/katex/katex.min.js', 'utf8') + '\n' + fs.readFileSync('app/static/app.js', 'utf8').split('\nwireEvents();')[0];
-const ctx = vm.createContext({localStorage:{getItem:()=>null}, console, assert,
-  document:{compatMode:"CSS1Compat",body:{classList:{toggle(){}}}}});
+const ctx = vm.createContext({window:{},localStorage:{getItem:()=>null}, console, assert,
+  document:{compatMode:"CSS1Compat",body:{append(dialog){assert.ok(dialog);},classList:{toggle(){}}}}});
 vm.runInContext(source, ctx);
 vm.runInContext(`
 (async () => {
   const nodes = new Map();
   const element = id => {
-    if (!nodes.has(id)) nodes.set(id, {open:false, textContent:'', innerHTML:'',
+    if (!nodes.has(id)) nodes.set(id, {classList:{toggle(){}},open:false, textContent:'', innerHTML:'',
       querySelectorAll:()=>[], querySelector:()=>null,
       showModal(){this.open=true;}, close(){this.open=false;this.onclose?.();}});
     return nodes.get(id);
@@ -60,25 +60,19 @@ vm.runInContext(`
 
   const calls = [];
   api = async (url, options) => { calls.push([url,JSON.parse(options.body)]); return {}; };
-  let selected;
-  const model = {value:'maneuver:14',dataset:{responseModel:'maneuver'},
-    addEventListener(type, callback){selected=callback;}};
-  element('workflow-grid').querySelectorAll = selector => selector === '[data-response-model]' ? [model] : [];
   renderWorkflows();
-  selected();
-  assert.equal(calls.length, 0, 'model previews must not mutate active config');
+  assert.doesNotMatch(element('workflow-grid').innerHTML, /data-response-model/);
+  assert.equal(calls.length, 0);
   assert.equal(state.selectedSimulationId, 'existing');
-  assert.equal(responseModelDofs['maneuver'],14);
   simulationRequest = async (action, values) => {
     calls.push([action,values]);return {simulation:{id:'new-sim'}};
   };
   let overview;
   openSimulationOverview = async id => {overview=id;};
-  await configureSimulationWorkflow('maneuver');
-  assert.equal(calls[0][0],'/api/configs/maneuver');
-  assert.equal(calls[0][1].values['["model_dof"]'],14);
-  assert.equal(calls[1][0],'create');
-  assert.equal(calls[1][1].workflow_id,'maneuver');
+  await configureSimulationWorkflow('mbd-maneuver');
+  assert.equal(calls.length,1,'creating a Modelica maneuver must not change a DynPy config');
+  assert.equal(calls[0][0],'create');
+  assert.equal(calls[0][1].workflow_id,'mbd-maneuver');
   assert.equal(overview,'new-sim');
   assert.equal(element('simulation-catalog').open,false);
   console.log('Analysis picker checks passed');
@@ -90,7 +84,7 @@ for (const id of ['four-post', 'steady-state', 'transient', 'ramp-steer', 'mbd-s
   for (const key of ['method', 'inputs', 'outputs', 'limits']) assert.ok(guide[key].length >= 3, `${id}: ${key}`);
   for (const path of guide.sources) assert.ok(fs.existsSync(path), `${id}: missing source ${path}`);
   const html = vm.runInContext(`simulationMethodHtml({id:${JSON.stringify(id)}})`, ctx);
-  assert.match(html, /How it works/);
+  assert.match(html, /Formulation/);
   assert.match(html, /class="simulation-diagram"/);
   assert.match(html, /class="simulation-diagram-math"/);
   assert.match(html, /role="img" aria-labelledby="simulation-diagram-/);

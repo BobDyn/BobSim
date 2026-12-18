@@ -22,9 +22,8 @@ These targets run in Docker by default.
 | `visual-demo` | Synthetic data, no simulation required |
 
 Each writes `<name>_visual.yml` and `<name>_visual.npz` to
-`visualization/results/`. Captured scenes lists these scenes and saved DynPy
-ramp-steer, step-steer and transient-lap runs with saved state signals. Reduced replay uses the run's archived signals and
-vehicle definition. The display settings button selects geometry and tire overlays.
+`visualization/results/`. Captured scenes lists these geometry captures. Python simulations open Signal
+Explorer; their reduced states are not presented as Modelica animations. The display settings button selects geometry and tire overlays.
 The Tires panel shows each corner on its peak-grip ellipse and percent utilization.
 
 The camera uses the geometry editor's orbit, pan and zoom gestures. Home restores
@@ -38,6 +37,26 @@ Contact trails show all four wheels. Force arrows use saved Fx and Fy. Load
 footprints use Fz, which is available in new runs. Wishbones and steering use archived hardpoints and KinPy reconstruction from
 corner travel and rack input. Chassis lines connect the inboard mounts. Actuation
 linkages are omitted in reduced replay. MBD replay uses captured linkage positions.
+
+## Saved native Four Post runs
+
+Capture the exact cached binaries and final calibration recorded by a saved run:
+
+```bash
+.venv/bin/python -m visualization.native_four_post app/user_data/workspaces/vehicles/<vehicle>/results/<run>
+```
+
+This adds geometry outputs without changing the calibration or rebuilding BobLib.
+The capture verifies every archived KnC measurement against the replay, joins the
+front and rear time coordinates, and uses rear traction before 60 seconds and rear
+braking thereafter, matching the report adapter. It writes a scene plus capture
+logs and provenance in `visualization/results/`. The source metadata associates
+the scene with that vehicle and simulation's Animation view. Cached original
+binaries and original native CSVs must still exist; a different binary is never
+silently substituted. Orange arrows show the imposed contact-patch forces in world
+coordinates, with a fixed scale of 1 m per 1000 N; signed components appear in the
+signal plots. Display settings → Force vectors toggles them. These are applied
+loads, not vertical support reactions or a tire friction model. Playback defaults to 4×; Export video uses the same rate.
 
 ## Scene Capture
 
@@ -73,6 +92,7 @@ pair. Missing signal names are reported when a template is loaded.
 | `tire_state.py` | MF5.2 pure-slip peak friction, grip utilization, and axle load transfer |
 | `from_results.py` | Convert BobLib result frames to a scene |
 | `capture.py` | Run an evaluation with geometry capture and convert its output |
+| `native_four_post.py` | Capture an archived native Four Post run with its original binaries and calibration |
 | `demo.py` | Generate the synthetic scene |
 | `dynpy.py` | Build reduced replay geometry from archived response signals |
 | `visual_templates/` | Older templates |
@@ -156,3 +176,10 @@ not represent the full MF5.2 combined-slip envelope.
 
 Video export depends on browser recording support. Generated scenes are excluded
 from Git.
+
+Native operating points use `operating_point.py` to resolve geometry directly
+against the exported Modelica variable table. Only available native coordinates
+and orientations are displayed; absent geometry is reported. BobVis permits one
+sample only when the scene declares `render.static: true`, preserving ordinary
+trajectory validation. The operating-point view pauses playback and exposes
+camera controls alongside the named state table.

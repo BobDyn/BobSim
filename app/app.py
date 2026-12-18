@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from contextvars import ContextVar
 import os
 import platform
 from pathlib import Path
@@ -32,7 +33,7 @@ from app.registry import (
     build_modelica_build_targets,
     build_workflows,
 )
-from engines.kinpy import kinematic_curves_payload
+from app.native_runs import kinematic_curves_payload
 from app.modelica_generator import modelica_stack_status_payload
 
 OutputSpec = app_contracts.OutputSpec
@@ -82,7 +83,6 @@ _copy_runtime_file = app_runtime._copy_runtime_file
 _copy_runtime_tree = app_runtime._copy_runtime_tree
 _same_file_content = app_runtime._same_file_content
 _source_path_current = app_runtime._source_path_current
-_fingerprint_paths = app_runtime._fingerprint_paths
 _read_runtime_seed_manifest = app_runtime._read_runtime_seed_manifest
 _write_runtime_seed_manifest = app_runtime._write_runtime_seed_manifest
 _runtime_seed_changed = app_runtime._runtime_seed_changed
@@ -128,6 +128,7 @@ MODELICA_BUILD_CACHE_ROOT = app_storage.MODELICA_BUILD_CACHE_ROOT
 SETTINGS_ROOT = app_storage.SETTINGS_ROOT
 OPENMODELICA_SETTINGS_PATH = app_storage.OPENMODELICA_SETTINGS_PATH
 RESULT_EXPLORER_ROOTS = (
+    Path("app/user_data/results/imported"),
     Path("simulations/mbd/generated_results"),
     Path("simulations/mbd/results"),
     Path("simulations/mbd/Build"),
@@ -155,14 +156,8 @@ PYTHON_MODULE_ARG = "--run-module" if FROZEN_APP else "-m"
 ACTION_SPECS = build_action_specs(ROOT, PYTHON, PYTHON_MODULE_ARG)
 MODELICA_BUILD_TARGETS = build_modelica_build_targets()
 MODELICA_BUILD_TARGETS_BY_ACTION = {target.action_id: target for target in MODELICA_BUILD_TARGETS.values()}
-MODELICA_RUN_TARGETS_BY_ACTION = {
-    "run-ramp-steer": MODELICA_BUILD_TARGETS["vehicle"],
-    "run-steady-state": MODELICA_BUILD_TARGETS["vehicle"],
-    "run-transient": MODELICA_BUILD_TARGETS["vehicle"],
-    "run-mbd-step-steer": MODELICA_BUILD_TARGETS["vehicle"],
-    "run-mbd-maneuver": MODELICA_BUILD_TARGETS["vehicle"],
-    "run-four-post": MODELICA_BUILD_TARGETS["four_post"],
-}
+MODELICA_RUN_TARGETS_BY_ACTION: dict[str, BuildTargetSpec] = {}
+
 WORKFLOWS = build_workflows()
 
 
@@ -286,10 +281,56 @@ def external_toolchain_payload() -> dict[str, Any]:
     return openmodelica_toolchain_payload()
 
 def action_available(action: ActionSpec) -> bool:
-    return not action.requires_external_toolchain or external_toolchain_available()
+    from app.native_response import ACTIONS
+    if action.id == "run-four-post" or action.id in ACTIONS:
+        return not unavailable_action_reason(action)
+    return (action.id not in app_registry.LEGACY_RESPONSE_ACTIONS
+            and (not action.requires_external_toolchain or external_toolchain_available()))
+
+
+_STATUS_CHECKS: ContextVar[dict | None] = ContextVar("status_checks", default=None)
+
+
+def _fingerprint_paths(root: Path, rel_paths) -> dict[str, Any]:
+    paths = tuple(rel_paths)
+    checks = _STATUS_CHECKS.get()
+    if checks is None:
+        return app_runtime._fingerprint_paths(root, paths)
+    key = ('source_fingerprint', root, paths)
+    if key not in checks:
+        checks[key] = app_runtime._fingerprint_paths(root, paths)
+    return checks[key]
 
 
 def unavailable_action_reason(action: ActionSpec) -> str:
+    checks = _STATUS_CHECKS.get()
+    if checks is None:
+        return _unavailable_action_reason(action)
+    key = ("action", action.id)
+    if key not in checks:
+        checks[key] = _unavailable_action_reason(action)
+    return checks[key]
+
+
+def _unavailable_action_reason(action: ActionSpec) -> str:
+    from app import native_preparation
+    if native_preparation.required_kinds(action.id):
+        from common.vehicle_io import load_yaml
+        try:
+            checks = _STATUS_CHECKS.get()
+            if checks is None:
+                vehicle = load_yaml(ROOT / "vehicle.yml")
+            else:
+                if "vehicle" not in checks:
+                    checks["vehicle"] = load_yaml(ROOT / "vehicle.yml")
+                vehicle = checks["vehicle"]
+            return native_preparation.unavailable_reason(
+                vehicle, action.id, external_toolchain_available(),
+            )
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            return f"Save a valid vehicle configuration before running: {exc}"
+    if action.id in app_registry.LEGACY_RESPONSE_ACTIONS:
+        return app_registry.MODELICA_RESPONSE_REASON
     if action_available(action):
         return ""
     return external_toolchain_payload()["reason"]
@@ -782,7 +823,8 @@ def workflow_payload(workflow: WorkflowSpec) -> dict[str, Any]:
         "model": app_data_services.workflow_model(workflow, root=ROOT),
         "requires_mbd": any(action.requires_external_toolchain for action in actions),
         "available": available,
-        "unavailable_reason": "" if available else external_toolchain_payload()["reason"],
+        "unavailable_reason": "" if available else next(
+            (unavailable_action_reason(action) for action in actions if not action_available(action)), ""),
         "config": _path_payload(workflow.config) if workflow.config else None,
         "config_id": workflow.id if workflow.id in specs else None,
         "actions": [
@@ -899,6 +941,17 @@ def _modelica_build_payload(*args: Any, **kwargs: Any) -> Any:
     return app_modelica_build._modelica_build_payload(*args, **kwargs)
 
 def status_payload() -> dict[str, Any]:
+    """Inspect current readiness, sharing native verification within this request."""
+    from common.native_artifacts import inspection
+    token = _STATUS_CHECKS.set({})
+    try:
+        with inspection(reuse_file_digests=True):
+            return _status_payload()
+    finally:
+        _STATUS_CHECKS.reset(token)
+
+
+def _status_payload() -> dict[str, Any]:
     vehicle_exe = _modelica_build_exe_path(MODELICA_BUILD_TARGETS["vehicle"])
     four_post_exe = _modelica_build_exe_path(MODELICA_BUILD_TARGETS["four_post"])
     modelica = modelica_stack_payload()
@@ -1166,6 +1219,9 @@ def start_workflow(*args: Any, **kwargs: Any) -> Any:
 
 
 def _sync_server_runtime() -> None:
+    _sync_actions_runtime()
+    _sync_data_services_runtime()
+    app_server.studies.recover_once()
     app_server.ROOT = ROOT
     app_server.STATIC_ROOT = STATIC_ROOT
     app_server.JOBS = JOBS

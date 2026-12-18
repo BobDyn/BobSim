@@ -31,7 +31,7 @@ from datetime import datetime
 import os
 from common.vehicle_io import active_vehicle, output_path, repo_root
 from pathlib import Path
-from typing import Any, Mapping, cast
+from typing import Any, Callable, Mapping, cast
 
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
 
@@ -102,7 +102,7 @@ class VehicleParams:
 @dataclass(frozen=True)
 class YMDConfig:
     speed: float = 15.0  # m/s
-    model_dof: DOFModel = 3
+    model_dof: DOFModel = 14
 
     beta_min_deg: float = -12.0
     beta_max_deg: float = 12.0
@@ -132,6 +132,7 @@ class YMDResult:
     ay: FloatArray
     mz: FloatArray
     converged: BoolArray
+    diagnostics: dict[str, FloatArray] | None = None
 
 
 @dataclass
@@ -477,6 +478,7 @@ def generate_ymd(
     vehicle: VehicleParams,
     config: YMDConfig,
     reduced_model: ReducedVehicleModel | None = None,
+    *, feasibility: Callable[[Any], bool] | None = None,
 ) -> YMDResult:
     """
     Generate a first-principles yaw moment diagram.
@@ -501,6 +503,10 @@ def generate_ymd(
     mz_grid = np.full((config.beta_points, config.hwa_points), np.nan, dtype=np.float64)
     converged_grid = np.zeros((config.beta_points, config.hwa_points), dtype=bool)
 
+    diagnostics = {name: np.full(ay_grid.shape, np.nan) for name in (
+        "equilibrium_converged", "tire_state_valid", "tire_load_valid", "actuator_valid", "solver_attempts",
+        "minimum_tire_load_n", "maximum_tire_load_n", "tire_fit_minimum_load_n", "tire_fit_maximum_load_n",
+    )}
     if config.verbose:
         print("=" * 72)
         print("Generating first-principles moment-method YMD")
@@ -517,6 +523,7 @@ def generate_ymd(
         print("=" * 72, flush=True)
 
     column_seeds: list[Mapping[str, float] | None] = [None] * len(hwa_vals)
+    neutral_cache: dict = {}
     for i, beta in enumerate(beta_vals):
         if config.verbose:
             print(
@@ -535,32 +542,57 @@ def generate_ymd(
                     hwa=hwa,
                 )
             else:
-                trim = solve_moment_state(
-                    reduced_model,
-                    speed_mps=config.speed,
-                    beta_rad=beta,
-                    steering_rad=hwa / vehicle.steering_ratio,
-                    yaw_rate_radps=config.yaw_rate,
-                    initial_unknowns=(row_seed or column_seeds[j]),
-                    max_nfev=max(50, config.max_iter * 6),
-                    tolerance=config.tol_ay,
-                )
+                try:
+                    trim = solve_moment_state(
+                        reduced_model,
+                        speed_mps=config.speed,
+                        beta_rad=beta,
+                        steering_rad=hwa / vehicle.steering_ratio,
+                        yaw_rate_radps=config.yaw_rate,
+                        initial_unknowns=(row_seed or column_seeds[j]),
+                        max_nfev=max(50, config.max_iter * 6),
+                        tolerance=config.tol_ay,
+                        neutral_cache=neutral_cache,
+                    )
+                except (ValueError, RuntimeError):
+                    diagnostics["equilibrium_converged"][i, j] = 0.0
+                    # An infeasible trial must leave a gap, not abort other speeds.
+                    continue
                 velocity = trim.state[reduced_model.dof :]
-                ay = float(
-                    trim.output.generalized_acceleration[1]
-                    + config.yaw_rate * velocity[0]
-                )
+                # State velocities are body-resolved; yaw_rate is a world-axis
+                # rate. Use the complete transport term at nonzero roll/pitch.
+                transport_y = (velocity[2] * velocity[0] if reduced_model.dof == 3
+                               else np.cross(velocity[3:6], velocity[:3])[1])
+                ay = float(trim.output.generalized_acceleration[1] + transport_y)
                 mz = float(trim.output.body_moment_nm[2])
                 loads = np.asarray(trim.output.normal_loads_n, dtype=float)
                 tire_domain_valid = bool(
                     np.all(loads >= vehicle.fz_min_valid)
                     and np.all(loads <= vehicle.fz_max_valid)
                 )
+                actuator_valid = feasibility is None or feasibility(trim)
+                equilibrium = getattr(trim, "equilibrium_converged", None)
+                tire_state = getattr(trim, "tire_state_valid", None)
+                for name, value in {
+                    "solver_attempts": getattr(trim, "solver_attempts", 1),
+                    "equilibrium_converged": trim.success if equilibrium is None else equilibrium,
+                    "tire_state_valid": trim.success if tire_state is None else tire_state,
+                    "tire_load_valid": tire_domain_valid,
+                    "actuator_valid": actuator_valid,
+                    "minimum_tire_load_n": np.min(loads),
+                    "maximum_tire_load_n": np.max(loads),
+                    "tire_fit_minimum_load_n": vehicle.fz_min_valid,
+                    "tire_fit_maximum_load_n": vehicle.fz_max_valid,
+                }.items():
+                    diagnostics[name][i, j] = float(value)
                 converged = bool(
                     trim.success
+                    and actuator_valid
                     and (tire_domain_valid or not config.enforce_tire_load_range)
                 )
-                if converged:
+                # Displaying extrapolated loads must not change continuation
+                # branches. Only in-domain states seed neighboring solves.
+                if trim.success and tire_domain_valid and actuator_valid:
                     row_seed = trim.unknowns
                     column_seeds[j] = trim.unknowns
 
@@ -570,7 +602,7 @@ def generate_ymd(
 
     if config.verbose:
         conv_pct = 100.0 * np.mean(converged_grid)
-        print(f"YMD generation complete. Converged points: {conv_pct:.1f}%")
+        print(f"YMD generation complete. Displayed points: {conv_pct:.1f}%")
         print("=" * 72, flush=True)
 
     if config.warn_tire_load_range:
@@ -583,6 +615,7 @@ def generate_ymd(
         ay=ay_grid,
         mz=mz_grid,
         converged=converged_grid,
+        diagnostics=diagnostics if reduced_model is not None else None,
     )
 
 
@@ -993,7 +1026,8 @@ def plot_ymd_contours(
         plt.show()
 
 
-def save_ymd_csv(result: YMDResult, output_path: str | Path) -> None:
+def save_ymd_csv(result: YMDResult, output_path: str | Path, *,
+                 speed_results: list[YMDResult] | None = None) -> None:
     """
     Save YMD result to CSV.
 
@@ -1005,24 +1039,29 @@ def save_ymd_csv(result: YMDResult, output_path: str | Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     rows: list[list[float]] = []
 
-    for i, beta in enumerate(result.beta):
-        for j, hwa in enumerate(result.hwa):
-            ay = result.ay[i, j]
-            mz = result.mz[i, j]
+    unique = {float(item.speed): item for item in [result, *(speed_results or [])]}
+    diagnostic_names = sorted({name for item in unique.values() for name in (item.diagnostics or {})})
+    for result in sorted(unique.values(), key=lambda item: item.speed):
+        for i, beta in enumerate(result.beta):
+            for j, hwa in enumerate(result.hwa):
+                ay = result.ay[i, j]
+                mz = result.mz[i, j]
 
-            rows.append(
-                [
-                    float(result.speed),
-                    float(beta),
-                    float(np.rad2deg(beta)),
-                    float(hwa),
-                    float(np.rad2deg(hwa)),
-                    float(ay),
-                    float(ay / G if np.isfinite(ay) else np.nan),
-                    float(mz),
-                    float(int(result.converged[i, j])),
-                ]
-            )
+                rows.append(
+                    [
+                        float(result.speed),
+                        float(beta),
+                        float(np.rad2deg(beta)),
+                        float(hwa),
+                        float(np.rad2deg(hwa)),
+                        float(ay),
+                        float(ay / G if np.isfinite(ay) else np.nan),
+                        float(mz),
+                        float(int(result.converged[i, j])),
+                        *[float(result.diagnostics[name][i, j]) if result.diagnostics and name in result.diagnostics
+                          else float("nan") for name in diagnostic_names],
+                    ]
+                )
 
     data = np.asarray(rows, dtype=float)
 
@@ -1031,6 +1070,8 @@ def save_ymd_csv(result: YMDResult, output_path: str | Path) -> None:
         "ay_mps2,ay_g,mz_nm,converged"
     )
 
+    if diagnostic_names:
+        header += "," + ",".join(diagnostic_names)
     np.savetxt(output, data, delimiter=",", header=header, comments="")
     print(f"Saved YMD CSV: {output}")
 
@@ -1046,18 +1087,26 @@ def load_ymd_config(path: str | Path = DEFAULT_YMD_CONFIG) -> dict[str, Any]:
 
 def config_to_ymd_config(config: dict[str, Any]) -> YMDConfig:
     generation = config.get("generation") or {}
+    resolution = generation.get("resolution", "standard")
+    samples = {"quick": 21, "standard": 31, "fine": 61}
+    if resolution not in (*samples, "custom"):
+        raise ValueError("YMD resolution must be quick, standard, fine, or custom.")
+    beta_points = samples.get(resolution, int(generation.get("beta_points", YMDConfig.beta_points)))
+    hwa_points = samples.get(resolution, int(generation.get("hwa_points", YMDConfig.hwa_points)))
+    if min(beta_points, hwa_points) < 3:
+        raise ValueError("YMD requires at least three samples per angular axis.")
     model_dof = int(generation.get("model_dof", YMDConfig.model_dof))
-    if model_dof not in {3, 6, 10, 14}:
-        raise ValueError(f"generation.model_dof must be 3, 6, 10, or 14; got {model_dof}.")
+    if model_dof != 14:
+        raise ValueError("YMD supports only 14DOF; set generation.model_dof to 14.")
     return YMDConfig(
         speed=float(generation.get("speed_mps", YMDConfig.speed)),
         model_dof=cast(DOFModel, model_dof),
         beta_min_deg=float(generation.get("beta_min_deg", YMDConfig.beta_min_deg)),
         beta_max_deg=float(generation.get("beta_max_deg", YMDConfig.beta_max_deg)),
-        beta_points=int(generation.get("beta_points", YMDConfig.beta_points)),
+        beta_points=beta_points,
         hwa_min_deg=float(generation.get("hwa_min_deg", YMDConfig.hwa_min_deg)),
         hwa_max_deg=float(generation.get("hwa_max_deg", YMDConfig.hwa_max_deg)),
-        hwa_points=int(generation.get("hwa_points", YMDConfig.hwa_points)),
+        hwa_points=hwa_points,
         yaw_rate=float(generation.get("yaw_rate_radps", YMDConfig.yaw_rate)),
         max_iter=int(generation.get("max_iter", YMDConfig.max_iter)),
         tol_ay=float(generation.get("tol_ay", YMDConfig.tol_ay)),
@@ -1196,7 +1245,41 @@ def summarize_ymd(
 ) -> tuple[dict[str, float], list[dict[str, float]]]:
     valid = result.converged & np.isfinite(result.ay) & np.isfinite(result.mz)
     if not np.any(valid):
-        raise ValueError("No converged finite YMD points available for metrics.")
+        summary = dict.fromkeys([
+            'speed_mps',
+            'converged_fraction',
+            'peak_lateral_accel_mps2',
+            'peak_lateral_accel_g',
+            'peak_lateral_accel_abs_g',
+            'yaw_moment_at_peak_lateral_accel_nm',
+            'beta_at_peak_lateral_accel_deg',
+            'hwa_at_peak_lateral_accel_deg',
+            'peak_abs_yaw_moment_nm',
+            'yaw_moment_peak_signed_nm',
+            'lateral_accel_at_peak_yaw_moment_g',
+            'max_positive_yaw_moment_nm',
+            'max_negative_yaw_moment_nm',
+            'yaw_moment_range_nm',
+            'yaw_moment_balance',
+            'yaw_moment_hwa_gradient_nm_per_deg',
+            'yaw_moment_beta_gradient_nm_per_deg',
+            'trim_points_count',
+            'trim_peak_lateral_accel_mps2',
+            'trim_peak_lateral_accel_g',
+            'trim_peak_lateral_accel_abs_g',
+            'trim_beta_at_peak_lateral_accel_deg',
+            'trim_hwa_at_peak_lateral_accel_deg',
+            'trim_max_positive_lateral_accel_g',
+            'trim_max_negative_lateral_accel_g',
+            'trim_lateral_accel_range_g',
+            'trim_lateral_accel_balance',
+            'trim_steer_gradient_deg_per_g',
+            'trim_beta_gradient_deg_per_g',
+            'zero_input_lateral_accel_g',
+            'zero_input_yaw_moment_nm',
+        ], float("nan"))
+        summary.update(speed_mps=float(result.speed), converged_fraction=0.0, trim_points_count=0.0)
+        return summary, []
 
     valid_indices = np.argwhere(valid)
     ay_valid = result.ay[valid]
@@ -1264,8 +1347,8 @@ def summarize_ymd(
             trim_rows,
             y_key="beta_deg",
         ),
-        "zero_input_lateral_accel_g": float(result.ay[zero_idx] / G),
-        "zero_input_yaw_moment_nm": float(result.mz[zero_idx]),
+        "zero_input_lateral_accel_g": float(result.ay[zero_idx] / G) if valid[zero_idx] else float("nan"),
+        "zero_input_yaw_moment_nm": float(result.mz[zero_idx]) if valid[zero_idx] else float("nan"),
     }
     return summary, trim_rows
 
@@ -1273,7 +1356,8 @@ def summarize_ymd(
 def ymd_metric_rows(summary: dict[str, float]) -> list[dict[str, float | str]]:
     metadata = {
         "speed_mps": ("m/s", "YMD evaluation speed"),
-        "converged_fraction": ("fraction", "Fraction of converged beta/HWA points"),
+        "converged_fraction": ("fraction",
+                               "Fraction of accepted beta/HWA points (equilibrium and enforced validity limits)"),
         "peak_lateral_accel_mps2": ("m/s^2", "Signed ay at max absolute lateral acceleration"),
         "peak_lateral_accel_g": ("g", "Signed ay at max absolute lateral acceleration"),
         "peak_lateral_accel_abs_g": ("g", "Maximum absolute lateral acceleration"),
@@ -1446,6 +1530,10 @@ def build_ymd_report_pdf(
         _add_title_page(pdf, report_cfg)
         _add_ymd_summary_page(pdf, summary, projection_summary)
         if speed_sweep is not None:
+            from simulations.envelope.ymd.surface import limit_surface_figure
+            surface_fig = limit_surface_figure(speed_sweep)
+            pdf.savefig(surface_fig)
+            plt.close(surface_fig)
             _add_ymd_speed_extremes_wireframe_page(pdf, speed_sweep)
             _add_ymd_speed_extremes_page(pdf, speed_sweep)
         else:
@@ -1546,7 +1634,7 @@ def _add_ymd_summary_page(
 
     rows = [
         ("Speed", metric_text("speed_mps", "{:.1f}"), "m/s"),
-        ("Converged map", metric_text("converged_fraction", "{:.3f}"), "fraction"),
+        ("Displayed map", metric_text("converged_fraction", "{:.3f}"), "fraction"),
         ("Peak map |ay|", metric_text("peak_lateral_accel_abs_g", "{:.3f}"), "g"),
         ("Trim peak |ay|", metric_text("trim_peak_lateral_accel_abs_g", "{:.3f}"), "g"),
         (
@@ -1663,11 +1751,17 @@ def _plot_ymd_contour_axes(
     beta_deg = np.rad2deg(result.beta)
     hwa_deg = np.rad2deg(result.hwa)
     beta_grid, hwa_grid = np.meshgrid(beta_deg, hwa_deg, indexing="ij")
-    max_abs_mz = np.nanmax(np.abs(result.mz))
+    valid = result.converged & np.isfinite(result.mz) & np.isfinite(result.ay)
+    if not np.any(valid):
+        ax.set_title(f"V={result.speed:.1f} m/s")
+        ax.text(.5, .5, "No accepted sampled states", transform=ax.transAxes, ha="center")
+        return
+    max_abs_mz = max(float(np.max(np.abs(result.mz[valid]))), 1e-9)
     contour = ax.contourf(
         beta_grid,
         hwa_grid,
-        result.mz,
+        np.ma.masked_where(~valid, result.mz),
+        corner_mask=False,
         levels=np.linspace(-max_abs_mz, max_abs_mz, 33),
         cmap="coolwarm",
     )
@@ -1675,7 +1769,8 @@ def _plot_ymd_contour_axes(
     ay_contours = ax.contour(
         beta_grid,
         hwa_grid,
-        result.ay / G,
+        np.ma.masked_where(~valid, result.ay / G),
+        corner_mask=False,
         levels=12,
         colors="black",
         linewidths=0.75,
@@ -1741,11 +1836,13 @@ def _plot_ymd_wireframe_axes(
     beta_step = max(1, len(result.beta) // 10)
     hwa_step = max(1, len(result.hwa) // 10)
     for i in range(0, len(result.beta), beta_step):
-        mask = np.isfinite(ay_g[i, :]) & np.isfinite(result.mz[i, :])
-        ax.plot(ay_g[i, mask], result.mz[i, mask], color="blue", alpha=0.72, linewidth=1.0)
+        mask = result.converged[i, :] & np.isfinite(ay_g[i, :]) & np.isfinite(result.mz[i, :])
+        ax.plot(np.where(mask, ay_g[i, :], np.nan), np.where(mask, result.mz[i, :], np.nan),
+                color="blue", alpha=0.72, linewidth=1.0)
     for j in range(0, len(result.hwa), hwa_step):
-        mask = np.isfinite(ay_g[:, j]) & np.isfinite(result.mz[:, j])
-        ax.plot(ay_g[mask, j], result.mz[mask, j], color="red", alpha=0.72, linewidth=1.0)
+        mask = result.converged[:, j] & np.isfinite(ay_g[:, j]) & np.isfinite(result.mz[:, j])
+        ax.plot(np.where(mask, ay_g[:, j], np.nan), np.where(mask, result.mz[:, j], np.nan),
+                color="red", alpha=0.72, linewidth=1.0)
     ax.axhline(0.0, color="black", linewidth=0.8, alpha=0.55)
     ax.axvline(0.0, color="black", linewidth=0.8, alpha=0.55)
     ax.set_xlabel("lateral acceleration ay (g)")
@@ -2018,12 +2115,12 @@ def _ymd_wireframe_limits(
     results: list[YMDResult],
 ) -> tuple[tuple[float, float] | None, tuple[float, float] | None]:
     ay_chunks = [
-        (result.ay[np.isfinite(result.ay)] / G).ravel()
+        (result.ay[result.converged & np.isfinite(result.ay)] / G).ravel()
         for result in results
         if np.any(np.isfinite(result.ay))
     ]
     mz_chunks = [
-        result.mz[np.isfinite(result.mz)].ravel()
+        result.mz[result.converged & np.isfinite(result.mz)].ravel()
         for result in results
         if np.any(np.isfinite(result.mz))
     ]
@@ -2068,7 +2165,7 @@ def _add_ymd_speed_sweep_carpet_page(
         hwa_step = max(1, len(result.hwa) // 10)
 
         for i in range(0, len(result.beta), beta_step):
-            mask = np.isfinite(ay_g[i, :]) & np.isfinite(mz[i, :])
+            mask = result.converged[i, :] & np.isfinite(ay_g[i, :]) & np.isfinite(mz[i, :])
             if np.any(mask):
                 ax.plot(
                     ay_g[i, mask],
@@ -2080,7 +2177,7 @@ def _add_ymd_speed_sweep_carpet_page(
                 )
 
         for j in range(0, len(result.hwa), hwa_step):
-            mask = np.isfinite(ay_g[:, j]) & np.isfinite(mz[:, j])
+            mask = result.converged[:, j] & np.isfinite(ay_g[:, j]) & np.isfinite(mz[:, j])
             if np.any(mask):
                 ax.plot(
                     ay_g[mask, j],
@@ -2155,10 +2252,10 @@ def _centerline_yaw_moment_gradient(result: YMDResult, *, axis: str) -> float:
     beta_idx, hwa_idx = _nearest_grid_index(result)
     if axis == "hwa":
         x = np.rad2deg(result.hwa)
-        y = result.mz[beta_idx, :]
+        y = np.where(result.converged[beta_idx, :], result.mz[beta_idx, :], np.nan)
     elif axis == "beta":
         x = np.rad2deg(result.beta)
-        y = result.mz[:, hwa_idx]
+        y = np.where(result.converged[:, hwa_idx], result.mz[:, hwa_idx], np.nan)
     else:
         raise ValueError(f"Unsupported YMD centerline axis: {axis}")
     return _local_linear_slope(x, y)
@@ -2339,7 +2436,7 @@ def plot_ymd_speed_sweep_3d(
             if i % beta_step != 0 and i not in (0, len(beta_deg) - 1):
                 continue
 
-            mask = np.isfinite(ay_g[i, :]) & np.isfinite(mz[i, :])
+            mask = result.converged[i, :] & np.isfinite(ay_g[i, :]) & np.isfinite(mz[i, :])
 
             if np.any(mask):
                 ax.plot(
@@ -2357,7 +2454,7 @@ def plot_ymd_speed_sweep_3d(
             if j % hwa_step != 0 and j not in (0, len(hwa_deg) - 1):
                 continue
 
-            mask = np.isfinite(ay_g[:, j]) & np.isfinite(mz[:, j])
+            mask = result.converged[:, j] & np.isfinite(ay_g[:, j]) & np.isfinite(mz[:, j])
 
             if np.any(mask):
                 ax.plot(
@@ -2440,7 +2537,7 @@ def plot_ymd_speed_sweep_surface(
         hwa_deg = np.rad2deg(result.hwa)
 
         beta_grid, hwa_grid = np.meshgrid(beta_deg, hwa_deg, indexing="ij")
-        speed_grid = np.full_like(beta_grid, result.speed, dtype=float)
+        speed_grid = np.where(result.converged, result.speed, np.nan)
 
         normalized_mz = 0.5 + 0.5 * result.mz / max_abs_mz
         normalized_mz = np.clip(normalized_mz, 0.0, 1.0)
@@ -2524,7 +2621,7 @@ def plot_ymd_speed_sweep_hull_surfaces(
         mz = result.mz
         speed_grid = np.full_like(result.ay, result.speed, dtype=float)
 
-        mask = np.isfinite(ay_g) & np.isfinite(mz) & np.isfinite(speed_grid)
+        mask = result.converged & np.isfinite(ay_g) & np.isfinite(mz) & np.isfinite(speed_grid)
 
         if np.any(mask):
             points = np.column_stack(
@@ -2684,7 +2781,7 @@ def plot_ymd_speed_sweep_hull_surfaces(
         speed_grid = np.full_like(result.ay, result.speed, dtype=float)
 
         for i in (0, len(result.beta) - 1):
-            mask = np.isfinite(ay_g[i, :]) & np.isfinite(mz[i, :])
+            mask = result.converged[i, :] & np.isfinite(ay_g[i, :]) & np.isfinite(mz[i, :])
             if np.any(mask):
                 ax.plot(
                     ay_g[i, mask],
@@ -2696,7 +2793,7 @@ def plot_ymd_speed_sweep_hull_surfaces(
                 )
 
         for j in (0, len(result.hwa) - 1):
-            mask = np.isfinite(ay_g[:, j]) & np.isfinite(mz[:, j])
+            mask = result.converged[:, j] & np.isfinite(ay_g[:, j]) & np.isfinite(mz[:, j])
             if np.any(mask):
                 ax.plot(
                     ay_g[mask, j],
@@ -2774,7 +2871,6 @@ def main() -> None:
     if str(repo_root) not in sys.path:
         sys.path.insert(0, str(repo_root))
 
-    from engines.dynpy import Vehicle
     from simulations.envelope.vehicle_yaml import load_vehicle_yaml, project_vehicle_yaml
 
     config_path = DEFAULT_YMD_CONFIG
@@ -2821,10 +2917,12 @@ def main() -> None:
 
     config = config_to_ymd_config(ymd_report_config)
 
-    reduced_model = Vehicle.from_yaml(vehicle_path).model(config.model_dof)
-    print(f"  Engine: DynPy | {config.model_dof} DOF QSS | Runtime: Python")
-
-    result = generate_ymd(vehicle, config, reduced_model=reduced_model)
+    from simulations.envelope.ymd.parallel import generate_ymd_from_vehicle
+    sweep_result = generate_ymd_from_vehicle(
+        vehicle_path, config, cache_directory=REPO_ROOT / "app/user_data/cache/ymd")
+    valid_results = [item for item in sweep_result.results if np.any(item.converged)]
+    result = min(valid_results or sweep_result.results, key=lambda item: abs(item.speed - config.speed))
+    print(f"  Report reference slice: {result.speed:.2f} m/s", flush=True)
 
     report_cfg = ymd_report_config.get("report") or {}
     results_dir = ENVELOPE_DIR / "results"
@@ -2851,27 +2949,16 @@ def main() -> None:
 
     summary, trim_rows = summarize_ymd(result)
 
-    speed_sweep_cfg = ymd_report_config.get("speed_sweep") or {}
-    speed_sweep = np.array(
-        [float(v) for v in speed_sweep_cfg.get("speeds_mps", np.linspace(10.0, 25.0, 7))],
-        dtype=float,
-    )
-    sweep_result: YMDSpeedSweepResult | None = None
-    sweep_rows: list[dict[str, float]] = []
+    sweep_summary, sweep_rows = summarize_ymd_speed_sweep(sweep_result)
+    summary.update(sweep_summary)
+    trim_rows_all = [row for item in sweep_result.results for row in ymd_trim_curve(item)]
 
-    if bool(speed_sweep_cfg.get("enabled", True)):
-        sweep_result = generate_ymd_speed_sweep(
-            vehicle=vehicle,
-            base_config=config,
-            speeds=speed_sweep,
-            reduced_model=reduced_model,
-        )
-        sweep_summary, sweep_rows = summarize_ymd_speed_sweep(sweep_result)
-        summary.update(sweep_summary)
-
-    save_ymd_csv(result, raw_output_path)
+    save_ymd_csv(result, raw_output_path, speed_results=sweep_result.results if sweep_result else None)
+    from simulations.envelope.ymd.surface import save_limit_surface, plot_limit_surface
+    save_limit_surface(sweep_result, raw_output_path.with_name("ymd_limit_surface.csv"))
+    plot_limit_surface(sweep_result, raw_output_path.with_name("ymd_limit_surface.png"))
     save_metric_rows(ymd_metric_rows(summary), metrics_output_path)
-    save_trim_curve_csv(trim_rows, trim_output_path)
+    save_trim_curve_csv(trim_rows_all, trim_output_path)
     if bool(report_cfg.get("enabled", True)):
         build_ymd_report_pdf(
             result,

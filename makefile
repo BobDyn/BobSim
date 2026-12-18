@@ -112,19 +112,21 @@ COMPOSE ?= docker compose
 else
 COMPOSE ?= $(shell if docker compose version >/dev/null 2>&1; then printf "docker compose"; elif command -v docker-compose >/dev/null 2>&1; then printf "docker-compose"; else printf "docker compose"; fi)
 endif
-RUN := $(COMPOSE) run --rm -T $(if $(BOBSIM_VEHICLE),-e BOBSIM_VEHICLE=$(BOBSIM_VEHICLE) )$(if $(BOBSIM_OUT),-e BOBSIM_OUT=$(BOBSIM_OUT) )bobsim
-DOCKER_BUILD_CMD := $(COMPOSE) build
-DOCKER_REBUILD_CMD := $(COMPOSE) build --no-cache
-SHELL_BOBSIM_CMD := $(COMPOSE) run --rm bobsim bash
-SHELL_STANDARD_CMD := $(COMPOSE) run --rm standard bash
-SHELL_ENVELOPE_CMD := $(COMPOSE) run --rm envelope bash
-SHELL_OPT_CMD := $(COMPOSE) run --rm opt bash
+COMPOSE_FILE ?= common/deploy/docker/compose.yml
+COMPOSE_RUN = $(COMPOSE) -f $(COMPOSE_FILE) -p bobsim
+RUN := $(COMPOSE_RUN) run --rm -T $(if $(BOBSIM_VEHICLE),-e BOBSIM_VEHICLE=$(BOBSIM_VEHICLE) )$(if $(BOBSIM_OUT),-e BOBSIM_OUT=$(BOBSIM_OUT) )bobsim
+DOCKER_BUILD_CMD := $(COMPOSE_RUN) build
+DOCKER_REBUILD_CMD := $(COMPOSE_RUN) build --no-cache
+SHELL_BOBSIM_CMD := $(COMPOSE_RUN) run --rm bobsim bash
+SHELL_STANDARD_CMD := $(COMPOSE_RUN) run --rm standard bash
+SHELL_ENVELOPE_CMD := $(COMPOSE_RUN) run --rm envelope bash
+SHELL_OPT_CMD := $(COMPOSE_RUN) run --rm opt bash
 endif
 
 # The app needs a network to publish its port, so it uses the app service, not
 # bobsim. Recursive so that `make app RUN=` also runs the app on the host.
 APP_PORT ?= 8765
-APP_RUN = $(if $(RUN),$(COMPOSE) run --rm -p 127.0.0.1:$(APP_PORT):8765 app,)
+APP_RUN = $(if $(RUN),$(COMPOSE_RUN) run --rm -p 127.0.0.1:$(APP_PORT):8765 app,)
 
 WORKSPACE ?= $(if $(RUN),/workspace,$(CURDIR))
 # A path as the build container sees it: absolute paths as given, others under WORKSPACE.
@@ -158,6 +160,11 @@ help:
 	  'Fidelity: REDUCED_DOF for transients, generation.model_dof for envelopes, LAP_DOF for laps.' \
 		'BobSim targets:' \
 		'' \
+		'  binaries-plan             List native and DAE build configurations' \
+		'  binaries-build            Build the local vehicle catalog' \
+		'  binaries-publish-plan     Preview a catalog upload' \
+		'  knc-catalog               Build/reuse and package all 30 axle KnC variants (KNC_JOBS=2)' \
+		'  knc-catalog-plan          List KnC variants without compiling' \
 		'  init                      Initialize submodules' \
 		'  docker-build              Build the Docker development image' \
 		'  docker-rebuild            Rebuild the Docker image from scratch' \
@@ -194,6 +201,7 @@ help:
 		'  shell-envelope            Open an EnvelopeSim shell' \
 		'  shell-opt                 Open an OptSim shell' \
 		'' \
+		'  build-lite                Build a BobDIL driver FMU on the Linux host (LITE_CONFIG, LITE_LOW_SPEED=1)' \
 		'  sync-vehicle              Report whether the BobLib records match vehicle.yml' \
 		'  sync-vehicle-write        Regenerate those records from vehicle.yml' \
 		'' \
@@ -278,9 +286,17 @@ docker-build:
 docker-rebuild:
 	$(DOCKER_REBUILD_CMD)
 
-app:
+app: frontend-build
 	$(if $(APP_RUN),@echo BobSim app in Docker. Open http://127.0.0.1:$(APP_PORT),)
 	$(APP_RUN) $(PYTHON) -m app.app $(if $(APP_RUN),--host 0.0.0.0 --port 8765,--port $(APP_PORT))
+
+KNC_JOBS ?= 2
+.PHONY: knc-catalog knc-catalog-plan
+knc-catalog:
+	$(RUN) $(PYTHON) -m common.knc_catalog --build --jobs $(KNC_JOBS)
+
+knc-catalog-plan:
+	$(RUN) $(PYTHON) -m common.knc_catalog
 
 # Normal evaluation CSVs have no geometry. This re-runs VISUAL_EVAL with the
 # suspension frames and converts the result to a scene.
@@ -306,7 +322,7 @@ $(VISUAL_DEMO_CONFIG) $(VISUAL_DEMO_DATA):
 visual-demo: $(VISUAL_DEMO_CONFIG) $(VISUAL_DEMO_DATA)
 	@printf '%s\n' 'Synthetic scene written. Open it with: make app, then the Replay tab.'
 
-deploy:
+deploy: frontend-build
 	$(PYTHON) $(DEPLOY_TOOL) --clean
 	$(PYTHON) $(DEPLOY_TOOL) --preflight-only $(DEPLOY_SKIP_CONFLICT_CHECK_ARG)
 	$(PYTHON) $(DEPLOY_TOOL) --mode $(DEPLOY_MODE) $(DEPLOY_INSTALL_DEPS_ARG) $(DEPLOY_SKIP_CONFLICT_CHECK_ARG)
@@ -372,38 +388,43 @@ sync-vehicle:
 sync-vehicle-write:
 	$(PYTHON) -m app.modelica_generator --write
 
-# Records and templates hold the hardpoints. Without them, make misses geometry changes.
-GENERATED_RECORDS := $(wildcard $(BOBLIB_PACKAGE_PATH)/Records/VehicleDefn/*.mo)
-GENERATED_TEMPLATES := $(wildcard $(BOBLIB_PACKAGE_PATH)/Experiments/Standards/BobSimTemplates/*.mo)
+# common/model_cache.py keys each build on every BobLib file, the build script,
+# the C flags, omc and its C compiler, so a BobLib change anywhere rebuilds and a
+# source state built before (another branch, a fresh clone) is restored from
+# .cache/bobsim/models instead of recompiled. It runs in the container so its
+# host-tuned flags match the container's architecture. FORCE because the key,
+# not file mtimes, decides. BOBSIM_CFLAGS_PROFILE=portable drops -march=native
+# so the build can be shared between machines.
+BOBSIM_CFLAGS_PROFILE ?= native
 
 # An outside vehicle builds against a staged BobLib copy. The stager runs every
-# time but only touches the stamp when a staged file changed, so an unchanged
-# car does not recompile.
+# time but only touches the stamp when a staged file changed. The model cache
+# then keys the build on the staged copy's content, so an unchanged car restores
+# instead of recompiling.
 ifneq ($(strip $(BOBSIM_VEHICLE)),)
-VEHICLE_SIM_DEPS := $(STAGED_BOBLIB_STAMP)
-FOUR_POST_SIM_DEPS := $(STAGED_BOBLIB_STAMP)
-BUILD_BOBLIB_ENV := export BOBSIM_BOBLIB="$(call in_workspace,$(STAGED_BOBLIB))";
+MODEL_SOURCE := $(STAGED_BOBLIB)
+MODEL_SOURCE_DEPS := $(STAGED_BOBLIB_STAMP)
 .PHONY: stage-boblib
 stage-boblib:
 	$(RUN) $(PYTHON) -m app.modelica_generator "$(BOBSIM_VEHICLE)" --stage "$(call in_workspace,$(STAGED_BOBLIB))"
 
 $(STAGED_BOBLIB_STAMP): stage-boblib ;
 else
-VEHICLE_SIM_DEPS := $(VEHICLE_SIM_MODEL) $(BOBLIB_PACKAGE_PATH)/package.mo $(GENERATED_RECORDS) $(GENERATED_TEMPLATES)
-FOUR_POST_SIM_DEPS := $(FOUR_POST_SIM_MODEL) $(BOBLIB_PACKAGE_PATH)/package.mo $(GENERATED_RECORDS) $(GENERATED_TEMPLATES)
-BUILD_BOBLIB_ENV :=
+MODEL_SOURCE := $(BOBLIB_PACKAGE_PATH)
+MODEL_SOURCE_DEPS :=
 endif
-BUILD_OUT_ENV := $(if $(BOBSIM_OUT),export BOBSIM_OUT="$(call in_workspace,$(BOBSIM_OUT))";,)
+# The cache sets BOBSIM_NATIVE_CFLAGS for the container's architecture itself.
+MODEL_CACHE_ENV := $(if $(BOBSIM_VEHICLE),BOBSIM_BOBLIB="$(call in_workspace,$(STAGED_BOBLIB))") $(if $(BOBSIM_OUT),BOBSIM_OUT="$(call in_workspace,$(BOBSIM_OUT))")
+MODEL_CACHE = $(RUN) env BOBSIM_CFLAGS_PROFILE=$(BOBSIM_CFLAGS_PROFILE) $(MODEL_CACHE_ENV) $(PYTHON) -m common.model_cache build --source "$(call in_workspace,$(MODEL_SOURCE))"
 
-# BOBSIM_NATIVE_CFLAGS is computed inside the container so it reflects the
-# container's actual architecture, not the host `make` runs on -- clang on
-# AArch64 (e.g. Apple Silicon under Docker Desktop) rejects -march=native,
-# an x86-ism, and needs -mcpu=native instead.
-$(VEHICLE_SIM_EXE): $(BUILD_VEHICLE_MOS) $(VEHICLE_SIM_DEPS)
-	$(RUN) bash -lc 'BOBSIM_NATIVE_CFLAGS="-O3 -march=native -mtune=native"; case "$$(uname -m)" in aarch64|arm64) BOBSIM_NATIVE_CFLAGS="-O3 -mcpu=native -mtune=native";; esac; export BOBSIM_NATIVE_CFLAGS; $(BUILD_BOBLIB_ENV) $(BUILD_OUT_ENV) mkdir -p "$$(dirname "$(call in_workspace,$(VEHICLE_SIM_EXE))")"; rm -f "$(call in_workspace,$(VEHICLE_SIM_EXE))" "$(call in_workspace,$(VEHICLE_SIM_EXE))_init.xml"; omc "$(WORKSPACE)/$(BUILD_VEHICLE_MOS)" && test -f "$(call in_workspace,$(VEHICLE_SIM_EXE))" && test -f "$(call in_workspace,$(VEHICLE_SIM_EXE))_init.xml"'
+$(VEHICLE_SIM_EXE): $(MODEL_SOURCE_DEPS) FORCE
+	$(MODEL_CACHE) --mos "$(call in_workspace,$(BUILD_VEHICLE_MOS))" --exe "$(call in_workspace,$(VEHICLE_SIM_EXE))"
 
-$(FOUR_POST_SIM_EXE): $(BUILD_FOUR_POST_MOS) $(FOUR_POST_SIM_DEPS)
-	$(RUN) bash -lc 'BOBSIM_NATIVE_CFLAGS="-O3 -march=native -mtune=native"; case "$$(uname -m)" in aarch64|arm64) BOBSIM_NATIVE_CFLAGS="-O3 -mcpu=native -mtune=native";; esac; export BOBSIM_NATIVE_CFLAGS; $(BUILD_BOBLIB_ENV) $(BUILD_OUT_ENV) mkdir -p "$$(dirname "$(call in_workspace,$(FOUR_POST_SIM_EXE))")"; rm -f "$(call in_workspace,$(FOUR_POST_SIM_EXE))" "$(call in_workspace,$(FOUR_POST_SIM_EXE))_init.xml"; omc "$(WORKSPACE)/$(BUILD_FOUR_POST_MOS)" && test -f "$(call in_workspace,$(FOUR_POST_SIM_EXE))" && test -f "$(call in_workspace,$(FOUR_POST_SIM_EXE))_init.xml"'
+$(FOUR_POST_SIM_EXE): $(MODEL_SOURCE_DEPS) FORCE
+	$(MODEL_CACHE) --mos "$(call in_workspace,$(BUILD_FOUR_POST_MOS))" --exe "$(call in_workspace,$(FOUR_POST_SIM_EXE))"
+
+.PHONY: FORCE
+FORCE:
 
 # SHARK is optional. Without it, the already-imported variant is overlaid.
 # Runs in the container because ARGS=--four-post needs the container-built simulator.
@@ -618,3 +639,38 @@ clean-owned:
 	fi
 
 clean-all: clean clean-app clean-visual clean-standard clean-lap clean-envelope clean-opt clean-owned
+
+.PHONY: build-lite
+build-lite:
+	$(PYTHON) -m common.lite_build $(if $(LITE_OUTPUT_DIR),--output "$(LITE_OUTPUT_DIR)") $(if $(LITE_CONFIG),--config "$(LITE_CONFIG)") $(if $(filter 1,$(LITE_LOW_SPEED)),--low-speed-relaxation)
+
+# Native catalog runs on the host: its compiler ABI and AWS credentials are used.
+BINARY_JOBS ?= 2
+BINARY_BUCKET ?= bobdyn-binaries-prod
+BINARY_PROFILE ?= $(if $(AWS_PROFILE),$(AWS_PROFILE),default)
+BINARY_PREFIX ?= native/v1
+BINARY_OUTPUT ?= app/user_data/cache/binary_catalog
+BINARY_FORMATS ?= native dae
+BINARY_ARGS = --output "$(BINARY_OUTPUT)" --bucket "$(BINARY_BUCKET)" --prefix "$(BINARY_PREFIX)" --formats $(BINARY_FORMATS)
+.PHONY: binaries-plan binaries-build binaries-publish binaries-publish-plan binaries-release
+binaries-plan:
+	$(PYTHON) -m common.binary_catalog plan --formats $(BINARY_FORMATS)
+binaries-build:
+	$(PYTHON) -m common.binary_catalog build $(BINARY_ARGS) --jobs $(BINARY_JOBS)
+binaries-publish:
+	AWS_PROFILE="$(BINARY_PROFILE)" $(PYTHON) -m common.binary_catalog publish $(BINARY_ARGS)
+binaries-publish-plan:
+	$(PYTHON) -m common.binary_catalog publish $(BINARY_ARGS) --dry-run
+binaries-release: binaries-build
+	$(MAKE) binaries-publish
+
+# Node is a development/build dependency; packaged apps serve static assets.
+.PHONY: frontend-build frontend-test
+frontend/node_modules/.package-lock.json: frontend/package.json frontend/package-lock.json
+	npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
+
+frontend-build: frontend/node_modules/.package-lock.json
+	npm --prefix frontend run build
+
+frontend-test: frontend-build
+	npm --prefix frontend test -- --update-snapshots=none

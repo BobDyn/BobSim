@@ -363,6 +363,8 @@ def _module_name_from_path(path: Path) -> str | None:
         return None
     if "__pycache__" in path.parts or "external" in path.parts:
         return None
+    if path.is_relative_to(ROOT / "app" / "user_data"):
+        return None
     if path.is_relative_to(ROOT / "common" / "deploy"):
         return None
 
@@ -426,6 +428,8 @@ def _artifact_path(output_root: Path, mode: str) -> Path:
 
 def build_pyinstaller(mode: str, install_deps: bool, skip_conflict_check: bool) -> None:
     preflight(skip_conflict_check=skip_conflict_check)
+    if not all((ROOT / "app/static/dist" / name).is_file() for name in ("study.js", "study.css")):
+        raise SystemExit("Frontend assets are missing. Run make frontend-build before packaging BobSim.")
     _ensure_build_dependencies(install_deps)
     generate_icon_assets()
 

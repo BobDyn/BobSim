@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from ipaddress import ip_address
 import mimetypes
+import tempfile
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
@@ -13,7 +14,14 @@ from urllib.parse import parse_qs, unquote, urlparse
 from app.http_utils import parse_byte_range as _parse_byte_range
 from app import visual as app_visual
 from app import execution as workspace_execution
-from engines.kinpy import kinematic_curves_payload
+from app.native_runs import kinematic_curves_payload
+from app.native_travel import travel_payload
+from common import native_artifacts
+from app import native_service
+from app import studies
+from app import packages
+from app import study_runs
+from app import operating_points
 
 
 ROOT = Path.cwd()
@@ -103,12 +111,24 @@ class BobSimHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         try:
             if parsed.path == "/":
-                self._send_static(STATIC_ROOT / "index.html")
+                if not all((STATIC_ROOT / "dist" / name).is_file() for name in ("study.js", "study.css")):
+                    self.send_error(HTTPStatus.SERVICE_UNAVAILABLE,
+                                    "Frontend assets are missing. Run make frontend-build, then reload.")
+                else:
+                    self._send_static(STATIC_ROOT / "index.html")
             elif parsed.path.startswith("/static/"):
                 rel = parsed.path.removeprefix("/static/")
                 self._send_static(_safe_static_path(rel))
             elif parsed.path == "/media/bob.png":
                 self._send_static(ROOT / "common/reporting/media/bob.png")
+            elif parsed.path == "/api/operating-points":
+                self._send_json(operating_points.catalog())
+            elif parsed.path == "/api/operating-points/status":
+                self._send_json(operating_points.status(_query_one(parsed.query, "id")))
+            elif parsed.path == "/api/operating-points/point":
+                self._send_json(operating_points.point(
+                    _query_one(parsed.query, "id"), float(_query_one(parsed.query, "speed")),
+                    float(_query_one(parsed.query, "beta")), float(_query_one(parsed.query, "steering"))))
             elif parsed.path == "/api/status":
                 self._send_json(status_payload())
             elif parsed.path == "/api/configs":
@@ -124,6 +144,17 @@ class BobSimHandler(BaseHTTPRequestHandler):
                 self._send_json(vehicle_workspace_payload(vehicle_key))
             elif parsed.path == "/api/vehicle-templates":
                 self._send_json(vehicle_template_payloads())
+            elif parsed.path == "/api/studies":
+                identity = parse_qs(parsed.query).get("id", [None])[0]
+                self._send_json(studies.request({"id": identity, "vehicle_id":
+                    parse_qs(parsed.query).get("vehicle_id", [None])[0]}) if identity else studies.catalog())
+            elif parsed.path == "/api/studies/runs":
+                self._send_json(study_runs.catalog(_query_one(parsed.query, "id")))
+            elif parsed.path == "/api/studies/comparison":
+                self._send_json(studies.comparison(_query_one(parsed.query, "id"), _query_one(parsed.query, "batch")))
+            elif parsed.path == "/api/studies/simulation":
+                self._send_json(studies.simulation(
+                    _query_one(parsed.query, "id"), _query_one(parsed.query, "analysis")))
             elif parsed.path == "/api/simulations":
                 self._send_json(simulation_workspace())
             elif parsed.path == "/api/simulations/comparison":
@@ -202,13 +233,22 @@ class BobSimHandler(BaseHTTPRequestHandler):
                 or self.headers.get("Sec-Fetch-Site") == "cross-site":
             self._send_error(HTTPStatus.FORBIDDEN, "Cross-origin API requests are not allowed")
             return
-        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+        path = urlparse(self.path).path
+        expected_type = "application/zip" if path == "/api/packages/import" else "application/json"
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != expected_type:
             self._send_error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "API requests require application/json")
             return
         path = urlparse(self.path).path
-        launches_job = path == "/api/jobs" or (path.startswith("/api/workflows/") and path.endswith("/run"))
-        read_only = path in {"/api/results/series", "/api/kinematics/curves", "/api/tires/eval", "/api/tracks/preview"}
-        cancels_job = path.startswith("/api/jobs/") and path.endswith("/cancel")
+        launches_job = path in {"/api/jobs", "/api/native/build", "/api/native/run", "/api/studies/run"} or (
+            path.startswith("/api/workflows/") and path.endswith("/run"))
+        read_only = path in {"/api/reports/editor", "/api/kinematics/travel", "/api/native/status",
+                             "/api/studies/series", "/api/studies/report",
+                             "/api/results/series",
+                             "/api/kinematics/curves", "/api/tires/eval", "/api/tracks/preview"}
+        # Private operating-point cancellation must work while a vehicle batch
+        # holds the active-workspace lock, just like ordinary job cancellation.
+        cancels_job = path == '/api/operating-points/cancel' or (
+            path.startswith("/api/jobs/") and path.endswith("/cancel"))
         if launches_job or cancels_job or read_only or path == "/api/simulations/visualization-settings":
             self._handle_post()
             return
@@ -226,8 +266,53 @@ class BobSimHandler(BaseHTTPRequestHandler):
         sync_runtime()
         parsed = urlparse(self.path)
         try:
+            if parsed.path == "/api/packages/import":
+                remaining = int(self.headers.get("Content-Length", "0"))
+                if not 0 < remaining <= packages.MAX_BYTES:
+                    raise ValueError("Choose a BobSim package smaller than 4 GiB")
+                with tempfile.TemporaryFile() as stream:
+                    while remaining:
+                        block = self.rfile.read(min(1024 * 1024, remaining))
+                        if not block:
+                            raise ValueError("Incomplete package upload")
+                        stream.write(block)
+                        remaining -= len(block)
+                    stream.seek(0)
+                    self._send_json(packages.import_package(stream,
+                        parse_qs(parsed.query).get('study_id', [None])[0]))
+                return
             body = self._read_json_body()
-            if parsed.path == "/api/jobs":
+            if parsed.path == "/api/operating-points/start":
+                self._send_json(operating_points.start(str(body.get("source_id", "")),
+                    body.get("speeds"), body.get("workers", 2), body.get("study_id")), status=HTTPStatus.CREATED)
+            elif parsed.path == "/api/operating-points/cancel":
+                self._send_json(operating_points.cancel(str(body.get("id", ""))))
+            elif parsed.path == "/api/packages/export":
+                self._send_json(packages.export_package(str(body.get("kind", "")), body.get("id"),
+                    body.get('run_id'), body.get('run_kind', 'batch')))
+            elif parsed.path == "/api/studies/runs":
+                self._send_json(study_runs.update(body))
+            elif parsed.path == "/api/studies/run":
+                self._send_json(studies.start(str(body.get("id", "")), body.get("cases")), status=HTTPStatus.CREATED)
+            elif parsed.path == "/api/studies":
+                self._send_json(studies.request(body))
+            elif parsed.path == "/api/studies/series":
+                self._send_json(studies.series(body))
+            elif parsed.path == "/api/studies/report":
+                from app.study_reports import report
+                self._send_json(report(body))
+            elif parsed.path == "/api/studies/export":
+                self._send_json(studies.export_pdf(body))
+            elif parsed.path == "/api/native/status":
+                self._send_json(native_artifacts.status(body.get("vehicle", {})))
+            elif parsed.path == "/api/native/run":
+                self._send_json(native_service.start_run(
+                    body.get("vehicle", {}), str(body.get("kind", "")), body.get("settings", {})),
+                                status=HTTPStatus.CREATED)
+            elif parsed.path == "/api/native/build":
+                self._send_json(native_service.start_build(body.get("vehicle", {}), str(body.get("kind", ""))),
+                                status=HTTPStatus.CREATED)
+            elif parsed.path == "/api/jobs":
                 job = start_job(str(body.get("action_id", "")))
                 self._send_json(job, status=HTTPStatus.CREATED)
             elif parsed.path.startswith("/api/jobs/") and parsed.path.endswith("/cancel"):
@@ -298,6 +383,16 @@ class BobSimHandler(BaseHTTPRequestHandler):
                     str(body.get("vehicle_key", "")) or None,
                 )
                 self._send_json(payload)
+            elif parsed.path == "/api/reports/editor":
+                from app.report_editor import report_editor
+                if body.get("action") == "save" and body.get("reuse"):
+                    workspace_execution.reserve()
+                    try:
+                        self._send_json(report_editor(body))
+                    finally:
+                        workspace_execution.LOCK.release()
+                else:
+                    self._send_json(report_editor(body))
             elif parsed.path == "/api/results/series":
                 raw_signals = body.get("signals", [])
                 if not isinstance(raw_signals, list):
@@ -310,6 +405,8 @@ class BobSimHandler(BaseHTTPRequestHandler):
                     color_signal=str(body["color_signal"]) if body.get("color_signal") else None,
                 )
                 self._send_json(payload)
+            elif parsed.path == "/api/kinematics/travel":
+                self._send_json(travel_payload(body.get("vehicle"), body.get("pose"), axis=body.get("axis")))
             elif parsed.path == "/api/kinematics/curves":
                 vehicle = body.get("vehicle")
                 if vehicle is None:
@@ -457,4 +554,3 @@ def run(host: str, port: int) -> None:
         print("\nStopping BobSim app")
     finally:
         server.server_close()
-

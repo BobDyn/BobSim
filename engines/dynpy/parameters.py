@@ -10,7 +10,8 @@ from typing import Any, Iterable, Mapping, Sequence
 
 import numpy as np
 from numpy.typing import NDArray
-from common.damper_curves import ResolvedDamperCurve, resolve_damper_curve
+from common.powertrain import DriveEnvelope, gear_schedule, motor_curve
+from common.damper_curves import ResolvedDamperCurve, resolve_axle_damper_curves
 
 from common.vehicle_io import (
     load_yaml,
@@ -48,6 +49,7 @@ class PowertrainLimits:
     peak_drive_force_n: float
     continuous_drive_force_n: float
     maximum_vehicle_speed_mps: float
+    drive_envelope: DriveEnvelope | None = None
 
 
 @dataclass(frozen=True)
@@ -89,6 +91,7 @@ class ReducedVehicleParameters:
     # consistent with the spring-rate projection; not a travel-dependent ratio.
     damper_curves: tuple[ResolvedDamperCurve, ...] = ()
     damper_motion_ratios: tuple[float, ...] = ()
+    drive_envelope: DriveEnvelope | None = None
 
     @property
     def tires(self) -> tuple[MF52Tire, MF52Tire, MF52Tire, MF52Tire]:
@@ -199,10 +202,8 @@ def load_reduced_vehicle_parameters(
     )
     front_spring_rate = _wheel_rate(data, "front", metrics, track=2.0 * abs(front_wc[1]))
     rear_spring_rate = _wheel_rate(data, "rear", metrics, track=2.0 * abs(rear_wc[1]))
-    front_damping = _wheel_damping(data, "front", metrics)
-    rear_damping = _wheel_damping(data, "rear", metrics)
-    front_curve = resolve_damper_curve(data["front"]["actuation"]["shock"])
-    rear_curve = resolve_damper_curve(data["rear"]["actuation"]["shock"])
+    front_curves = resolve_axle_damper_curves(data["front"]["actuation"]["shock"])
+    rear_curves = resolve_axle_damper_curves(data["rear"]["actuation"]["shock"])
     front_ratio = _damper_motion_ratio(metrics, "front")
     rear_ratio = _damper_motion_ratio(metrics, "rear")
 
@@ -251,12 +252,12 @@ def load_reduced_vehicle_parameters(
             rear_spring_rate,
         ),
         suspension_damping_n_s_per_m=(
-            front_damping,
-            front_damping,
-            rear_damping,
-            rear_damping,
+            _table_slope(front_curves[0].table) / front_ratio**2,
+            _table_slope(front_curves[1].table) / front_ratio**2,
+            _table_slope(rear_curves[0].table) / rear_ratio**2,
+            _table_slope(rear_curves[1].table) / rear_ratio**2,
         ),
-        damper_curves=(front_curve, front_curve, rear_curve, rear_curve),
+        damper_curves=front_curves + rear_curves,
         damper_motion_ratios=(front_ratio, front_ratio, rear_ratio, rear_ratio),
         antiroll_stiffness_nm_per_rad=(
             metrics.get("arb_roll_stiffness_front_Nm_per_rad", 0.0),
@@ -287,6 +288,7 @@ def load_reduced_vehicle_parameters(
         peak_drive_power_w=powertrain.peak_power_w,
         continuous_drive_power_w=powertrain.continuous_power_w,
         peak_drive_force_n=powertrain.peak_drive_force_n,
+        drive_envelope=powertrain.drive_envelope,
         continuous_drive_force_n=powertrain.continuous_drive_force_n,
         maximum_drive_speed_mps=powertrain.maximum_vehicle_speed_mps,
         drive_distribution_front=0.0,
@@ -341,7 +343,15 @@ def project_powertrain_limits(
     maximum_motor_speed_radps = (
         float(motor["rpm_max_peak"]) * 2.0 * math.pi / 60.0
     )
+    schedule = gear_schedule(data)
+    curve = motor_curve(motor)
+    ratios = tuple(ratio * gear for gear in schedule.get("gearRatios", (1.0,)))
+    envelope = None
+    if schedule or curve:
+        peak_torque = min(peak_torque, float(motor["I_peak_2min"]) * float(motor["Kt_Nm_per_A"]))
+        envelope = DriveEnvelope(curve, ratios, radius, peak_torque, float(motor["rpm_max_peak"]))
     return PowertrainLimits(
+        drive_envelope=envelope,
         peak_power_w=peak_power,
         continuous_power_w=continuous_power,
         hardware_peak_power_w=hardware_peak_power,
@@ -349,9 +359,9 @@ def project_powertrain_limits(
         peak_motor_torque_nm=peak_torque,
         continuous_motor_torque_nm=continuous_torque,
         final_drive_ratio=ratio,
-        peak_drive_force_n=peak_torque * ratio / radius,
-        continuous_drive_force_n=continuous_torque * ratio / radius,
-        maximum_vehicle_speed_mps=maximum_motor_speed_radps * radius / ratio,
+        peak_drive_force_n=peak_torque * ratios[0] / radius,
+        continuous_drive_force_n=continuous_torque * ratios[0] / radius,
+        maximum_vehicle_speed_mps=maximum_motor_speed_radps * radius / ratios[-1],
     )
 
 
@@ -427,17 +437,6 @@ def _wheel_rate(
     shock_rate = _table_slope(data[axle]["actuation"]["shock"]["spring_table"]["table"])
     motion_ratio = metrics.get(f"static_motion_ratio_{axle}", 1.0)
     return shock_rate / max(motion_ratio**2, 1e-9)
-
-
-def _wheel_damping(
-    data: Mapping[str, Any],
-    axle: str,
-    metrics: Mapping[str, float],
-) -> float:
-    # Retained as an endpoint-equivalent diagnostic; transient forces use the full curve.
-    shock_damping = _table_slope(resolve_damper_curve(data[axle]["actuation"]["shock"]).table)
-    motion_ratio = _damper_motion_ratio(metrics, axle)
-    return shock_damping / motion_ratio**2
 
 
 def _damper_motion_ratio(metrics: Mapping[str, float], axle: str) -> float:

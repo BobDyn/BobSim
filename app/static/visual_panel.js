@@ -46,6 +46,7 @@
 
   async function loadRuns() {
     const capture = state.capture;
+    setStatus("Loading captured runs…");
     let body;
     try {
       const response = await fetch("/api/visual/runs");
@@ -85,6 +86,7 @@
 
   async function loadRun(runId) {
     const version = ++state.loadVersion;
+    const finish = window.BobSimActivity?.begin("Loading animation…") || (() => {});
     setStatus("Loading " + runId + "…");
     try {
       const [header, buffer] = await Promise.all([
@@ -105,7 +107,7 @@
       setStatus("");
     } catch (error) {
       if (version === state.loadVersion) setStatus("Could not open this run: " + error.message);
-    }
+    } finally { finish(); }
   }
 
   function setStatus(text) {
@@ -151,7 +153,8 @@
         state.viewer.layers[key] = box.checked;
       });
       wrap.appendChild(box);
-      wrap.appendChild(document.createTextNode(label));
+      wrap.appendChild(document.createTextNode(key === "arrows" && header.force_vectors
+        ? "Applied forces · 1 m = 1 kN" : label));
       menu.appendChild(wrap);
       if (key === "tracks") {
         const legend = document.createElement("div");
@@ -804,6 +807,10 @@
   }
 
   function bootstrap() {
+    document.addEventListener("bobsim-theme-change", () => {
+      state.viewer?.render();
+      if (state.scene && state.viewer) renderFrictionCircles(state.scene.frameAt(state.viewer.simTime));
+    });
     document.addEventListener("bobsim-view-change", watch);
     watch();
   }

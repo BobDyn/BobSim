@@ -8,6 +8,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 import os
+from common.powertrain import DriveEnvelope
 from common.vehicle_io import active_vehicle, output_path, repo_root
 from pathlib import Path
 from typing import Any, Literal, Mapping, cast
@@ -86,6 +87,15 @@ class VehicleParams:
 
     # Floor for extrapolated loads.
     mu_min: float = 0.8
+    drive_envelope: DriveEnvelope | None = None
+
+    def drive_force_at(self, speed: float) -> float:
+        """Apply speed, gearing and torque limits before checking wheel power."""
+        if speed > self.max_drive_speed:
+            return 0.0
+        if self.drive_envelope is None:
+            return self.max_drive_force
+        return min(self.max_drive_force, self.drive_envelope.force(speed))
 
 
 @dataclass(frozen=True)
@@ -351,7 +361,7 @@ def powertrain_force_limit(vehicle: VehicleParams, speed: float) -> float:
     speed_safe = max(speed, 1.0)
     power_limited_force = vehicle.max_drive_power / speed_safe
 
-    return min(vehicle.max_drive_force, power_limited_force)
+    return min(vehicle.drive_force_at(speed), power_limited_force)
 
 
 def is_feasible(
@@ -509,7 +519,7 @@ def _actuator_margins(
     torque = np.asarray(inputs.wheel_torques_nm)
     force = float(np.sum(torque / np.asarray(model.parameters.wheel_radius_m)))
     power = float(np.dot(torque, wheel_speed))
-    drive_limit = 0.0 if speed > vehicle.max_drive_speed else vehicle.max_drive_force
+    drive_limit = vehicle.drive_force_at(speed)
     margins = []
     if np.isfinite(drive_limit):
         margins.append((drive_limit - force) / (vehicle.mass * G))
@@ -2729,6 +2739,14 @@ def build_ggv_report_pdf(
         _add_ggv_track_page(pdf, track_rows, summary)
 
     print(f"Saved GGV PDF report: {output}")
+    from common.reporting.editable import save_report_data
+    from common.reporting.envelope_results import ggv
+    rows = [dict(speed_mps=float(env.speed), ay_mps2=float(ay),
+                 ax_accel_mps2=float(accel), ax_brake_mps2=float(brake))
+            for env in envelopes for ay, accel, brake in zip(env.ay, env.ax_accel, env.ax_brake)]
+    plots, result = ggv(rows)
+    result['summary'] = summary
+    save_report_data(output, {**config, 'plots': plots}, result)
 
 
 def _add_title_page(pdf: PdfPages, report_cfg: dict[str, Any]) -> None:

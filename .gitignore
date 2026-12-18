@@ -121,6 +121,16 @@ common/deploy/dist/
 
 *.claude/*
 !.claude/settings.json
+!.claude/skills/
+
+# Frontend build outputs and browser test reports; reference screenshots are tracked.
+/frontend/node_modules/
+/frontend/playwright-report/
+/frontend/test-results/
+/app/static/dist/
 
 simulations/lap/results/
 simulations/reduced/results/
+
+# Compiled simulator cache (common/model_cache.py)
+.cache/

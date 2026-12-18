@@ -36,6 +36,8 @@ class SingleLayout:
 
             item_style = item.get("style", style)
             plot_kwargs = {}
+            if item.get("marker") is not None:
+                plot_kwargs["marker"] = item["marker"]
             if item.get("alpha") is not None:
                 plot_kwargs["alpha"] = item["alpha"]
             if item.get("markersize") is not None:
@@ -58,16 +60,8 @@ class SingleLayout:
             if item.get("group") is not None and not item.get("match_color"):
                 group_colors.setdefault(item["group"], line.get_color())
 
-            fit = plotter.compute_fit(x, y, p_cfg) if item.get("fit", p_cfg.get("fit", False)) else None
-            if fit is not None:
-                ax.plot(
-                    x,
-                    fit,
-                    "--",
-                    linewidth=2,
-                    color=line.get_color(),
-                    alpha=0.85,
-                )
+            if item.get("fit", p_cfg.get("fit", False)):
+                plotter.draw_fit(ax, x, y, p_cfg, color=line.get_color(), label=label)
 
         refs = p_cfg.get("reference")
         if refs:
@@ -93,10 +87,14 @@ class SingleLayout:
             ax.set_xlim(min(xmins), max(xmaxs))
 
         ax.grid(True, linestyle="--", linewidth=0.5, alpha=0.7)
+        if p_cfg.get('aspect') == 'equal':
+            ax.set_aspect('equal', adjustable='box')
         ax.tick_params(labelsize=10)
 
         if ax.get_legend_handles_labels()[0]:
-            ax.legend()
+            handles, labels = ax.get_legend_handles_labels()
+            unique = dict(zip(labels, handles))
+            ax.legend(unique.values(), unique.keys())
 
         fig.subplots_adjust(
             left=1.25 / 11,

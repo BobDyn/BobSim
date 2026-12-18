@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 import hashlib
+from common.powertrain import gear_schedule, motor_curve
 import json
 import math
 import re
@@ -570,7 +571,7 @@ def plan_modelica_stack(vehicle_path: str | Path, *, root: str | Path | None = N
             vehicle_template_path,
             _vehicle_template_text(
                 vehicle_template_name, record_name, front_arch, rear_arch, front_brake_bias,
-                driveline.differential_architecture,
+                driveline.differential_architecture, gear_schedule(data),
             ),
         ),
         (
@@ -652,6 +653,9 @@ def _preserved_initialization(
     initialization = _record_parameters(entry).get("pInitialization")
     if initialization is None:
         return None
+    if gear_schedule(data):
+        raise ValueError("The stored QSS pose uses the fixed transmission. "
+                         "Set modelica_initialization: legacy for scheduled gearing.")
     solved_for = _entry_record_name(entry)
     if solved_for != record_name or not record_path.is_file():
         raise ValueError(
@@ -1082,6 +1086,7 @@ def _powertrain_sections(data: Mapping[str, Any], driveline: DrivelineMapping) -
     powertrain = data.get("powertrain")
     powertrain = powertrain if isinstance(powertrain, Mapping) else {}
     sections: list[str] = []
+    motor_curve(powertrain.get("pMotor", {}))
     for key, record_type, name, description in POWERTRAIN_RECORDS:
         values = powertrain.get(key, {})
         assignments = [(str(field), value) for field, value in values.items()] if isinstance(values, Mapping) else []
@@ -1255,6 +1260,7 @@ def _vehicle_template_text(
     rear_arch: ArchitectureSpec,
     front_brake_bias: float | None,
     differential_architecture: str | None,
+    schedule: Mapping[str, Any] | None = None,
 ) -> str:
     record = f"BobLib.Records.VehicleDefn.{record_name}"
     chassis_assignments: tuple[tuple[str, Any], ...] = (
@@ -1271,6 +1277,17 @@ def _vehicle_template_text(
         ("frontBrakePlacement", ModelicaExpression(f"{BRAKE_PLACEMENT}.{FRONT_BRAKE_PLACEMENT}")),
         ("rearBrakePlacement", ModelicaExpression(f"{BRAKE_PLACEMENT}.{REAR_BRAKE_PLACEMENT}")),
     ]
+    if schedule:
+        extends_assignments.extend((
+            ("redeclare BobLib.Transmissions.SpeedScheduledTransmission transmission", ModelicaCall("", (
+                ("pTransmission", ModelicaExpression("pVehicle.transmission")),
+                ("axleReduction", ModelicaExpression("pVehicle.driveline.inputRatio")),
+                ("pSchedule", ModelicaCall("", tuple(schedule.items()))),
+            ))),
+            ("vcu", ModelicaCall("", (
+                ("activeDriveRatio", ModelicaExpression("transmission.appliedRatio*pVehicle.driveline.inputRatio")),
+            ))),
+        ))
     if differential_architecture is not None:
         extends_assignments.append(
             ("differentialArchitecture", ModelicaExpression(f"{DIFFERENTIAL_ARCHITECTURE}.{differential_architecture}"))
@@ -1345,6 +1362,7 @@ def _vehicle_entry_text(vehicle_template_name: str, initialization: str | None =
     chassis = [
         "useRuntimeDamperTable = useRuntimeDamperTables",
         "runtimeDamperTableFile = damperTableFile",
+        "useCornerDamperTables = useCornerDamperTables",
     ]
     if initialization:
         chassis.extend([
@@ -1376,6 +1394,8 @@ def _vehicle_entry_text(vehicle_template_name: str, initialization: str | None =
             ' annotation(Evaluate = false, choices(checkBox = true));',
             '  parameter String damperTableFile = "damper_tables.txt" "Named force-velocity table file"'
             ' annotation(Evaluate = false);',
+            '  parameter Boolean useCornerDamperTables = false "Load independent corner curves at startup"'
+            ' annotation(Evaluate = false, choices(checkBox = true));',
             f"  extends {TEMPLATE_PACKAGE}.{vehicle_template_name}{modifier};",
             "  extends BobLib.Icons.SimulationIcon;",
             "",

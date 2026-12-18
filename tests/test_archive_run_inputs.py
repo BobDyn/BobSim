@@ -520,7 +520,7 @@ def test_analysis_groups_are_explicit_unique_and_vehicle_owned(archive_workspace
     assert result['analysis_groups'] == ['kinematic', 'transient']
     assert result['simulations'] == []
     assert app.simulation_workspace()['analysis_groups'] == ['kinematic', 'transient']
-    with pytest.raises(ValueError, match='Choose Track, Kinematic'):
+    with pytest.raises(ValueError, match='Choose Kinematics'):
         app.simulation_workspace('add-analysis', {'group': 'unknown'})
     with pytest.raises(ValueError, match='active vehicle changed'):
         app.simulation_workspace('add-analysis', {'group': 'steady-state', 'vehicle_key': 'other'})
@@ -548,7 +548,8 @@ def test_existing_simulations_infer_groups_and_empty_group_survives_delete(archi
 
 
 @pytest.mark.parametrize('workflow,group', [('four-post', 'kinematic'), ('ggv', 'steady-state'),
-                                           ('lap-qss', 'steady-state'), ('reduced-ramp-steer', 'transient')])
+                                           ('lap-qss', 'lap'), ('lap-transient', 'lap'),
+                                           ('reduced-ramp-steer', 'transient')])
 def test_existing_analysis_group_mapping(archive_workspace, workflow, group):
     import json
 
@@ -631,7 +632,9 @@ def test_archive_retains_job_start_tires_after_library_changes(archive_workspace
     assert (archived.parent / 'tires/front.tir').read_text() == snapshot['tire_texts']['front']
 
 
-def test_maneuver_model_change_persists_without_losing_waveform(archive_workspace, monkeypatch):
+def test_maneuver_is_modelica_only_without_reinterpreting_saved_angles(archive_workspace, monkeypatch):
+    import json
+
     root, active = archive_workspace
     settings = {'model_dof': 6, 'maneuver': 'sine', 'frequency_hz': .75, 'amplitude_deg': 4.}
     active.write_text(yaml.safe_dump(settings))
@@ -641,16 +644,29 @@ def test_maneuver_model_change_persists_without_losing_waveform(archive_workspac
     monkeypatch.setattr(app, 'WORKFLOWS', workflows)
     monkeypatch.setattr(app, 'BASE_CONFIG_SPECS', {w.id: app.ConfigSpec(w.id, 'response', 'Maneuver',
         'sim.yml', workflow_id=w.id, relocatable=True) for w in workflows})
-    simulation = app.simulation_workspace('create', {'workflow_id': 'maneuver'})['simulation']
-    for model in ('14', 'mbd', '3'):
-        app.simulation_workspace('set-maneuver-model', {'id': simulation['id'], 'model': model})
-        loaded = app.simulation_workspace('load', {'id': simulation['id']})
-        assert loaded['simulation']['workflow_id'] == ('mbd-maneuver' if model == 'mbd' else 'maneuver')
-        data = yaml.safe_load(active.read_text())
-        assert data['frequency_hz'] == .75
-        assert data['amplitude_deg'] == 4.
-        if model != 'mbd':
-            assert data['model_dof'] == int(model)
+    with pytest.raises(ValueError, match='Modelica'):
+        app.simulation_workspace('create', {'workflow_id': 'maneuver'})
+    simulation = app.simulation_workspace('create', {'workflow_id': 'mbd-maneuver'})['simulation']
+    for model in ('14', '3'):
+        with pytest.raises(ValueError, match='Modelica'):
+            app.simulation_workspace('set-maneuver-model', {'id': simulation['id'], 'model': model})
+    app.simulation_workspace('set-maneuver-model', {'id': simulation['id'], 'model': 'mbd'})
+    loaded = app.simulation_workspace('load', {'id': simulation['id']})
+    assert loaded['simulation']['workflow_id'] == 'mbd-maneuver'
+    assert yaml.safe_load(active.read_text()) == settings
+
+    # Existing saved reduced results stay readable, but cannot silently acquire
+    # Modelica's handwheel-angle interpretation or start a reduced response run.
+    from app import data_services
+    path = data_services._vehicle_workspace_dir('original') / 'simulations.json'
+    items = json.loads(path.read_text())
+    items.append({**items[0], 'id': 'legacy', 'workflow_id': 'maneuver'})
+    path.write_text(json.dumps(items))
+    assert app.simulation_workspace('load', {'id': 'legacy'})['simulation']['workflow_id'] == 'maneuver'
+    with pytest.raises(ValueError, match='Modelica'):
+        app.simulation_workspace('prepare-run', {'id': 'legacy'})
+    with pytest.raises(ValueError, match='Modelica'):
+        app.simulation_workspace('set-maneuver-model', {'id': 'legacy', 'model': 'mbd'})
 
 
 def test_linked_lap_power_belongs_to_archived_ggv(linked_ggv_workspace):
@@ -689,3 +705,148 @@ def test_linked_ggv_requires_recorded_parameters(linked_ggv_workspace, monkeypat
     workspace = app.simulation_workspace('list')
     dependency = next(item['ggv_input'] for item in workspace['simulations'] if item['id'] == lap['id'])
     assert dependency['status'] == status
+
+
+def test_workspace_order_moves_only_siblings_and_preserves_configs(archive_workspace):
+    import json
+    from app import data_services
+    root, active = archive_workspace
+    created = [app.simulation_workspace("create", {"workflow_id": "study", "name": name})["simulation"]
+               for name in ("A", "B", "C")]
+    key = data_services._active_vehicle_workspace_key()
+    path = data_services._vehicle_workspace_dir(key) / "simulations.json"
+    items = json.loads(path.read_text())
+    other = {"id": "envelope", "workflow_id": "ggv", "name": "GGV", "config_text": "unrelated"}
+    items.insert(1, other)
+    path.write_text(json.dumps(items))
+    before = {item["id"]: item for item in items}
+    a, b, c = [item["id"] for item in created]
+    app.simulation_workspace("move", {"id": c, "direction": "up"})
+    assert [s["id"] for s in app.simulation_workspace()["simulations"]] == [a, "envelope", c, b]
+    app.simulation_workspace("move", {"id": b, "target_id": a, "position": "before"})
+    assert [s["id"] for s in app.simulation_workspace()["simulations"]] == [b, "envelope", a, c]
+    app.simulation_workspace("move", {"id": b, "direction": "up"})
+    app.simulation_workspace("move", {"id": b, "target_id": c, "position": "after"})
+    assert [s["id"] for s in app.simulation_workspace()["simulations"]] == [a, "envelope", c, b]
+    assert {item["id"]: item for item in json.loads(path.read_text())} == before
+    saved = path.read_text()
+    for payload in ({"id": a, "target_id": "envelope", "position": "before"},
+                    {"id": a, "direction": "sideways"}, {"id": "missing", "direction": "up"},
+                    {"id": a, "scope": "invalid", "direction": "up"},
+                    {"id": a, "vehicle_key": "other", "direction": "up"}):
+        with pytest.raises(ValueError):
+            app.simulation_workspace("move", payload)
+        assert path.read_text() == saved
+    assert active.read_text() == "simulation:\n  stop_time: 99\n"
+    (root / "vehicle.yml").write_text("vehicle:\n  name: Another\n")
+    assert app.simulation_workspace()["simulations"] == []
+
+
+def test_workspace_analysis_group_order_is_persistent(archive_workspace):
+    original = app.simulation_workspace()["group_order"]
+    app.simulation_workspace("move", {"scope": "group", "id": "lap",
+                                     "target_id": "kinematic", "position": "before"})
+    assert app.simulation_workspace()["group_order"] == ["lap", *original[:-1]]
+    app.simulation_workspace("move", {"scope": "group", "id": "lap", "direction": "down"})
+    assert app.simulation_workspace()["group_order"] == ["kinematic", "lap", *original[1:-1]]
+    app.simulation_workspace("create", {"workflow_id": "study"})
+    assert app.simulation_workspace()["group_order"] == ["kinematic", "lap", *original[1:-1]]
+    with pytest.raises(ValueError):
+        app.simulation_workspace("move", {"scope": "group", "id": "missing", "direction": "up"})
+
+
+def test_native_capture_never_replaces_a_newer_runs_animation(archive_workspace, monkeypatch):
+    from app import visual
+
+    parent = app.simulation_workspace("create", {"workflow_id": "study"})["simulation"]
+    captures = []
+    monkeypatch.setattr(visual, "available_runs", lambda root: captures)
+    app.simulation_workspace("add-visualization", {"id": parent["id"], "kind": "replay"})
+    snapshot = app.capture_workflow_inputs("study")
+    snapshot["simulation"] = parent
+    first = app.save_active_results("study", input_snapshot=snapshot)["saved"]
+    captures.append({"id": "native-scene", "result_id": first["id"],
+                     "simulation_id": parent["id"], "vehicle_key": "original"})
+    assert app.simulation_workspace()["simulations"][0]["visualizations"][0]["run_id"] == "native-scene"
+    app.save_active_results("study", input_snapshot=snapshot)
+    assert app.simulation_workspace()["simulations"][0]["visualizations"][0]["run_id"] is None
+
+
+@pytest.mark.parametrize("engine,kind", [("BobLib", "replay"), ("DynPy", "signals"), ("Track", "signals")])
+def test_output_defaults_follow_backend(archive_workspace, monkeypatch, engine, kind):
+    from dataclasses import replace
+    monkeypatch.setattr(app, "WORKFLOWS", (replace(app.WORKFLOWS[0], engine=engine),))
+    parent = app.simulation_workspace("create", {"workflow_id": "study"})["simulation"]
+    assert parent["visualizations"][0]["kind"] == kind
+    assert parent["supports_animation"] == (engine == "BobLib")
+    if engine != "BobLib":
+        with pytest.raises(ValueError, match="only for Modelica"):
+            app.simulation_workspace("add-visualization", {"id": parent["id"], "kind": "replay"})
+    child = parent["visualizations"][0]
+    app.simulation_workspace("delete-visualization", {"id": parent["id"], "child_id": child["id"]})
+    assert app.simulation_workspace()["simulations"][0]["visualizations"] == []
+
+
+def test_python_output_migration_replaces_replay_and_keeps_custom_explorer(archive_workspace):
+    import json
+    from app import data_services
+    parent = app.simulation_workspace("create", {"workflow_id": "study"})["simulation"]
+    path = data_services._vehicle_workspace_dir(data_services._active_vehicle_workspace_key()) / "simulations.json"
+    entries = json.loads(path.read_text())
+    entries[0].update(model={"engine": "DynPy"}, visualizations=[
+        {"id": "old", "kind": "replay", "name": "Animation"},
+        {"id": "custom", "kind": "signals", "name": "Custom", "run_id": None}])
+    path.write_text(json.dumps(entries))
+    result = app.simulation_workspace()["simulations"][0]
+    assert result["id"] == parent["id"]
+    assert [view["id"] for view in result["visualizations"]] == ["custom"]
+    assert json.loads(path.read_text())[0]["output_defaults_initialized"]
+
+
+@pytest.mark.parametrize("error_type", [ValueError, TypeError])
+def test_modelica_archive_automatically_captures_and_preserves_failed_visualization(
+        archive_workspace, monkeypatch, error_type):
+    from dataclasses import replace
+    from visualization import saved_modelica
+    monkeypatch.setattr(app, "WORKFLOWS", (replace(app.WORKFLOWS[0], engine="BobLib"),))
+    seen = []
+    def capture(directory, *, root):
+        seen.append((directory, root))
+        raise error_type("Missing geometry in the saved run")
+    monkeypatch.setattr(saved_modelica, "capture_saved", capture)
+    saved = app.save_active_results("study")["saved"]
+    assert seen[0][1] == archive_workspace[0]
+    assert seen[0][0].name == saved["id"]
+    assert saved["animation"] == {"status": "failed", "error": "Missing geometry in the saved run"}
+    assert (archive_workspace[0] / saved["vehicle_snapshot"]).is_file()
+
+
+def test_explicit_batch_results_never_fall_back_to_workspace(linked_ggv_workspace):
+    import json
+    from app import data_services as data
+    _, _, lap, archive = linked_ggv_workspace
+    saved = archive()
+    items = json.loads((data._vehicle_workspace_dir() / 'simulations.json').read_text())
+    item = next(entry for entry in items if entry['id'] == lap['id'])
+    assert data._simulation_ggv_input(item, items, '', runs=[])['status'] == 'Unavailable'
+    assert data._simulation_ggv_input(item, items, '', runs=[saved])['status'] == 'Ready'
+    foreign = {**saved, 'simulation': {'id': 'another-source'}}
+    assert data._simulation_ggv_input(item, items, '', runs=[foreign])['status'] == 'Unavailable'
+
+
+def test_every_archive_includes_portable_metric_records(archive_workspace):
+    import json
+    root, _ = archive_workspace
+    saved = app.save_active_results('study')['saved']
+    artifact = next(f for f in saved['files'] if f['label'] == 'Study Metrics')
+    content = json.loads((root / artifact['path']).read_text())
+    assert content['schema'] == 'bobsim.study-metrics.v1'
+    assert content['workflow'] == 'study'
+    assert content['context']['analysis_settings']['simulation']['stop_time'] == 99
+    assert {s['label'] for s in content['sources']} >= {'vehicle_snapshot', 'config_snapshot'}
+    assert all(not s['file'].startswith('/') for s in content['sources'])
+    result_artifact = next(f for f in saved['files'] if f['label'] == 'Study Results')
+    results = json.loads((root / result_artifact['path']).read_text())
+    assert results['schema'] == 'bobsim.study-results.v1'
+    assert results['context'] == content['context']
+    assert results['method']['correlation']['status'] == 'not_assessed'

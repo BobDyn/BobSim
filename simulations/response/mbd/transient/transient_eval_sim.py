@@ -11,6 +11,7 @@ import yaml
 
 from simulations.response.mbd._modelica_runner import ModelicaRunner
 from common import config_io
+from common.damper_curves import DAMPER_CORNERS
 from common.reporting.report_engine import ReportEngine
 
 SEED_CONFIG_PATH = Path("simulations/response/mbd/transient/transient_eval_config.yml")
@@ -215,10 +216,18 @@ class TransientEvalSim:
                 "overshoot_pct": np.nan,
             }
 
-        n_tail = min(20, len(t))
-
-        steer_ss = np.mean(steer[-n_tail:])
-        response_ss = np.mean(response[-n_tail:])
+        from simulations.response.mbd.measurement import window_statistics
+        duration = self.config.get("simulation", {}).get("measurement_window_s")
+        diagnostics = {}
+        if duration is None:
+            steer_ss = np.mean(steer[-20:])
+            response_ss = np.mean(response[-20:])
+        else:
+            steer_ss = window_statistics(t, steer, float(duration))["mean"]
+            stats = window_statistics(t, response, float(duration))
+            response_ss = stats["mean"]
+            diagnostics = {"measurement_duration_s": float(duration),
+                           "response_std": stats["std"], "response_drift_per_s": stats["slope"]}
 
         steer_50_time = self._first_threshold_time(t, steer, 0.5 * steer_ss)
         response_90_time = self._first_threshold_time(t, response, 0.9 * response_ss)
@@ -257,6 +266,7 @@ class TransientEvalSim:
         )
 
         return {
+            **diagnostics,
             "steer_ss": float(steer_ss),
             "response_ss": float(response_ss),
             "response_peak": response_peak,
@@ -1052,20 +1062,21 @@ class TransientEvalSim:
             series[f"damper_force_{corner}"] = {}
 
         damper_reference_notes = []
-        for axle in ("front", "rear"):
-            tables = [
-                (result.get("_damper_curves") or {}).get(axle, {}).get("table")
-                for result in successful_results
-            ]
+        snapshots = [result.get("_damper_curves") or {} for result in successful_results]
+        for label, name in (*DAMPER_CORNERS.items(), ("front", "front"), ("rear", "rear")):
+            axle = "front" if name.startswith("front") else "rear"
+            tables = [curves.get(name, curves.get(axle, {})).get("table") for curves in snapshots]
             reference = np.empty((0, 2), dtype=float)
             if any(table is None for table in tables):
-                damper_reference_notes.append(f"{axle} captured damper curves are unavailable")
+                if label in DAMPER_CORNERS:
+                    damper_reference_notes.append(f"{label.upper()} captured damper curves are unavailable")
             elif any(not np.array_equal(table, tables[0]) for table in tables[1:]):
-                damper_reference_notes.append(f"{axle} cases used different damper curves")
+                if label in DAMPER_CORNERS:
+                    damper_reference_notes.append(f"{label.upper()} cases used different damper curves")
             else:
                 reference = np.asarray(tables[0], dtype=float)
-            series[f"damper_reference_speed_{axle}"] = reference[:, 0]
-            series[f"damper_reference_force_{axle}"] = reference[:, 1]
+            series[f"damper_reference_speed_{label}"] = reference[:, 0]
+            series[f"damper_reference_force_{label}"] = reference[:, 1]
 
         if damper_reference_notes:
             warnings.warn(

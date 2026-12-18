@@ -34,6 +34,8 @@ class DualLayout:
                 label = item.get("label")
                 item_style = item.get("style", style)
                 plot_kwargs = {}
+                if item.get("marker") is not None:
+                    plot_kwargs["marker"] = item["marker"]
                 if item.get("alpha") is not None:
                     plot_kwargs["alpha"] = item["alpha"]
                 if item.get("markersize") is not None:
@@ -56,16 +58,8 @@ class DualLayout:
                 if item.get("group") is not None and not item.get("match_color"):
                     group_colors.setdefault(item["group"], line.get_color())
 
-                fit = plotter.compute_fit(x, y, sub) if item.get("fit", sub.get("fit", False)) else None
-                if fit is not None:
-                    ax.plot(
-                        x,
-                        fit,
-                        "--",
-                        linewidth=2,
-                        color=line.get_color(),
-                        alpha=0.85,
-                    )
+                if item.get("fit", sub.get("fit", False)):
+                    plotter.draw_fit(ax, x, y, sub, color=line.get_color(), label=label)
 
             refs = sub.get("reference")
             if refs:
