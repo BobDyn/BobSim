@@ -95,8 +95,7 @@ def test_checked_in_config_writes_its_paths_relative_to_its_folder() -> None:
     The drift check compares resolved paths, so it accepts any spelling that
     points at the same file. This check pins the spelling: POSIX paths relative
     to the config's folder (the record) and to its parent (the template and
-    source). An absolute path or a native separator would work on one machine
-    only.
+    source). An absolute path would work on one machine only.
     """
     committed_dir = generate_configs.DOE_CONFIG.parent
     cfg = yaml.safe_load(generate_configs.DOE_CONFIG.read_text())

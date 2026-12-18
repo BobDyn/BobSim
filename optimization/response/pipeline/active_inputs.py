@@ -65,7 +65,13 @@ def active_boblib_root(pinned_root: Path) -> Path:
         return pinned_root
     staged = os.environ.get(BOBLIB_ENV, "").strip()
     if staged:
-        return Path(staged).expanduser().resolve()
+        root = Path(staged).expanduser().resolve()
+        if root.is_relative_to(pinned_root.resolve()):
+            raise ValueError(
+                f"{BOBLIB_ENV} names the pinned BobLib ({root}). An outside car "
+                "needs a staged copy that holds its records. Unset it to stage one."
+            )
+        return root
     return _stage_outside_car(str(vehicle_yaml_path()), str(output_path(STAGED_BOBLIB)))
 
 

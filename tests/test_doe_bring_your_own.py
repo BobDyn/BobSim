@@ -219,7 +219,7 @@ def test_variant_store_resolves_the_checked_in_car_from_its_own_folder(tmp_path:
 
 
 def test_refined_config_keeps_every_file_reference_working(tmp_path: Path) -> None:
-    from optimization.response.pipeline.refined_response_surface import rebase_path_field
+    from optimization.response.pipeline.refined_response_surface import rebase_refined_paths
 
     base = tmp_path / "configs/_doe_config.yaml"
     refined = tmp_path / "Build/refined/deeper/_doe_config.yaml"
@@ -227,17 +227,48 @@ def test_refined_config_keeps_every_file_reference_working(tmp_path: Path) -> No
         "baseline_mo": "../records/Car.mo",
         "architecture": {"template": "car/vehicle.yml", "source": "car/vehicle.yml"},
     }
-    for field, from_parent in (
-        ("baseline_mo", False),
-        ("architecture.template", True),
-        ("architecture.source", True),
-    ):
-        rebase_path_field(
-            config, field, source_config_path=base, target_config_path=refined, from_parent=from_parent
-        )
+    rebase_refined_paths(config, source_config_path=base, target_config_path=refined)
 
     assert (refined.parent / config["baseline_mo"]).resolve() == (tmp_path / "records/Car.mo").resolve()
     for key in ("template", "source"):
-        value = config["architecture"][key]
-        assert "\\" not in value
-        assert (refined.parent.parent / value).resolve() == (tmp_path / "car/vehicle.yml").resolve()
+        assert (refined.parent.parent / config["architecture"][key]).resolve() == (
+            tmp_path / "car/vehicle.yml"
+        ).resolve()
+
+
+def test_refined_config_reads_back_from_its_default_folder(tmp_path: Path) -> None:
+    # The generator reads the template from the parent of the config's folder.
+    # The refined config sits deeper than the sweep config, so without the
+    # rebase opt-refined looked for optimization/vehicle.yml and failed.
+    from optimization.response.pipeline.refined_response_surface import (
+        DEFAULT_REFINED_CONFIG,
+        rebase_refined_paths,
+    )
+
+    if not (PINNED / "package.mo").is_file():
+        pytest.skip("BobLib submodule is not initialized")
+    base = generate_configs.DOE_CONFIG
+    config = yaml.safe_load(base.read_text())
+    rebase_refined_paths(config, source_config_path=base, target_config_path=DEFAULT_REFINED_CONFIG)
+
+    record = (DEFAULT_REFINED_CONFIG.parent / config["baseline_mo"]).resolve()
+    template = (DEFAULT_REFINED_CONFIG.parents[1] / config["architecture"]["template"]).resolve()
+    assert record.is_file()
+    assert template == repo_vehicle_yaml_path().resolve()
+
+
+def test_staged_boblib_must_not_be_the_pinned_one(
+    outside_car: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(VEHICLE_ENV, str(outside_car))
+    monkeypatch.setenv(active_inputs.BOBLIB_ENV, str(PINNED))
+    with pytest.raises(ValueError, match="pinned BobLib"):
+        active_inputs.active_boblib_root(PINNED)
+
+
+def test_vet_runtime_reads_the_committed_config_from_any_folder() -> None:
+    # The old default was relative, so it worked only from the repo root.
+    from optimization.response.pipeline import vet_runtime
+
+    assert vet_runtime.DEFAULT_DOE_CONFIG == active_inputs.COMMITTED_DOE_CONFIG
+    assert vet_runtime.DEFAULT_DOE_CONFIG.is_absolute()

@@ -325,6 +325,31 @@ def response_surface_pairs(selection: pd.DataFrame, *, top_k: int = 2) -> list[d
     return pairs
 
 
+REFINED_PATH_FIELDS = (
+    ("baseline_mo", False),
+    ("architecture.template", True),
+    ("architecture.source", True),
+)
+
+
+def rebase_refined_paths(
+    config: dict[str, Any], *, source_config_path: Path, target_config_path: Path
+) -> None:
+    """Rewrite every file reference of a config that moves to another folder.
+
+    The refined config lives in a deeper folder than the sweep config it comes
+    from. Its record, template and source must still point at the same files.
+    """
+    for field, from_parent in REFINED_PATH_FIELDS:
+        rebase_path_field(
+            config,
+            field,
+            source_config_path=source_config_path,
+            target_config_path=target_config_path,
+            from_parent=from_parent,
+        )
+
+
 def build_refined_config(
     base_doe_config: dict[str, Any],
     selection: pd.DataFrame,
