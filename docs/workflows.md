@@ -229,10 +229,10 @@ OpenModelica and runs the DOE smoke tests.
 ## Cleaning
 
 `make clean` removes everything BobSim generates: caches, builds, the compiled
-model cache, results, app state and the frontend build. It keeps `.venv`,
-editor settings and the studies you saved in the app
-(`app/user_data/results/saved/`). The next build compiles the models again,
-which takes minutes.
+model cache, results, OptSim populations and the frontend build. It keeps
+`.venv`, editor settings and the app data in `app/user_data/` (saved vehicles,
+simulation presets, settings, workspaces and saved results), except its cache.
+The next build compiles the models again, which takes minutes.
 
 A Docker run on Linux can leave root-owned files. If the host cannot delete
 them, `make clean` runs again in the container.

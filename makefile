@@ -261,7 +261,7 @@ help:
 		'  standard-regression-four-post  Alias for regression-baseline' \
 		'' \
 		'  ci                        Run lint, typecheck, and tests' \
-		'  clean                     Remove everything BobSim generates. Keeps .venv, editor settings and saved app studies'
+		'  clean                     Remove everything BobSim generates. Keeps .venv, editor settings and app data'
 endif
 
 init:
@@ -524,8 +524,8 @@ opt-trade: $(FOUR_POST_METRICS)
 	$(RUN) $(PYTHON) -m optimization.response.trade_study $(if $(STUDY),--study $(STUDY),)
 
 # Every folder BobSim generates. tests/test_make_clean.py fails when .gitignore
-# names a generated folder that is not here. app/user_data/results/saved is not
-# here on purpose: it holds the studies you chose to save in the app.
+# names a generated folder that is not here. Only the cache of app/user_data is
+# here: the rest holds saved vehicles, presets, settings, workspaces and results.
 GENERATED := \
 	build dist .eggs .pytest_cache .mypy_cache .pyre .hypothesis .ruff_cache htmlcov .coverage \
 	.cache temp results visualization/results \
@@ -536,7 +536,7 @@ GENERATED := \
 	optimization/population_refined optimization/response/results optimization/envelope/results \
 	frontend/node_modules frontend/playwright-report frontend/test-results app/static/dist \
 	$(DEPLOY_ASSET_DIR) $(DEPLOY_BUILD_DIR) $(DEPLOY_DIST_DIR) \
-	app/user_data/cache app/user_data/config app/user_data/workspaces
+	app/user_data/cache
 
 # Deletes every file in GENERATED but the tracked .gitkeep files, then the empty
 # folders, then the Python caches outside engines/ (BobLib has its own clean).

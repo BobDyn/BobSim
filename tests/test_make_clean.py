@@ -73,7 +73,6 @@ def test_every_ignored_folder_is_generated_or_kept(workspace: Path) -> None:
 def test_clean_removes_everything_generated(workspace: Path) -> None:
     markers = [fill(workspace / rel) for rel in generated(workspace)]
     markers += [fill(workspace / 'pkg/sub' / name) for name in ('__pycache__', '.ipynb_checkpoints', 'x.egg-info')]
-    markers.append(fill(workspace / 'app/user_data/config/active'))
 
     make(workspace, 'clean')
 
@@ -83,7 +82,14 @@ def test_clean_removes_everything_generated(workspace: Path) -> None:
 
 def test_clean_keeps_what_it_cannot_make_again(workspace: Path) -> None:
     kept = [fill(workspace / name) for name in NOT_GENERATED]
-    kept.append(fill(workspace / 'app/user_data/results/saved'))
+    # The app's saved vehicles, presets, settings, workspaces and results.
+    kept += [
+        fill(workspace / 'app/user_data' / rel)
+        for rel in (
+            'config/vehicles', 'config/simulations', 'config/active', 'config/app',
+            'config/defaults', 'workspaces/vehicles', 'results/saved',
+        )
+    ]
     # BobLib's own clean owns its caches.
     kept.append(fill(workspace / 'engines/boblib/__pycache__'))
     gitkeep = workspace / 'optimization/results/.gitkeep'
