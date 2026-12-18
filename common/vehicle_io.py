@@ -65,6 +65,16 @@ OUTPUT_ENV = "BOBSIM_OUT"
 # Generated paths are written as repo-relative strings under this prefix. With
 # BOBSIM_OUT set, the part after it moves under the output folder.
 GENERATED_PREFIX = Path("simulations/mbd")
+# The other checkout folders that only hold generated files. With BOBSIM_OUT
+# set, each keeps its repo-relative path under the output folder, so the lap,
+# envelope and optimization results cannot collide with the MBD results.
+GENERATED_DIRS = (
+    Path("simulations/envelope/Build"),
+    Path("simulations/envelope/results"),
+    Path("simulations/lap/results"),
+    Path("optimization/Build"),
+    Path("optimization/results"),
+)
 
 
 def _env_path(name: str) -> Path | None:
@@ -144,17 +154,57 @@ def output_path(path: str | Path) -> Path:
     Path
         With ``BOBSIM_OUT`` unset, ``path`` unchanged. With it set, a path under
         ``simulations/mbd/`` moves to the same place under ``BOBSIM_OUT``
-        (``$BOBSIM_OUT/generated_results/x.pdf``). Other paths are unchanged.
+        (``$BOBSIM_OUT/generated_results/x.pdf``). A path under one of
+        ``GENERATED_DIRS`` keeps its repo-relative path under ``BOBSIM_OUT``
+        (``$BOBSIM_OUT/simulations/lap/results/x.csv``). Other paths are
+        unchanged.
+
+    Notes
+    -----
+    Read generated inputs through this too, such as the FourPost metrics that
+    the optimization and envelope workflows read, so that a run finds what an
+    earlier run wrote under ``BOBSIM_OUT``.
     """
     candidate = Path(path)
     out = output_root()
     if out is None:
         return candidate
-    prefixes = (GENERATED_PREFIX, repo_root() / GENERATED_PREFIX)
-    for prefix in prefixes:
+    root = repo_root()
+    for prefix in (GENERATED_PREFIX, root / GENERATED_PREFIX):
         if candidate.is_relative_to(prefix):
             return out / candidate.relative_to(prefix)
+    for folder in GENERATED_DIRS:
+        for prefix in (folder, root / folder):
+            if candidate.is_relative_to(prefix):
+                return out / folder / candidate.relative_to(prefix)
     return candidate
+
+
+# The standard reports write their metrics CSV to the first folder. Older runs
+# wrote them to the second, so readers fall back to it.
+REPORT_METRICS_DIRS = (GENERATED_PREFIX / "generated_results", GENERATED_PREFIX / "results")
+
+
+def report_metrics_path(name: str, root: Path | None = None) -> Path:
+    """## Standard Report Metrics Location
+
+    Parameters
+    ----------
+    name : str
+        The metrics file name, such as ``four_post_eval_report_metrics.csv``.
+    root : Path | None
+        The checkout to look in. ``None`` means ``repo_root()``.
+
+    Returns
+    -------
+    Path
+        The first of ``REPORT_METRICS_DIRS`` under ``root`` that holds ``name``,
+        after ``output_path``. If neither holds it, the ``generated_results``
+        path, which is where the reports write it.
+    """
+    base = repo_root() if root is None else root
+    candidates = [output_path(base / folder / name) for folder in REPORT_METRICS_DIRS]
+    return next((path for path in candidates if path.is_file()), candidates[0])
 
 
 def load_yaml(path: str | Path) -> dict[str, Any]:

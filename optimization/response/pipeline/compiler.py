@@ -22,7 +22,7 @@ import platform
 import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from common.vehicle_io import repo_root
+from common.vehicle_io import output_path, repo_root
 from pathlib import Path
 
 from optimization.response.pipeline._pipeline_hash import (
@@ -60,8 +60,8 @@ PIPELINE_TOOLING_INPUTS = (
     STANDARD_DIR / "pipeline/modelica_params.py",
     STANDARD_DIR / "pipeline/compiler.py",
     STANDARD_DIR / "configs/build_template.mos",
-    REPO_ROOT / "simulations/mbd/generated_results/four_post_eval_report_metrics.csv",
-    REPO_ROOT / "simulations/mbd/results/four_post_eval_report_metrics.csv",
+    output_path(REPO_ROOT / "simulations/mbd/generated_results/four_post_eval_report_metrics.csv"),
+    output_path(REPO_ROOT / "simulations/mbd/results/four_post_eval_report_metrics.csv"),
 )
 
 
@@ -363,7 +363,7 @@ def compile_all(
 
 
 if __name__ == "__main__":
-    population = OPTSIM_DIR / "Build/StandardSens/population"
+    population = output_path(OPTSIM_DIR / "Build/StandardSens/population")
     config = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_COMPILER_CONFIG
 
     print(f"Compiler config:  {config}")

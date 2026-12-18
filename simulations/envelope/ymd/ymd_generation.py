@@ -29,7 +29,7 @@ import csv
 from dataclasses import dataclass
 from datetime import datetime
 import os
-from common.vehicle_io import active_vehicle, repo_root
+from common.vehicle_io import active_vehicle, output_path, repo_root
 from pathlib import Path
 from typing import Any, Callable, Mapping, cast
 
@@ -1125,10 +1125,15 @@ def config_to_ymd_config(config: dict[str, Any]) -> YMDConfig:
 
 
 def resolve_ymd_output_path(config_path: Path, raw_path: str | Path) -> Path:
+    """Resolve a config path against the config folder, then apply ``BOBSIM_OUT``.
+
+    Only paths under a generated folder move (see ``output_path``). The vehicle
+    template and other inputs resolve to the same place as before.
+    """
     path = Path(raw_path)
-    if path.is_absolute():
-        return path
-    return (config_path.parent / path).resolve()
+    if not path.is_absolute():
+        path = (config_path.parent / path).resolve()
+    return output_path(path)
 
 
 def ymd_trim_curve(result: YMDResult) -> list[dict[str, float]]:
@@ -2921,7 +2926,7 @@ def main() -> None:
 
     report_cfg = ymd_report_config.get("report") or {}
     results_dir = ENVELOPE_DIR / "results"
-    build_dir = BUILD_DIR
+    build_dir = output_path(BUILD_DIR)
     results_dir.mkdir(parents=True, exist_ok=True)
     build_dir.mkdir(parents=True, exist_ok=True)
 

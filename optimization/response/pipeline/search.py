@@ -19,7 +19,7 @@ Usage:
 from __future__ import annotations
 import argparse
 import sys
-from common.vehicle_io import repo_root, vehicle_yaml_path
+from common.vehicle_io import output_path, repo_root, vehicle_yaml_path
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -30,7 +30,7 @@ from optimization.response.pipeline.generate_configs import SWEEP_SCOPE_ALL
 
 STANDARD_DIR = repo_root() / "optimization/response"
 OPTSIM_DIR = STANDARD_DIR.parent
-DEFAULT_PARQUET = OPTSIM_DIR / "Build/StandardSens/standard_sensitivity_results.parquet"
+DEFAULT_PARQUET = output_path(OPTSIM_DIR / "Build/StandardSens/standard_sensitivity_results.parquet")
 DEFAULT_DOE_CONFIG = STANDARD_DIR / "configs/_doe_config.yaml"
 
 # Used only when the DOE config cannot be read.

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, replace
-from common.vehicle_io import active_vehicle, repo_root
+from common.vehicle_io import active_vehicle, output_path, repo_root
 from pathlib import Path
 from typing import Any, cast
 
@@ -24,8 +24,8 @@ OPTSIM_DIR = ENVELOPE_DIR.parent
 REPO_ROOT = repo_root()
 ENVELOPE_CONFIG = ENVELOPE_DIR / "config.yml"
 DEFAULT_GGV_CONFIG = REPO_ROOT / "simulations/envelope/ggv/ggv_config.yml"
-BUILD_DIR = OPTSIM_DIR / "Build" / "EnvelopeSens"
-RESULTS_DIR = OPTSIM_DIR / "results"
+BUILD_DIR = output_path(OPTSIM_DIR / "Build" / "EnvelopeSens")
+RESULTS_DIR = output_path(OPTSIM_DIR / "results")
 
 from simulations.envelope.ggv.ggv_generation import (  # noqa: E402
     G,

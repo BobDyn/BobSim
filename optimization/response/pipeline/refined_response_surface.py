@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from copy import deepcopy
 import fnmatch
 import os
-from common.vehicle_io import repo_root
+from common.vehicle_io import output_path, repo_root
 from pathlib import Path
 import shutil
 from typing import Any
@@ -21,8 +21,8 @@ from optimization.response.pipeline.sampler import sample
 
 STANDARD_DIR = repo_root() / "optimization/response"
 OPTSIM_DIR = STANDARD_DIR.parent
-OPTSIM_RESULTS_DIR = OPTSIM_DIR / "results"
-STANDARD_BUILD_DIR = OPTSIM_DIR / "Build" / "StandardSens"
+OPTSIM_RESULTS_DIR = output_path(OPTSIM_DIR / "results")
+STANDARD_BUILD_DIR = output_path(OPTSIM_DIR / "Build" / "StandardSens")
 DEFAULT_BASE_DOE_CONFIG = STANDARD_DIR / "configs/_doe_config.yaml"
 DEFAULT_REFINED_BUILD_DIR = STANDARD_BUILD_DIR / "refined_response_surfaces"
 DEFAULT_SENSITIVITY_RESULTS = OPTSIM_RESULTS_DIR / "standard_sensitivity_results.csv"

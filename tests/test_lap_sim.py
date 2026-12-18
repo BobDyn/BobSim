@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import shutil
 from typing import cast
 
 import numpy as np
@@ -341,6 +342,54 @@ def test_lap_time_runner_writes_qss_artifacts(tmp_path, monkeypatch, scenario) -
         assert path.is_file()
         replay = reduced_scene_payload(repo_root() / "vehicle.yml", path, 3)
         assert replay.header["frames"] > 1
+
+
+def test_lap_time_runner_writes_its_checkout_results_under_the_output_env(tmp_path, monkeypatch) -> None:
+    from simulations.lap import lap_time_eval_sim as runner
+    from common.vehicle_io import OUTPUT_ENV, repo_root
+
+    ggv_path = tmp_path / "ggv.csv"
+    with ggv_path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(("speed_mps", "ay_mps2", "ax_accel_mps2", "ax_brake_mps2"))
+        for speed in (2.0, 15.0, 30.0):
+            for ay, accel, brake in ((-8.0, 0.0, 0.0), (0.0, 4.0, -8.0), (8.0, 0.0, 0.0)):
+                writer.writerow((speed, ay, accel, brake))
+    # The checked-in config writes to simulations/lap/results. A unique child
+    # keeps a failure from mixing with real results.
+    relative = f"simulations/lap/results/{tmp_path.name}"
+    config_path = tmp_path / "lap.yml"
+    config_path.write_text(
+        yaml.safe_dump(
+            {
+                "schema": "bobsim.lap-time.v1",
+                "vehicle": "vehicle.yml",
+                "model_dof": 3,
+                "event": {"name": "endurance", "drive_power_limit_w": 32_000.0},
+                "track": {
+                    "boundary_csv": "simulations/lap/tracks/endurance_reference.csv",
+                    "vehicle_width_m": 1.35,
+                    "safety_margin_m": 0.15,
+                    "sample_step_m": 2.0,
+                },
+                "racing_line": {"mode": "centerline"},
+                "qss": {"ggv_csv": ggv_path.as_posix(), "generate_if_missing": False},
+                "transient": {},
+                "output": {"directory": relative},
+            }
+        ),
+        encoding="utf-8",
+    )
+    out = tmp_path / "out"
+    monkeypatch.setenv(OUTPUT_ENV, str(out))
+    in_checkout = repo_root() / relative
+    try:
+        runner.run_lap_time_evaluation(config_path, scenario="qss")
+        assert (out / relative / "qss_lap.csv").is_file()
+        assert (out / relative / "summary.json").is_file()
+        assert not in_checkout.exists()
+    finally:
+        shutil.rmtree(in_checkout, ignore_errors=True)
 
 
 def test_signed_csv_preserves_turn_capability_and_lap_direction(tmp_path, circular_corridor):

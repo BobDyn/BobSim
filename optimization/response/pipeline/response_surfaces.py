@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
-from common.vehicle_io import repo_root
+from common.vehicle_io import output_path, repo_root
 from pathlib import Path
 import textwrap
 from typing import Any
@@ -22,8 +22,8 @@ import pandas as pd
 
 STANDARD_DIR = repo_root() / "optimization/response"
 OPTSIM_DIR = STANDARD_DIR.parent
-OPTSIM_RESULTS_DIR = OPTSIM_DIR / "results"
-DEFAULT_REFINED_BUILD_DIR = OPTSIM_DIR / "Build/StandardSens/refined_response_surfaces"
+OPTSIM_RESULTS_DIR = output_path(OPTSIM_DIR / "results")
+DEFAULT_REFINED_BUILD_DIR = output_path(OPTSIM_DIR / "Build/StandardSens/refined_response_surfaces")
 DEFAULT_INPUT = OPTSIM_RESULTS_DIR / "refined_response_surface_results.csv"
 DEFAULT_OUTPUT = OPTSIM_RESULTS_DIR / "refined_response_surface_report.pdf"
 DEFAULT_PAIRS = DEFAULT_REFINED_BUILD_DIR / "selected_parameters.csv"

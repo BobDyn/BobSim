@@ -21,7 +21,7 @@ Nothing else changes.
 
 from __future__ import annotations
 
-from common.vehicle_io import repo_root
+from common.vehicle_io import output_path, repo_root
 from pathlib import Path
 from typing import Any, cast
 
@@ -34,8 +34,8 @@ STANDARD_DIR = repo_root() / "optimization/response"
 OPTSIM_DIR = STANDARD_DIR.parent
 DOE_CONFIG = STANDARD_DIR / "configs/_doe_config.yaml"
 AGGREGATOR_CONFIG = STANDARD_DIR / "configs/aggregator_config.yaml"
-POPULATION_DIR = OPTSIM_DIR / "Build/StandardSens/population"
-OUTPUT_PATH = OPTSIM_DIR / "Build/StandardSens/standard_sensitivity_results.parquet"
+POPULATION_DIR = output_path(OPTSIM_DIR / "Build/StandardSens/population")
+OUTPUT_PATH = output_path(OPTSIM_DIR / "Build/StandardSens/standard_sensitivity_results.parquet")
 
 
 def load_aggregator_config(config_path: Path = AGGREGATOR_CONFIG) -> dict:

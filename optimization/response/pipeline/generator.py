@@ -10,14 +10,14 @@ import yaml
 from optimization.response.pipeline.modelica_params import replace_value, scale_value
 
 from common.metrics_csv import read_metrics
-from common.vehicle_io import repo_root
+from common.vehicle_io import output_path, repo_root
 
 REPO_ROOT = repo_root()
 
 # The second path is a fallback for older local artifacts.
 FOUR_POST_METRICS_CANDIDATES = (
-    REPO_ROOT / "simulations/mbd/generated_results/four_post_eval_report_metrics.csv",
-    REPO_ROOT / "simulations/mbd/results/four_post_eval_report_metrics.csv",
+    output_path(REPO_ROOT / "simulations/mbd/generated_results/four_post_eval_report_metrics.csv"),
+    output_path(REPO_ROOT / "simulations/mbd/results/four_post_eval_report_metrics.csv"),
 )
 FOUR_POST_METRICS_CSV = FOUR_POST_METRICS_CANDIDATES[0]
 
@@ -316,7 +316,7 @@ if __name__ == "__main__":
     standard_dir = repo_root() / "optimization/response"
     optsim_dir = standard_dir.parent
     config = standard_dir / "configs/_doe_config.yaml"
-    population = optsim_dir / "Build" / "StandardSens" / "population"
+    population = output_path(optsim_dir / "Build" / "StandardSens" / "population")
 
     variants = sample(config)
     generate_variants(config, variants, population)
