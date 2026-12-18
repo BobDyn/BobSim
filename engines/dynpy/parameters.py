@@ -35,6 +35,10 @@ CORNERS = ("FL", "FR", "RL", "RR")
 FloatArray = NDArray[np.float64]
 
 
+# Default of BobLib.Records.VehicleRecord.Controllers.VCURecord.mechanicalBrakeTorqueLimit.
+DEFAULT_BRAKE_TORQUE_LIMIT_NM = 1500.0
+
+
 @dataclass(frozen=True)
 class PowertrainLimits:
     """Peak and continuous contact-patch limits projected from the EV driveline."""
@@ -50,6 +54,10 @@ class PowertrainLimits:
     continuous_drive_force_n: float
     maximum_vehicle_speed_mps: float
     drive_envelope: DriveEnvelope | None = None
+    # Tractive force that a full accelerator pedal requests before motor limits.
+    pedal_drive_force_n: float = math.inf
+    # Total wheel brake torque that a full brake pedal requests.
+    brake_torque_limit_nm: float = DEFAULT_BRAKE_TORQUE_LIMIT_NM
 
 
 @dataclass(frozen=True)
@@ -92,6 +100,9 @@ class ReducedVehicleParameters:
     damper_curves: tuple[ResolvedDamperCurve, ...] = ()
     damper_motion_ratios: tuple[float, ...] = ()
     drive_envelope: DriveEnvelope | None = None
+    # Pedal calibration, as in BobLib's VCURecord. See engines/dynpy/pedals.py.
+    pedal_drive_force_n: float = math.inf
+    brake_torque_limit_nm: float = DEFAULT_BRAKE_TORQUE_LIMIT_NM
 
     @property
     def tires(self) -> tuple[MF52Tire, MF52Tire, MF52Tire, MF52Tire]:
@@ -289,6 +300,8 @@ def load_reduced_vehicle_parameters(
         continuous_drive_power_w=powertrain.continuous_power_w,
         peak_drive_force_n=powertrain.peak_drive_force_n,
         drive_envelope=powertrain.drive_envelope,
+        pedal_drive_force_n=powertrain.pedal_drive_force_n,
+        brake_torque_limit_nm=powertrain.brake_torque_limit_nm,
         continuous_drive_force_n=powertrain.continuous_drive_force_n,
         maximum_drive_speed_mps=powertrain.maximum_vehicle_speed_mps,
         drive_distribution_front=0.0,
@@ -326,6 +339,9 @@ def project_powertrain_limits(
     if ratio <= 0.0 or radius <= 0.0:
         raise ValueError("Powertrain projection requires positive gearing and wheel radius.")
 
+    brake_torque_limit = float(vcu.get("mechanicalBrakeTorqueLimit", DEFAULT_BRAKE_TORQUE_LIMIT_NM))
+    if not (math.isfinite(brake_torque_limit) and brake_torque_limit > 0.0):
+        raise ValueError("powertrain.pVCU.mechanicalBrakeTorqueLimit must be finite and positive.")
     peak_torque = min(float(motor["T_peak"]), float(vcu["tau_max"]))
     continuous_torque = min(float(motor["T_cont"]), float(vcu["tau_max"]))
     hardware_peak_power = min(
@@ -360,6 +376,8 @@ def project_powertrain_limits(
         continuous_motor_torque_nm=continuous_torque,
         final_drive_ratio=ratio,
         peak_drive_force_n=peak_torque * ratios[0] / radius,
+        pedal_drive_force_n=float(vcu["tau_max"]) * ratios[0] / radius,
+        brake_torque_limit_nm=brake_torque_limit,
         continuous_drive_force_n=continuous_torque * ratios[0] / radius,
         maximum_vehicle_speed_mps=maximum_motor_speed_radps * radius / ratios[-1],
     )

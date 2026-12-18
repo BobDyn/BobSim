@@ -29,6 +29,7 @@ from engines.dynpy.parameters import (
     load_reduced_vehicle_parameters,
     project_powertrain_limits,
 )
+from engines.dynpy.pedals import PedalInputs, PedalMap
 from engines.dynpy.qss import (
     QSSResult,
     solve_acceleration_trim,
@@ -49,6 +50,8 @@ __all__ = [
     "DOFModel",
     "ModelInputs",
     "ModelOutput",
+    "PedalInputs",
+    "PedalMap",
     "PowertrainLimits",
     "QSSResult",
     "ReducedVehicleParameters",

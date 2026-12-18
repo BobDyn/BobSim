@@ -26,6 +26,7 @@ from engines.dynpy.parameters import (
     ReducedVehicleParameters,
     load_reduced_vehicle_parameters,
 )
+from engines.dynpy.pedals import PedalMap
 from engines.dynpy.qss import (
     QSSResult,
     solve_acceleration_trim,
@@ -34,6 +35,7 @@ from engines.dynpy.qss import (
 )
 from engines.dynpy.transient import (
     ControlLaw,
+    DriverInputs,
     DynamicControls,
     TransientResult,
     simulate_transient,
@@ -140,6 +142,11 @@ class Vehicle:
             self._models[dof] = create_model(dof, self.parameters)
         return self._models[dof]
 
+    @property
+    def pedal_map(self) -> PedalMap:
+        """Pedal-to-wheel-torque law of this vehicle's VCU and brakes."""
+        return PedalMap.from_parameters(self.parameters)
+
     def initial_state(self, dof: DOFModel, speed_mps: float = 0.0) -> FloatArray:
         """Construct a correctly initialized state for one fidelity."""
         return self.model(dof).initial_state(speed_mps)
@@ -158,13 +165,16 @@ class Vehicle:
         dof: DOFModel,
         *,
         initial_state: ArrayLike,
-        controls: ModelInputs | ControlLaw | DynamicControls,
+        controls: DriverInputs | ControlLaw | DynamicControls,
         time_s: ArrayLike,
         method: str = "RK45",
         rtol: float = 1e-6,
         atol: float = 1e-8,
     ) -> TransientResult:
-        """Integrate one fidelity while retaining the common vehicle definition."""
+        """Integrate one fidelity while retaining the common vehicle definition.
+
+        Controls may give ``PedalInputs`` in place of wheel torques.
+        """
 
         return simulate_transient(
             self.model(dof),

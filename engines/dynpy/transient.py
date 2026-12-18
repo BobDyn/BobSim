@@ -10,10 +10,12 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.integrate import solve_ivp
 
 from engines.dynpy.models import ModelInputs, ReducedVehicleModel, _body_to_world_rotation
+from engines.dynpy.pedals import PedalInputs, PedalMap
 
 
 FloatArray = NDArray[np.float64]
-ControlLaw = Callable[[float, FloatArray], ModelInputs]
+DriverInputs = ModelInputs | PedalInputs
+ControlLaw = Callable[[float, FloatArray], DriverInputs]
 
 
 @dataclass(frozen=True)
@@ -25,13 +27,13 @@ class DynamicControls:
     initial_state : FloatArray
         Initial controller state, integrated alongside the vehicle.
     inputs : callable
-        Model inputs from time, vehicle state and controller state.
+        Model or pedal inputs from time, vehicle state and controller state.
     derivative : callable
         Controller derivative from time, vehicle state and controller state.
     """
 
     initial_state: FloatArray
-    inputs: Callable[[float, FloatArray, FloatArray], ModelInputs]
+    inputs: Callable[[float, FloatArray, FloatArray], DriverInputs]
     derivative: Callable[[float, FloatArray, FloatArray], FloatArray]
 
 
@@ -80,13 +82,18 @@ def simulate_transient(
     model: ReducedVehicleModel,
     *,
     initial_state: ArrayLike,
-    controls: ModelInputs | ControlLaw | DynamicControls,
+    controls: DriverInputs | ControlLaw | DynamicControls,
     time_s: ArrayLike,
     method: str = "RK45",
     rtol: float = 1e-6,
     atol: float = 1e-8,
 ) -> TransientResult:
-    """Integrate any model in the family with a constant or callable input."""
+    """Integrate any model in the family with a constant or callable input.
+
+    Controls may give ``PedalInputs``. The vehicle's ``PedalMap`` resolves them
+    to wheel torques at the current speed, and the result then carries
+    ``acceleratorPedalCommand`` and ``brakePedalCommand``.
+    """
 
     evaluation_times = np.asarray(time_s, dtype=float)
     if evaluation_times.ndim != 1 or evaluation_times.size < 2:
@@ -102,12 +109,25 @@ def simulate_transient(
     if isinstance(controls, DynamicControls):
         initial = np.concatenate((initial, controls.initial_state))
 
-    def input_at(time: float, state: FloatArray) -> ModelInputs:
+    pedal_maps: list[PedalMap] = []
+
+    def driver_at(time: float, state: FloatArray) -> DriverInputs:
         if isinstance(controls, DynamicControls):
             return controls.inputs(time, state[:model.state_size], state[model.state_size:])
-        if isinstance(controls, ModelInputs):
+        if isinstance(controls, (ModelInputs, PedalInputs)):
             return controls
         return controls(time, state)
+
+    def resolve(driver: DriverInputs, state: FloatArray) -> ModelInputs:
+        if not isinstance(driver, PedalInputs):
+            return driver
+        if not pedal_maps:
+            pedal_maps.append(PedalMap.from_parameters(model.parameters))
+        velocity = state[model.dof:model.state_size]
+        return pedal_maps[0].model_inputs(driver, float(np.hypot(velocity[0], velocity[1])))
+
+    def input_at(time: float, state: FloatArray) -> ModelInputs:
+        return resolve(driver_at(time, state), state)
 
     def rhs(time: float, state: FloatArray) -> FloatArray:
         derivative = model.derivative(time, state[:model.state_size], input_at(time, state))
@@ -154,8 +174,12 @@ def simulate_transient(
     contact_patch_tangent = np.empty((len(solution.t), 4, 3), dtype=float)
     wheel_center_offset = np.empty((len(solution.t), 4, 3), dtype=float)
     instant_link = np.empty((len(solution.t), 4, 2), dtype=float)
+    pedals = np.full((len(solution.t), 2), np.nan)
     for index, (time, state) in enumerate(zip(solution.t, states)):
-        model_inputs = input_at(float(time), integrated_states[index])
+        driver = driver_at(float(time), integrated_states[index])
+        model_inputs = resolve(driver, integrated_states[index])
+        if isinstance(driver, PedalInputs):
+            pedals[index] = np.clip((driver.accelerator_pedal, driver.brake_pedal), 0.0, 1.0)
         output = model.evaluate(state, model_inputs)
         velocity = state[model.dof :]
         if model.dof == 3:
@@ -203,6 +227,9 @@ def simulate_transient(
             "roll": signals.get("roll", np.zeros(len(solution.t))),
         }
     )
+    if not np.all(np.isnan(pedals)):
+        signals["acceleratorPedalCommand"] = pedals[:, 0]
+        signals["brakePedalCommand"] = pedals[:, 1]
     for corner_index, corner in enumerate(("FL", "FR", "RL", "RR")):
         if model.parameters.damper_curves:
             curve = model.parameters.damper_curves[corner_index]
