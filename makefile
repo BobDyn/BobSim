@@ -677,14 +677,12 @@ FRONTEND_NODE_IMAGE ?= node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689
 frontend/node_modules/.package-lock.json: frontend/package.json frontend/package-lock.json
 	npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
 
+# Keep host shell syntax out of the build, including on native Windows Make.
+FRONTEND_DOCKER = docker run --rm $(if $(filter Windows_NT,$(OS)),,--user $(shell id -u):$(shell id -g)) \
+	-v "$(CURDIR):/workspace" -e HOME=/tmp -e npm_config_cache=/workspace/.cache/npm -e npm_config_update_notifier=false
 ifneq ($(RUN),)
 frontend-build:
-	docker run --rm $(if $(filter Windows_NT,$(OS)),,--user $(shell id -u):$(shell id -g)) \
-		-v "$(CURDIR)":/workspace -e HOME=/tmp -e npm_config_cache=/workspace/.cache/npm -e npm_config_update_notifier=false \
-		$(FRONTEND_NODE_IMAGE) sh -ec 'mkdir /tmp/build; \
-		tar -C /workspace/frontend --exclude=./node_modules --exclude=./test-results --exclude=./playwright-report -cf - . | tar -C /tmp/build -xf -; \
-		cd /tmp/build; npm ci --ignore-scripts --no-audit --no-fund; \
-		npm run build -- --outDir /workspace/app/static/dist --emptyOutDir'
+	$(FRONTEND_DOCKER) $(FRONTEND_NODE_IMAGE) sh /workspace/frontend/build-container.sh
 else
 frontend-build: frontend/node_modules/.package-lock.json
 	npm --prefix frontend run build

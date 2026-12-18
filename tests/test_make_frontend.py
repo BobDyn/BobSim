@@ -35,11 +35,21 @@ def test_docker_mode_builds_in_the_node_container() -> None:
 
     assert 'docker run --rm' in out
     assert '@sha256:' in out, 'the Node image must be pinned by digest'
-    assert '--outDir /workspace/app/static/dist' in out
+    assert 'sh /workspace/frontend/build-container.sh' in out
     assert '--user ' in out, 'the container must write as your user'
     # The host's node_modules can hold packages for another platform.
     assert 'npm --prefix frontend' not in out
-    assert '--exclude=./node_modules' in out
+    script = (ROOT / 'frontend/build-container.sh').read_text()
+    assert '--exclude=./node_modules' in script
+    assert '--outDir /workspace/app/static/dist' in script
+
+
+def test_windows_host_passes_one_command_without_shell_pipeline() -> None:
+    out = dry_run('frontend-build', 'OS=Windows_NT', 'RUN=compose-run')
+    assert len(out.splitlines()) == 1
+    assert out.strip().endswith('sh /workspace/frontend/build-container.sh')
+    assert '|' not in out and "'" not in out
+    assert '--user ' not in out
 
 
 def test_app_builds_the_frontend_in_docker_mode() -> None:
