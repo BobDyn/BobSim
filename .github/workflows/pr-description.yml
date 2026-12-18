@@ -7,6 +7,12 @@ on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
 
+# An edit and a push in quick succession start two runs. Only the newest
+# description matters, so a new run cancels the one it replaces.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 permissions: {}
 
 jobs:
