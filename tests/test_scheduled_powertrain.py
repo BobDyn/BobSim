@@ -75,3 +75,24 @@ def test_fixed_reduction_can_use_a_curve_without_a_schedule(vehicle):
         120 * vehicle["powertrain"]["pDriveline"]["finalDriveRatio"] / vehicle["rear"]["wheel"]["radius_m"])
     vehicle["powertrain"]["pMotor"]["useTorqueTable"] = False
     assert project_vehicle_yaml(vehicle).ggv.drive_envelope is None
+
+
+def test_documented_six_speed_example(vehicle, tmp_path):
+    """The documented total reductions reach both GGV and the scheduled transmission."""
+    root = Path(__file__).resolve().parents[1]
+    section = (root / "docs/conventions.md").read_text().split("## Motor curves and scheduled gearing")[1]
+    example = yaml.safe_load(section.split("```yaml")[1].split("```")[0])
+    for key, fields in example.items():
+        vehicle["powertrain"].setdefault(key, {}).update(fields)
+    vehicle["modelica_initialization"] = "legacy"
+    target = tmp_path / "six_speed.yml"
+    target.write_text(yaml.safe_dump(vehicle))
+    plan = plan_modelica_stack(target, root=root)
+    assert not plan.initialization_error
+    assert any("nGears = 6" in body for _, body in plan.contents)
+    ratios = project_vehicle_yaml(vehicle).ggv.drive_envelope.ratios
+    assert ratios == pytest.approx([19.25, 14, 11.67, 10.11, 9.13, 8.46], abs=0.0001)
+    schedule = gear_schedule(vehicle)
+    for speed, ratio in zip(schedule["upshiftSpeeds"], ratios[:-1], strict=True):
+        rpm = speed * ratio * 30 / (math.pi * schedule["wheelRadius"])
+        assert rpm < vehicle["powertrain"]["pMotor"]["rpm_max_peak"]

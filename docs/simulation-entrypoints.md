@@ -45,6 +45,12 @@ RK45 for 3 DOF and Radau for 6/10/14 DOF. Output sampling is separate from the
 integrators' adaptive steps. A single sine maneuver represents one frequency
 and amplitude, not a frequency sweep.
 
+The DynPy yaw moment diagram (YMD) stores completed speed slices. Matching
+vehicle, tire, solver and grid inputs allow reuse when the report reference
+speed changes. The native BobLib operating-point workflow solves the exported
+vehicle equations. Both workflows describe equilibria at individual operating
+points. Steering transients and handwheel torque histories come from Maneuver.
+
 ## CLI workflows
 
 `make help` lists the available targets. Source entry points live under
@@ -114,7 +120,10 @@ override that it applied. This is a readback of the parameter value only.
 
 Each run directory has `run.log` and `manifest.json`. A failed run keeps its
 directory. With `execution.cleanup: true`, a run that succeeds deletes it. The
-manifest records the command line as `argv`. It also has an `overrides` block:
+manifest records the command line as `argv` and the requested solver options
+under `runtime`. Steady runs also record the effective parameter values and
+hashes of the executable, initialization XML and override file. The
+`overrides` block tracks each value from request through readback.
 
 | Field | Meaning |
 | --- | --- |
@@ -130,6 +139,23 @@ compile time, such as static toe before BobLib #71. The override then applies an
 but the physics does not change. Only an achieved signal shows that a change
 took effect. See `RUNTIME_SAFE_PATHS` in
 `optimization/response/pipeline/overrides.py`.
+
+## Comparing native, FMU and DAE runs
+
+The Linux benchmark builds three representations of the same standalone
+VehicleFMI plant. Coast, drive and steer start at 15 m/s with constant inputs.
+The default protocol interleaves three native and FMU runs per case, then
+runs separate DAE diagnostics. Compilation and simulation have separate timings.
+
+```bash
+python -m simulations.benchmarks.representations build --output /tmp/plant-benchmark
+python -m simulations.benchmarks.representations profile --output /tmp/plant-benchmark
+```
+
+The measurements directory contains the protocol, individual traces,
+`summary.json` and `report.md`. Runtime comparisons depend on completion
+and agreement with the native trajectory. Whole-process timings include
+startup. A driving deadline requires separate per-update latency measurements.
 
 ## Optimization and validation
 
