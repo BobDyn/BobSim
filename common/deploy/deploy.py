@@ -158,12 +158,14 @@ def _deploy_requirements() -> list[str]:
 
 
 def _install_deploy_dependencies() -> None:
-    # A uv-made venv has no pip, so prefer uv when it is installed.
     requirements = _deploy_requirements()
-    if shutil.which("uv"):
-        _run(["uv", "pip", "install", "--python", sys.executable, *requirements])
-    else:
-        _run([sys.executable, "-m", "pip", "install", *requirements])
+    if not shutil.which("uv"):
+        raise SystemExit(
+            "uv is required to install the deploy dependencies. "
+            "Install it from https://docs.astral.sh/uv/getting-started/installation/, "
+            "then run `uv sync --locked --group deploy`."
+        )
+    _run(["uv", "pip", "install", "--python", sys.executable, *requirements])
 
 
 def _ensure_build_dependencies(install_deps: bool) -> None:
