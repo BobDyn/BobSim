@@ -38,7 +38,7 @@ CHECKED_IN_RECORD = "EVBatInvMotDiff_DWBCStabar_DWBCStabarRecord"
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (VEHICLE_ENV, OUTPUT_ENV, active_inputs.BOBLIB_ENV):
         monkeypatch.delenv(name, raising=False)
-    active_inputs._stage_outside_car.cache_clear()
+    active_inputs._STAGED.clear()
 
 
 @pytest.fixture
@@ -144,6 +144,69 @@ def test_outside_car_is_staged_when_make_did_not_stage_it(
     assert root == (out / "BuildBobLib/BobLib").resolve()
     assert (root / "Records/VehicleDefn/OutsideCarRecord.mo").is_file()
     assert "OutsideCar" in (root / "Experiments/Standards/VehicleSim.mo").read_text(encoding="utf-8")
+
+
+def _stage_outside(outside_car: Path, out: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv(VEHICLE_ENV, str(outside_car))
+    monkeypatch.setenv(OUTPUT_ENV, str(out))
+    return active_inputs.active_boblib_root(PINNED)
+
+
+def _front_stiffness(outside_car: Path, value: float) -> None:
+    data = load_yaml(outside_car)
+    data["front"]["tire"]["vertical_stiffness_n_per_m"] = value
+    outside_car.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+
+def test_a_repeated_study_stages_the_car_again_after_its_yaml_changes(
+    outside_car: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # One Python process, as when a study runs twice: the second call must see the edit.
+    out = tmp_path / "out"
+    _front_stiffness(outside_car, 110001.0)
+    record = _stage_outside(outside_car, out, monkeypatch) / "Records/VehicleDefn/OutsideCarRecord.mo"
+    assert "110001" in record.read_text(encoding="utf-8")
+
+    _front_stiffness(outside_car, 120002.0)
+    _stage_outside(outside_car, out, monkeypatch)
+
+    text = record.read_text(encoding="utf-8")
+    assert "120002" in text
+    assert "110001" not in text
+
+
+def test_a_repeated_study_restores_a_staged_record_that_was_changed(
+    outside_car: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = tmp_path / "out"
+    record = _stage_outside(outside_car, out, monkeypatch) / "Records/VehicleDefn/OutsideCarRecord.mo"
+    good = record.read_text(encoding="utf-8")
+    record.write_text("within BobLib;\n", encoding="utf-8")
+
+    _stage_outside(outside_car, out, monkeypatch)
+
+    assert record.read_text(encoding="utf-8") == good
+
+
+def test_a_repeated_study_with_no_change_stages_only_once(
+    outside_car: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = tmp_path / "out"
+    _stage_outside(outside_car, out, monkeypatch)
+    import app.modelica_generator as generator_module
+
+    calls: list[tuple] = []
+    real = generator_module.stage_modelica_stack
+
+    def counted(*args, **kwargs):
+        calls.append(args)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(generator_module, "stage_modelica_stack", counted)
+
+    _stage_outside(outside_car, out, monkeypatch)
+
+    assert calls == []
 
 
 def test_compiler_builds_the_variants_against_the_staged_boblib(

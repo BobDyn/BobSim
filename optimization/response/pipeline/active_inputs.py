@@ -9,7 +9,7 @@ compilation agree on one car.
 
 from __future__ import annotations
 
-from functools import lru_cache
+import hashlib
 import os
 from pathlib import Path
 
@@ -80,9 +80,64 @@ def active_boblib_package(pinned_package: Path) -> Path:
     return active_boblib_root(pinned_package.parent) / "package.mo"
 
 
-@lru_cache(maxsize=None)
-def _stage_outside_car(vehicle: str, stage_dir: str) -> Path:
-    # Imported here: only an outside car needs the generator.
-    from app.modelica_generator import stage_modelica_stack
+# Stage directory -> digest of the generated files last staged there by this
+# process. Staging copies all of BobLib, so a study that asks many times stages
+# once. The pinned BobLib does not change inside one process, so the generated
+# files and the staged copy are all that can go stale.
+_STAGED: dict[Path, str] = {}
 
-    return stage_modelica_stack(vehicle, stage_dir, root=repo_root()).package.resolve()
+
+def _stage_outside_car(vehicle: str, stage_dir: str) -> Path:
+    """Stage ``vehicle`` into ``stage_dir`` unless this process already staged the same files there.
+
+    Parameters
+    ----------
+    vehicle : str
+        Vehicle YAML of the outside car.
+    stage_dir : str
+        Directory that becomes the staged ``BobLib`` package.
+
+    Returns
+    -------
+    Path
+        The staged package directory.
+
+    Notes
+    -----
+    The plan is made again on every call, so an edit to the vehicle YAML or to
+    a file it names gives new generated files and a new stage. A generated file
+    that was changed or removed in the stage also gives a new stage.
+    """
+    # Imported here: only an outside car needs the generator.
+    from app.modelica_generator import plan_modelica_stack, stage_modelica_stack
+
+    plan = plan_modelica_stack(vehicle, root=repo_root())
+    stage = Path(stage_dir).resolve()
+    files = _in_stage(plan.contents, plan.boblib_root, stage)
+    orders = _in_stage(plan.result.package_orders, plan.boblib_root, stage)
+    digest = _digest(files + orders)
+    if _STAGED.get(stage) == digest and _holds(files, orders):
+        return stage
+    package = stage_modelica_stack(vehicle, stage, root=repo_root()).package.resolve()
+    _STAGED[stage] = digest
+    return package
+
+
+def _in_stage(entries, boblib_root: Path, stage: Path) -> list[tuple[Path, str]]:
+    """Move each planned path from the pinned package to the same place in ``stage``."""
+    root = boblib_root.resolve()
+    return [(stage / Path(path).resolve().relative_to(root), text) for path, text in entries]
+
+
+def _digest(entries: list[tuple[Path, str]]) -> str:
+    digest = hashlib.sha256()
+    for path, text in sorted(entries):
+        digest.update(path.as_posix().encode("utf-8") + b"\0" + text.encode("utf-8") + b"\0")
+    return digest.hexdigest()
+
+
+def _holds(files: list[tuple[Path, str]], orders: list[tuple[Path, str]]) -> bool:
+    """Whether ``stage`` still has each generated file and each ``package.order`` entry."""
+    if not all(path.is_file() and path.read_text(encoding="utf-8") == text for path, text in files):
+        return False
+    return all(path.is_file() and entry in path.read_text(encoding="utf-8").splitlines() for path, entry in orders)
