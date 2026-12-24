@@ -13,7 +13,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import tomllib
 from typing import Iterable
 import zipfile
 
@@ -141,31 +140,37 @@ def _has_module(module: str) -> bool:
         return False
 
 
-def _deploy_requirements() -> list[str]:
-    """Return the ``deploy`` dependency group from pyproject.toml.
+def _export_locked_deploy_requirements(output: Path) -> Path:
+    """Write the ``deploy`` group's locked versions from uv.lock.
+
+    Parameters
+    ----------
+    output : Path
+        Requirements file to write. It pins every package with its hash.
 
     Returns
     -------
-    list of str
-        Requirement specifiers for the desktop bundle.
+    Path
+        The written file.
     """
-    with (ROOT / "pyproject.toml").open("rb") as handle:
-        groups = tomllib.load(handle).get("dependency-groups", {})
-    requirements = groups.get("deploy")
-    if not requirements:
-        raise SystemExit("pyproject.toml has no `deploy` dependency group.")
-    return list(requirements)
-
-
-def _install_deploy_dependencies() -> None:
-    requirements = _deploy_requirements()
     if not shutil.which("uv"):
         raise SystemExit(
             "uv is required to install the deploy dependencies. "
             "Install it from https://docs.astral.sh/uv/getting-started/installation/, "
             "then run `uv sync --locked --group deploy`."
         )
-    _run(["uv", "pip", "install", "--python", sys.executable, *requirements])
+    # --locked fails when uv.lock is stale, so the install matches the release build.
+    _run(["uv", "export", "--locked", "--only-group", "deploy", "--no-emit-project",
+          "--quiet", "--output-file", str(output)])
+    return output
+
+
+def _install_deploy_dependencies() -> None:
+    # The interpreter running deploy.py may not be the project venv, so install
+    # the locked export into it rather than resolving the >= ranges again.
+    with tempfile.TemporaryDirectory(prefix="bobsim-deploy-deps-") as directory:
+        requirements = _export_locked_deploy_requirements(Path(directory) / "deploy-requirements.txt")
+        _run(["uv", "pip", "install", "--python", sys.executable, "--require-hashes", "-r", str(requirements)])
 
 
 def _ensure_build_dependencies(install_deps: bool) -> None:
@@ -766,7 +771,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--install-deps",
         action="store_true",
-        help="Install missing deploy dependencies (the pyproject.toml deploy group).",
+        help="Install missing deploy dependencies at their uv.lock versions.",
     )
     parser.add_argument("--deps-only", action="store_true", help="Only install the deploy dependencies.")
     parser.add_argument("--assets-only", action="store_true", help="Only generate deploy icon assets.")
