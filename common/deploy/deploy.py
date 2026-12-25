@@ -31,7 +31,6 @@ WORK_ROOT = DEPLOY_ROOT / "build" / "pyinstaller"
 ASSET_ROOT = DEPLOY_ROOT / "assets"
 LOGO_PATH = ROOT / "engines" / "boblib" / "BobLib" / "Resources" / "Images" / "bobdyn.png"
 FALLBACK_LOGO_PATH = ROOT / "common" / "reporting" / "media" / "bob.png"
-DEPLOY_REQUIREMENTS = DEPLOY_ROOT / "requirements.txt"
 
 DATA_PATHS = (
     "vehicle.yml",
@@ -141,10 +140,37 @@ def _has_module(module: str) -> bool:
         return False
 
 
+def _export_locked_deploy_requirements(output: Path) -> Path:
+    """Write the ``deploy`` group's locked versions from uv.lock.
+
+    Parameters
+    ----------
+    output : Path
+        Requirements file to write. It pins every package with its hash.
+
+    Returns
+    -------
+    Path
+        The written file.
+    """
+    if not shutil.which("uv"):
+        raise SystemExit(
+            "uv is required to install the deploy dependencies. "
+            "Install it from https://docs.astral.sh/uv/getting-started/installation/, "
+            "then run `uv sync --locked --group deploy`."
+        )
+    # --locked fails when uv.lock is stale, so the install matches the release build.
+    _run(["uv", "export", "--locked", "--only-group", "deploy", "--no-emit-project",
+          "--quiet", "--output-file", str(output)])
+    return output
+
+
 def _install_deploy_dependencies() -> None:
-    if not DEPLOY_REQUIREMENTS.is_file():
-        raise SystemExit(f"Missing deploy requirements file: {DEPLOY_REQUIREMENTS}")
-    _run([sys.executable, "-m", "pip", "install", "-r", str(DEPLOY_REQUIREMENTS)])
+    # The interpreter running deploy.py may not be the project venv, so install
+    # the locked export into it rather than resolving the >= ranges again.
+    with tempfile.TemporaryDirectory(prefix="bobsim-deploy-deps-") as directory:
+        requirements = _export_locked_deploy_requirements(Path(directory) / "deploy-requirements.txt")
+        _run(["uv", "pip", "install", "--python", sys.executable, "--require-hashes", "-r", str(requirements)])
 
 
 def _ensure_build_dependencies(install_deps: bool) -> None:
@@ -227,7 +253,7 @@ def _is_text_file(path: Path) -> bool:
 
 
 def _iter_conflict_check_files() -> Iterable[Path]:
-    roots = [ROOT / item for item in DATA_PATHS] + [ROOT / "makefile", ROOT / "requirements.txt", ROOT / "README.md"]
+    roots = [ROOT / item for item in DATA_PATHS] + [ROOT / "makefile", ROOT / "pyproject.toml", ROOT / "README.md"]
     seen: set[Path] = set()
     for root in roots:
         if not root.exists():
@@ -742,7 +768,12 @@ def build_release(
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build BobSim desktop deploy artifacts.")
     parser.add_argument("--mode", choices=("onefile", "onedir"), default="onefile")
-    parser.add_argument("--install-deps", action="store_true", help="Install missing deploy dependencies with pip.")
+    parser.add_argument(
+        "--install-deps",
+        action="store_true",
+        help="Install missing deploy dependencies at their uv.lock versions.",
+    )
+    parser.add_argument("--deps-only", action="store_true", help="Only install the deploy dependencies.")
     parser.add_argument("--assets-only", action="store_true", help="Only generate deploy icon assets.")
     parser.add_argument("--clean", action="store_true", help="Remove generated artifacts and deploy outputs.")
     parser.add_argument("--release", action="store_true", help="Clean, build, and package a release artifact.")
@@ -765,6 +796,9 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+    if args.deps_only:
+        _install_deploy_dependencies()
+        return
     if args.assets_only:
         _ensure_icon_dependencies(args.install_deps)
         generate_icon_assets()

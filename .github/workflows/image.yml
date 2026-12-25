@@ -11,7 +11,9 @@ on:
     branches: [main]
     paths:
       - Dockerfile
-      - requirements.txt
+      - pyproject.toml
+      - uv.lock
+      - .python-version
       - .github/workflows/image.yml
 
 concurrency:
