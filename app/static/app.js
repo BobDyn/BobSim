@@ -345,19 +345,19 @@ function documentationUrl(url) {
   const preview = localStorage.getItem("bobsim-docs-origin") || "";
   // A local preview override never redirects unrelated links or permits script URLs.
   if (/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?$/.test(preview)
-      && url.startsWith("https://bobdyn.com/")) {
-    return preview + url.slice("https://bobdyn.com".length);
+      && url.startsWith("https://bobdyn.org/")) {
+    return preview + url.slice("https://bobdyn.org".length);
   }
   return url;
 }
 function configureDocumentationLinks() {
-  document.querySelectorAll('a[href^="https://bobdyn.com/"]').forEach(link => {
+  document.querySelectorAll('a[href^="https://bobdyn.org/"]').forEach(link => {
     link.href = documentationUrl(link.href);
   });
 }
 
 function sectionDocsUrl(topic) {
-  return documentationUrl(`https://bobdyn.com/bobsim/section-reference#${topic}`);
+  return documentationUrl(`https://bobdyn.org/bobsim/section-reference#${topic}`);
 }
 function docsLink(url, label = "Read in BobDocs ↗") {
   return `<a class="info-docs-link" href="${escapeHtml(documentationUrl(url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
@@ -2894,7 +2894,7 @@ function infoIcon() {
 
 let infoHintId = 0;
 
-function infoHint(label, text, docsUrl = "https://bobdyn.com/bobsim/app") {
+function infoHint(label, text, docsUrl = "https://bobdyn.org/bobsim/section-reference#setup") {
   const id = `info-popup-${++infoHintId}`;
   const rows = Array.isArray(text) ? text : null;
   const plain = rows ? rows.map(([key, value]) => `${key}: ${value}`).join(". ") : text;
@@ -2946,7 +2946,7 @@ const PLOT_DOC_ANCHORS = {
 function fieldDocsUrl(field) {
   const path = field.path || [];
   const key = path.join(".").toLowerCase();
-  const dynamics = documentationUrl("https://bobdyn.com/reference/vehicle-dynamics");
+  const dynamics = documentationUrl("https://bobdyn.org/reference/vehicle-dynamics");
   if (path[0] === "force_based") {
     return `${dynamics}#${path[1] === "front_brake_share" ? "front-anti-dive" : "choosing-the-lateral-force-split"}`;
   }

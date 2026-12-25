@@ -1727,11 +1727,8 @@ def _display_path(path: Path, repo_root: Path) -> str:
 # ---------------------------------------------------------------------------
 # CLI
 #
-# AGENTS.md calls a stale BobLib record the single most common mistake in this
-# repo, and until now the only way to check or refresh one was through the app.
-# Checking is the default because a record can legitimately differ from
-# vehicle.yml: the Modelica entry points read the checked-in records, so
-# rewriting them is a deliberate act, not a sync that should happen by habit.
+# The Modelica entry points read checked-in records that can differ from
+# vehicle.yml. Check by default and require an explicit write to replace them.
 # ---------------------------------------------------------------------------
 
 

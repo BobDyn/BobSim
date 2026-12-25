@@ -21,7 +21,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 # Ignored folders that BobSim does not generate, so make clean keeps them.
-NOT_GENERATED = {'.venv', 'venv', 'env', 'ENV', '.idea', '.vscode'}
+NOT_GENERATED = {'.venv', 'venv', 'env', 'ENV', '.idea', '.vscode', '.claude', '.gemini'}
 # Ignored folder names with no fixed place. make clean removes these at any depth.
 ANY_DEPTH = {'__pycache__', '.ipynb_checkpoints', '*.egg-info', 'Build'}
 

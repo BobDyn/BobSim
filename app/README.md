@@ -1,7 +1,7 @@
 # BobSim App
 
 The browser app configures vehicles, runs simulations, and displays results.
-User documentation: [bobdyn.com/bobsim/app](https://bobdyn.com/bobsim/app).
+[BobSim setup guide](https://bobdyn.org/bobsim/section-reference#setup).
 
 The frontend is migrating incrementally to React and TypeScript, with
 Study setup and Run Study. See [frontend development](../frontend/README.md) for component
@@ -345,7 +345,7 @@ Field help popups link to the relevant BobDocs Vehicle Dynamics section, or to
 the BobSim app guide for operational controls.
 
 Section help maps Setup areas and registered workflows to the public
-[Section Reference](https://bobdyn.com/bobsim/section-reference). The maps in
+[Section Reference](https://bobdyn.org/bobsim/section-reference). The maps in
 `static/app.js` are checked by `tests/app_help_traceability.cjs`; add a documented
 topic when adding a section/workflow. To verify built BobDocs anchors locally,
 pass its `docs/.vitepress/dist` directory as the test's third command-line
