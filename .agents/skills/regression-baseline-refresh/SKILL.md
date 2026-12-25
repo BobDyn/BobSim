@@ -1,6 +1,21 @@
 ---
 name: regression-baseline-refresh
-description: Regenerate and review tests/regression_baselines/default_vehicle_standard.yml after an intentional physics, model, tire, controller or report change. Use when a change is meant to move simulated numbers, before a BobLib pin bump that changes results, or when a baseline provenance test fails. Never use it to make a failing test pass.
+description: Review and refresh the BobSim regression baseline after an intentional model, controller, reporting or BobLib revision change. Use to diagnose input provenance failures.
 ---
 
-Read `docs/skills/regression-baseline-refresh/SKILL.md` in full, then follow it. That file is the skill.
+# Regression baseline
+
+1. Compare the recorded BobLib pin and input digest with the proposed change.
+   Follow the [baseline policy](../../../CONTRIBUTING.md#updating-baselines-intentionally)
+   for a verified provenance-only change.
+2. Run `make regression-baseline` with OpenModelica. For manual reruns set
+   `BOBSIM_SEED_CONFIGS=1` so the studies read the committed configuration.
+3. Review the regenerated metrics CSVs and PDF reports under
+   `simulations/mbd/results/`. Investigate unexpected movement, failed setup
+   checks and convergence changes before updating any values.
+4. Update `tests/regression_baselines/default_vehicle_standard.yml` from
+   reviewed reports. Keep discrete values exact, static checks tight and
+   response tolerances proportional to observed variation. Explain any
+   change in tolerance. Never hand-edit generated reports.
+5. Run `make test` and `make regression-baseline` again. Report affected
+   studies, metric changes, causes, tolerance decisions and both test results.
