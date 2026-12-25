@@ -80,7 +80,6 @@ DEPLOY_SKIP_CONFLICT_CHECK ?= 0
 DEPLOY_VERSION ?=
 DEPLOY_UPLOAD_RELEASE ?= 0
 DEPLOY_TOOL := common/deploy/deploy.py
-DEPLOY_REQUIREMENTS := common/deploy/requirements.txt
 DEPLOY_ASSET_DIR := common/deploy/assets
 DEPLOY_BUILD_DIR := common/deploy/build
 DEPLOY_DIST_DIR := common/deploy/dist
@@ -136,7 +135,7 @@ in_workspace = $(if $(filter /%,$(1)),$(1),$(WORKSPACE)/$(1))
 
 .PHONY: help init docker-build docker-rebuild \
 	visual-demo visual-capture visual-rig visual-maneuver \
-	app deploy deploy-deps deploy-assets deploy-package deploy-release \
+	app deploy deploy-deps deploy-assets deploy-package deploy-release deploy-linux \
 	lint typecheck test regression-invariants regression-baseline ci \
 	shell shell-bobsim shell-standard shell-envelope shell-opt \
 	sync-vehicle sync-vehicle-write standard-build standard-build-four-post standard-regression-four-post \
@@ -184,6 +183,7 @@ help:
 		'  deploy-assets             Generate BobSim icon assets' \
 		'  deploy-package            Package the current deploy artifact for release' \
 		'  deploy-release            Clean, build, and package a release artifact' \
+		'  deploy-linux              Build and package the Linux release in Docker' \
 		'' \
 		'  Deploy variables:' \
 		'    DEPLOY_MODE=onefile|onedir           Default: onefile' \
@@ -318,7 +318,7 @@ deploy: frontend-build
 	@printf '%s\n' 'Deploy output: $(DEPLOY_OUTPUT_DIR)'
 
 deploy-deps:
-	$(PYTHON) -m pip install -r $(DEPLOY_REQUIREMENTS)
+	$(PYTHON) $(DEPLOY_TOOL) --deps-only
 
 deploy-assets:
 	$(PYTHON) $(DEPLOY_TOOL) --assets-only $(DEPLOY_INSTALL_DEPS_ARG)
@@ -328,6 +328,18 @@ deploy-package:
 
 deploy-release:
 	$(PYTHON) $(DEPLOY_TOOL) --release --mode $(DEPLOY_MODE) $(DEPLOY_INSTALL_DEPS_ARG) $(DEPLOY_SKIP_CONFLICT_CHECK_ARG) $(DEPLOY_VERSION_ARG) $(DEPLOY_UPLOAD_RELEASE_ARG)
+
+# PyInstaller only builds for the OS it runs on. The Linux build runs in its
+# own Ubuntu 22.04 image (common/deploy/docker/linux.Dockerfile), so the host
+# needs only Docker. Windows and macOS builds run natively with uv.
+DEPLOY_LINUX_IMAGE ?= bobdyn/bobsim-deploy-linux:latest
+DEPLOY_LINUX_DOCKER = docker run --rm $(if $(filter Windows_NT,$(OS)),,--user $(shell id -u):$(shell id -g)) \
+	-v "$(CURDIR):/workspace" -w /workspace -e HOME=/tmp $(DEPLOY_LINUX_IMAGE)
+
+deploy-linux: frontend-build
+	docker build -f common/deploy/docker/linux.Dockerfile -t $(DEPLOY_LINUX_IMAGE) .
+	$(DEPLOY_LINUX_DOCKER) python $(DEPLOY_TOOL) --release --mode onefile $(DEPLOY_SKIP_CONFLICT_CHECK_ARG) $(DEPLOY_VERSION_ARG)
+	@printf '%s\n' 'Release files: common/deploy/dist/releases'
 
 lint:
 	$(RUN) env RUFF_CACHE_DIR=$(RUFF_CACHE_DIR) $(PYTHON) -m ruff check $(QUALITY_DIRS) --exclude $(BOBLIB_PATH)

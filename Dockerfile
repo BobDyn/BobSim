@@ -2,7 +2,11 @@ FROM openmodelica/openmodelica:v1.27.1-ompython
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1
-ENV PIP_NO_CACHE_DIR=1
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv
+ENV UV_PYTHON_INSTALL_DIR=/opt/python
+ENV UV_PYTHON_PREFERENCE=only-managed
+ENV UV_COMPILE_BYTECODE=1
+ENV UV_LINK_MODE=copy
 ENV VIRTUAL_ENV=/opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"
 
@@ -14,21 +18,17 @@ RUN rm /etc/apt/sources.list.d/openmodelica.list \
     ca-certificates \
     curl \
     git \
-    software-properties-common \
     tzdata \
-    && add-apt-repository -y ppa:deadsnakes/ppa \
-    && apt-get update && apt-get install -y --no-install-recommends \
-    python3.11 \
-    python3.11-dev \
-    python3.11-venv \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt /tmp/requirements.txt
-
-RUN python3.11 -m venv "${VIRTUAL_ENV}" \
-    && python -m pip install --upgrade pip \
-    && python -m pip install -r /tmp/requirements.txt
+# uv installs the Python in .python-version and the exact packages in uv.lock.
+# --locked fails the build if uv.lock no longer matches pyproject.toml.
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
+COPY pyproject.toml uv.lock .python-version /tmp/bobsim/
+RUN cd /tmp/bobsim \
+    && uv sync --locked --no-cache \
+    && rm -rf /tmp/bobsim
 
 # Pre-download the OpenModelica package index with a longer curl timeout.
 # This avoids relying on OpenModelica's shorter internal curl timeout.
