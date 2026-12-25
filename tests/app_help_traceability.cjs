@@ -23,16 +23,16 @@ for (const id of ['mbd-maneuver','racing-line','four-post','ggv','lap-qss']) {
 ctx.localStorage.getItem = () => 'http://127.0.0.1:5173';
 vm.runInContext(`
 assert.equal(fieldDocsUrl({path:['plots','moment_ratio_roll','enabled']}), 'http://127.0.0.1:5173/reference/vehicle-dynamics#moment-per-applied-force');
-assert.ok(docsLink('https://bobdyn.com/bobsim/app#setup').includes('http://127.0.0.1:5173/bobsim/app#setup'));
-assert.ok(infoHint('Help', 'Text').includes('http://127.0.0.1:5173/bobsim/app'));
+assert.ok(docsLink('https://bobdyn.org/bobsim/section-reference#setup').includes('http://127.0.0.1:5173/bobsim/section-reference#setup'));
+assert.ok(infoHint('Help', 'Text').includes('http://127.0.0.1:5173/bobsim/section-reference#setup'));
 assert.equal(documentationUrl('https://example.com/'), 'https://example.com/');
 `, ctx);
 ctx.localStorage.getItem = () => 'javascript:alert(1)';
-vm.runInContext(`assert.equal(documentationUrl('https://bobdyn.com/bobsim/app'), 'https://bobdyn.com/bobsim/app')`, ctx);
+vm.runInContext(`assert.equal(documentationUrl('https://bobdyn.org/bobsim/section-reference#setup'), 'https://bobdyn.org/bobsim/section-reference#setup')`, ctx);
 ctx.localStorage.getItem = () => null;
 // A docs checkout is optional in CI; maintainers pass its built directory for anchor validation.
 if (process.argv[3]) {
-  const topics = vm.runInContext('[...Object.values(SETUP_DOC_TOPICS), ...Object.values(WORKFLOW_DOC_TOPICS), "report", "force-based", "numerics-and-execution", "results-and-archive", "replay", "settings-and-files"]',ctx);
+  const topics = vm.runInContext('[...Object.values(SETUP_DOC_TOPICS), ...Object.values(WORKFLOW_DOC_TOPICS), "setup", "report", "force-based", "numerics-and-execution", "results-and-archive", "replay", "settings-and-files"]',ctx);
   const html = fs.readFileSync(process.argv[3]+'/bobsim/section-reference.html','utf8');
   for (const topic of topics) assert.ok(html.includes('id="'+topic+'"'), 'Missing built anchor: '+topic);
   const dynamics = fs.readFileSync(process.argv[3]+'/reference/vehicle-dynamics.html','utf8');
