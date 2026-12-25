@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import sys
 from common.vehicle_io import output_path, repo_root, vehicle_yaml_path
+from optimization.response.pipeline.active_inputs import active_doe_config
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -31,7 +32,7 @@ from optimization.response.pipeline.generate_configs import SWEEP_SCOPE_ALL
 STANDARD_DIR = repo_root() / "optimization/response"
 OPTSIM_DIR = STANDARD_DIR.parent
 DEFAULT_PARQUET = output_path(OPTSIM_DIR / "Build/StandardSens/standard_sensitivity_results.parquet")
-DEFAULT_DOE_CONFIG = STANDARD_DIR / "configs/_doe_config.yaml"
+DEFAULT_DOE_CONFIG = active_doe_config()
 
 # Used only when the DOE config cannot be read.
 FALLBACK_INPUT_PARAMS = [
@@ -228,9 +229,10 @@ def _warn_if_results_are_stale(results_path: Path, doe_config_path: Path) -> boo
     newer: list[str] = []
     candidates = [
         doe_config_path,
-        doe_config_path.parent / "vehicle_architecture.yaml",
-        doe_config_path.parent / "compiler_config.yaml",
-        doe_config_path.parent / "aggregator_config.yaml",
+        # The sweep config can live outside configs/ (active_doe_config), so name configs/ itself.
+        STANDARD_DIR / "configs/vehicle_architecture.yaml",
+        STANDARD_DIR / "configs/compiler_config.yaml",
+        STANDARD_DIR / "configs/aggregator_config.yaml",
         vehicle_yaml_path(),
     ]
     for candidate in candidates:

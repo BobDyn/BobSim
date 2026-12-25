@@ -159,7 +159,6 @@ def test_application_specific_artifacts_are_not_in_bobsim() -> None:
     forbidden = (
         ROOT / "tools/generate_fsae_design_notebook.py",
         ROOT / "tools/__pycache__",
-        ROOT / "uv.lock",
     )
     for path in forbidden:
         assert not path.exists(), path

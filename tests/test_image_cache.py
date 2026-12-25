@@ -22,4 +22,4 @@ def test_compose_reuses_the_published_image_layers():
     assert push["cache-to"] == "type=inline"
     # The image must be rebuilt whenever an input to it changes.
     triggers = workflow[True]["push"]["paths"]
-    assert {"Dockerfile", "requirements.txt"} <= set(triggers)
+    assert {"Dockerfile", "pyproject.toml", "uv.lock", ".python-version"} <= set(triggers)

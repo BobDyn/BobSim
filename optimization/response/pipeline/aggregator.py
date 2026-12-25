@@ -22,6 +22,7 @@ Nothing else changes.
 from __future__ import annotations
 
 from common.vehicle_io import output_path, repo_root
+from optimization.response.pipeline.active_inputs import active_doe_config
 from pathlib import Path
 from typing import Any, cast
 
@@ -32,7 +33,7 @@ from optimization.response.pipeline.sampler import sample
 
 STANDARD_DIR = repo_root() / "optimization/response"
 OPTSIM_DIR = STANDARD_DIR.parent
-DOE_CONFIG = STANDARD_DIR / "configs/_doe_config.yaml"
+DOE_CONFIG = active_doe_config()
 AGGREGATOR_CONFIG = STANDARD_DIR / "configs/aggregator_config.yaml"
 POPULATION_DIR = output_path(OPTSIM_DIR / "Build/StandardSens/population")
 OUTPUT_PATH = output_path(OPTSIM_DIR / "Build/StandardSens/standard_sensitivity_results.parquet")

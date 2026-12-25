@@ -34,9 +34,10 @@ from typing import Any
 
 from optimization.response.pipeline import overrides as ov
 from optimization.response.pipeline import generator
+from optimization.response.pipeline.active_inputs import active_doe_config
 from optimization.response.pipeline.sampler import read_baseline
 
-DEFAULT_DOE_CONFIG = Path("optimization/response/configs/_doe_config.yaml")
+DEFAULT_DOE_CONFIG = active_doe_config()
 
 Runner = Callable[[dict[str, float]], list[list[str]]]
 

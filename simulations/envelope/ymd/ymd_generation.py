@@ -29,7 +29,7 @@ import csv
 from dataclasses import dataclass
 from datetime import datetime
 import os
-from common.vehicle_io import active_vehicle, output_path, repo_root
+from common.vehicle_io import active_vehicle, output_path, output_root, repo_root
 from pathlib import Path
 from typing import Any, Callable, Mapping, cast
 
@@ -1122,6 +1122,18 @@ def config_to_ymd_config(config: dict[str, Any]) -> YMDConfig:
             )
         ),
     )
+
+
+def ymd_cache_directory() -> Path:
+    """Where solved YMD slices are cached.
+
+    The app and a run in this checkout share ``app/user_data/cache/ymd``. A run
+    with ``BOBSIM_OUT`` keeps its cache under that folder, so it writes nothing
+    into the checkout.
+    """
+    if output_root() is not None:
+        return output_path(BUILD_DIR / "cache")
+    return REPO_ROOT / "app/user_data/cache/ymd"
 
 
 def resolve_ymd_output_path(config_path: Path, raw_path: str | Path) -> Path:
@@ -2919,7 +2931,7 @@ def main() -> None:
 
     from simulations.envelope.ymd.parallel import generate_ymd_from_vehicle
     sweep_result = generate_ymd_from_vehicle(
-        vehicle_path, config, cache_directory=REPO_ROOT / "app/user_data/cache/ymd")
+        vehicle_path, config, cache_directory=ymd_cache_directory())
     valid_results = [item for item in sweep_result.results if np.any(item.converged)]
     result = min(valid_results or sweep_result.results, key=lambda item: abs(item.speed - config.speed))
     print(f"  Report reference slice: {result.speed:.2f} m/s", flush=True)

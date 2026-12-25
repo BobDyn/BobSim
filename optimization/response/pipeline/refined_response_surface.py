@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from copy import deepcopy
 import fnmatch
-import os
 from common.vehicle_io import output_path, repo_root
+from optimization.response.pipeline.active_inputs import active_doe_config
 from pathlib import Path
 import shutil
 from typing import Any
@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from optimization.response.pipeline.generate_configs import _relpath_posix
 from optimization.response.pipeline.generator import generate_variants
 from optimization.response.pipeline.sampler import sample
 
@@ -23,7 +24,7 @@ STANDARD_DIR = repo_root() / "optimization/response"
 OPTSIM_DIR = STANDARD_DIR.parent
 OPTSIM_RESULTS_DIR = output_path(OPTSIM_DIR / "results")
 STANDARD_BUILD_DIR = output_path(OPTSIM_DIR / "Build" / "StandardSens")
-DEFAULT_BASE_DOE_CONFIG = STANDARD_DIR / "configs/_doe_config.yaml"
+DEFAULT_BASE_DOE_CONFIG = active_doe_config()
 DEFAULT_REFINED_BUILD_DIR = STANDARD_BUILD_DIR / "refined_response_surfaces"
 DEFAULT_SENSITIVITY_RESULTS = OPTSIM_RESULTS_DIR / "standard_sensitivity_results.csv"
 DEFAULT_REFINED_CONFIG = DEFAULT_REFINED_BUILD_DIR / "_refined_response_surface_config.yaml"
@@ -91,15 +92,35 @@ def rebase_path_field(
     *,
     source_config_path: Path,
     target_config_path: Path,
+    from_parent: bool = False,
 ) -> None:
-    if field not in config:
+    """Rewrite a file reference so it still works from the target config.
+
+    Parameters
+    ----------
+    config : dict
+        The config to change in place.
+    field : str
+        The key, or a dotted key such as ``architecture.template``.
+    source_config_path, target_config_path : Path
+        The config the value was written for, and the config it moves to.
+    from_parent : bool
+        True for a value that is relative to the parent of the config's folder.
+        ``build_doe_config`` writes the template and source that way.
+    """
+    *parents, key = field.split(".")
+    for name in parents:
+        config = config.get(name) or {}
+    if key not in config:
         return
 
     source_dir = source_config_path.resolve().parent
     target_dir = target_config_path.resolve().parent
-    source_value = Path(str(config[field]))
+    if from_parent:
+        source_dir, target_dir = source_dir.parent, target_dir.parent
+    source_value = Path(str(config[key]))
     resolved = source_value if source_value.is_absolute() else source_dir / source_value
-    config[field] = os.path.relpath(resolved.resolve(), target_dir)
+    config[key] = _relpath_posix(resolved.resolve(), target_dir)
 
 
 def metric_column(
@@ -302,6 +323,31 @@ def response_surface_pairs(selection: pd.DataFrame, *, top_k: int = 2) -> list[d
             }
         )
     return pairs
+
+
+REFINED_PATH_FIELDS = (
+    ("baseline_mo", False),
+    ("architecture.template", True),
+    ("architecture.source", True),
+)
+
+
+def rebase_refined_paths(
+    config: dict[str, Any], *, source_config_path: Path, target_config_path: Path
+) -> None:
+    """Rewrite every file reference of a config that moves to another folder.
+
+    The refined config lives in a deeper folder than the sweep config it comes
+    from. Its record, template and source must still point at the same files.
+    """
+    for field, from_parent in REFINED_PATH_FIELDS:
+        rebase_path_field(
+            config,
+            field,
+            source_config_path=source_config_path,
+            target_config_path=target_config_path,
+            from_parent=from_parent,
+        )
 
 
 def build_refined_config(

@@ -1,3 +1,41 @@
+# Dependencies are locked in uv.lock. Change them with `uv add` / `uv lock`,
+# never by hand-editing the lock. See docs/workflows.md.
+[project]
+name = "bobsim"
+version = "0.0.0"
+requires-python = ">=3.11"
+dependencies = [
+    "matplotlib==3.10.9",
+    "pandas==3.0.2",
+    "PyYAML==6.0.3",
+    "scipy==1.17.1",
+]
+# Not installed by default: pyvista, pyqt6, pyvistaqt, imageio, imageio-ffmpeg
+# (3D replay) and fmpy, pyside6, plotly (FMU interface).
+
+[dependency-groups]
+dev = [
+    "mypy==1.20.2",
+    "pandas-stubs==3.0.0.260204",
+    "pytest==9.1.0",
+    "pytest-xdist==3.6.1",
+    "ruff==0.15.12",
+    "scipy-stubs==1.17.1.4",
+    "types-PyYAML==6.0.12.20260408",
+]
+# The desktop app bundle (make deploy-*, release.yml).
+deploy = [
+    "pillow>=10.0",
+    "pyinstaller>=6.0",
+    "PyQt6-WebEngine>=6.0",
+    "pywebview>=5.0",
+    "qtpy>=2.4",
+]
+
+[tool.uv]
+# BobSim is a workspace, not an installable package.
+package = false
+
 [tool.mypy]
 explicit_package_bases = true
 ignore_missing_imports = true

@@ -32,7 +32,7 @@ from optimization.response.pipeline.refined_response_surface import (
     load_yaml,
     prepare_refined_variants,
     response_surface_pairs,
-    rebase_path_field,
+    rebase_refined_paths,
     select_parameters,
     write_selection,
     write_yaml_if_changed,
@@ -120,9 +120,8 @@ def run() -> None:
         grid_levels=args.grid_levels,
         top_k=args.top_k,
     )
-    rebase_path_field(
+    rebase_refined_paths(
         refined_config,
-        "baseline_mo",
         source_config_path=args.base_doe_config,
         target_config_path=args.refined_config,
     )
