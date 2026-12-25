@@ -23,6 +23,7 @@ import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from common.vehicle_io import output_path, repo_root
+from optimization.response.pipeline.active_inputs import active_boblib_package, active_doe_config
 from pathlib import Path
 
 from optimization.response.pipeline._pipeline_hash import (
@@ -37,7 +38,7 @@ OPTSIM_DIR = STANDARD_DIR.parent
 REPO_ROOT = repo_root()
 DEFAULT_COMPILER_CONFIG = STANDARD_DIR / "configs/compiler_config.yaml"
 DEFAULT_MOS_TEMPLATE = STANDARD_DIR / "configs/build_template.mos"
-DEFAULT_DOE_CONFIG = STANDARD_DIR / "configs/_doe_config.yaml"
+DEFAULT_DOE_CONFIG = active_doe_config()
 DEFAULT_ARCHITECTURE_CONFIG = STANDARD_DIR / "configs/vehicle_architecture.yaml"
 DEFAULT_REPORT_WRAPPER = STANDARD_DIR / "pipeline/steady_state_eval_report.py"
 DEFAULT_STEADY_STATE_SIM = (
@@ -121,6 +122,17 @@ def _native_cflags() -> str:
     if platform.machine().lower() in ("aarch64", "arm64"):
         return "-O3 -mcpu=native -mtune=native"
     return "-O3 -march=native -mtune=native"
+
+
+def boblib_package(compiler_config_path: Path, cfg: dict) -> Path:
+    """``package.mo`` that every variant compiles against.
+
+    The compiler config names the pinned package. An outside car
+    (``BOBSIM_VEHICLE``) compiles against its staged copy instead, which holds
+    its records and its standard models (see ``active_inputs``).
+    """
+    pinned = (compiler_config_path.resolve().parent / cfg["boblib_path"]).resolve()
+    return active_boblib_package(pinned)
 
 
 def generate_mos(
@@ -277,8 +289,7 @@ def compile_all(
         standards = {name: standards[name] for name in only_standards}
     max_workers: int = cfg.get("max_workers", 2)
 
-    config_dir = compiler_config_path.resolve().parent
-    boblib_path = (config_dir / cfg["boblib_path"]).resolve()
+    boblib_path = boblib_package(compiler_config_path, cfg)
 
     if not boblib_path.exists():
         raise FileNotFoundError(

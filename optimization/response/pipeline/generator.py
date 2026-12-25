@@ -312,10 +312,11 @@ def generate_variants(
 
 if __name__ == "__main__":
     from optimization.response.pipeline.sampler import sample
+    from optimization.response.pipeline.active_inputs import active_doe_config
 
     standard_dir = repo_root() / "optimization/response"
     optsim_dir = standard_dir.parent
-    config = standard_dir / "configs/_doe_config.yaml"
+    config = active_doe_config()
     population = output_path(optsim_dir / "Build" / "StandardSens" / "population")
 
     variants = sample(config)

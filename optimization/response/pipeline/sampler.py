@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from itertools import product
-from common.vehicle_io import repo_root
+from optimization.response.pipeline.active_inputs import active_doe_config
 from pathlib import Path
 
 import yaml
@@ -202,9 +202,7 @@ def sample(config_path: str | Path) -> list[dict[str, float]]:
 if __name__ == "__main__":
     import sys
 
-    cfg_path = sys.argv[1] if len(sys.argv) > 1 else (
-        repo_root() / "optimization/response" / "configs/_doe_config.yaml"
-    )
+    cfg_path = sys.argv[1] if len(sys.argv) > 1 else active_doe_config()
     variants = sample(cfg_path)
     print(f"Generated {len(variants)} variants ({len(variants) - 1} sampled + 1 baseline)")
     print(f"Baseline: {variants[0]}")

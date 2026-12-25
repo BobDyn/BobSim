@@ -23,6 +23,7 @@ import yaml
 
 from optimization.response.pipeline._pipeline_hash import check_pipeline_hash
 from optimization.response.pipeline.compiler import (
+    boblib_package,
     PIPELINE_TOOLING_INPUTS,
     compile_all,
     find_exe,
@@ -30,7 +31,7 @@ from optimization.response.pipeline.compiler import (
 )
 from optimization.response.pipeline.generate_configs import SWEEP_SCOPE_ALL, refresh_doe_config
 from optimization.response.pipeline.generator import generate_variants
-from optimization.response.pipeline.orchestration import ARCHITECTURE_CONFIG, COMPILER_CONFIG, DOE_CONFIG
+from optimization.response.pipeline.orchestration import ARCHITECTURE_CONFIG, COMPILER_CONFIG
 
 # Every VehicleSim standard runs the executable built for this one.
 BUILD_STANDARD = "SteadyStateEval"
@@ -64,9 +65,7 @@ class VariantStore:
 
         compiler_cfg = load_compiler_config(COMPILER_CONFIG)
         self.standard_cfg: dict[str, Any] = compiler_cfg["standards"][BUILD_STANDARD]
-        self._boblib_path = (
-            COMPILER_CONFIG.resolve().parent / compiler_cfg["boblib_path"]
-        ).resolve()
+        self._boblib_path = boblib_package(COMPILER_CONFIG, compiler_cfg)
 
         # A cache must never outlive the inputs it was built from.
         self.was_reset = self.variants_dir.exists() and self._inputs_changed()
@@ -86,8 +85,8 @@ class VariantStore:
         population was built at, which `opt-search` relies on. Consumers of this
         store need every variable's spec whatever that scope was, so they keep
         their own copy. The generated file names the baseline record and vehicle
-        template relative to the sweep's config directory; here they are made
-        absolute so they resolve from anywhere.
+        template relative to this store; here they are made absolute so they
+        resolve from anywhere.
         """
         cfg = refresh_doe_config(
             architecture_config_path=ARCHITECTURE_CONFIG,
@@ -95,7 +94,7 @@ class VariantStore:
             doe_config_path=self.doe_config_path,
             scope=SWEEP_SCOPE_ALL,
         )
-        config_dir = DOE_CONFIG.resolve().parent
+        config_dir = self.doe_config_path.parent
         cfg["baseline_mo"] = (config_dir / cfg["baseline_mo"]).resolve().as_posix()
         cfg["architecture"]["template"] = (
             (config_dir.parent / cfg["architecture"]["template"]).resolve().as_posix()

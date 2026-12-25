@@ -41,7 +41,10 @@ samples. Leave the overrides off to use the full sweep configured in
 
 The overrides rewrite the generated `_doe_config.yaml`, so it will show as
 modified afterwards. `git checkout optimization/response/configs/_doe_config.yaml`
-restores it.
+restores it. A run with `BOBSIM_VEHICLE` or `BOBSIM_OUT` writes its sweep to
+`optimization/Build/_doe_config.yaml` (under `BOBSIM_OUT` when set) and leaves
+the committed file alone. See
+[Bring your own car](workflows.md#bring-your-own-car-and-output-folder).
 
 To check the plumbing without an OpenModelica toolchain — useful on any
 machine, and what CI runs:

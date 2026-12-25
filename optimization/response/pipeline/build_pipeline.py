@@ -14,6 +14,7 @@ from common.vehicle_io import output_path, repo_root
 from pathlib import Path
 
 from optimization.response.pipeline.compiler import (
+    boblib_package,
     compile_variant,
     _should_compile,
     load_compiler_config,
@@ -96,8 +97,7 @@ def build_all(
     max_workers: int = cfg.get("max_workers", 2)
     timeout: int = cfg.get("batch", {}).get("timeout", 300)
 
-    config_dir = compiler_config_path.resolve().parent
-    boblib_path = (config_dir / cfg["boblib_path"]).resolve()
+    boblib_path = boblib_package(compiler_config_path, cfg)
 
     if not boblib_path.exists():
         raise FileNotFoundError(

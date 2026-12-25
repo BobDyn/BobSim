@@ -409,6 +409,21 @@ def test_envelope_outputs_move_but_their_inputs_stay(tmp_path: Path, monkeypatch
         assert resolve(config, tmp_path / "mine.pdf") == tmp_path / "mine.pdf"
 
 
+def test_ymd_cache_stays_in_the_app_without_the_env() -> None:
+    from simulations.envelope.ymd import ymd_generation
+
+    assert ymd_generation.ymd_cache_directory() == repo_root() / "app/user_data/cache/ymd"
+
+
+def test_ymd_cache_moves_under_the_output_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from simulations.envelope.ymd import ymd_generation
+
+    monkeypatch.setenv(OUTPUT_ENV, str(tmp_path / "out"))
+    cache = ymd_generation.ymd_cache_directory()
+    assert cache == (tmp_path / "out/simulations/envelope/Build/YMD/cache").resolve()
+    assert not cache.is_relative_to(repo_root())
+
+
 def _producer_metrics_path(module: str, config: str) -> Path:
     """Where a standard report writes its metrics CSV, as its own config says."""
     import importlib
