@@ -1,5 +1,5 @@
 /* ------------------------------------------------------------------
-   Inter — vendored so the app renders identically to bobdyn.com
+   Inter — vendored so the app renders identically to bobdyn.org
    whether or not the machine has Inter installed. Variable weight,
    so one file covers 100-900.
    ------------------------------------------------------------------ */
@@ -26,7 +26,7 @@
 }
 
 /* ------------------------------------------------------------------
-   Palette — shared with bobdyn.com (the BobDocs VitePress theme).
+   Palette — shared with bobdyn.org (the BobDocs VitePress theme).
    Dark is the default; light is the same brand rebased for paper.
    Radii are two-tier like the docs site: 8px controls, 12px cards.
    ------------------------------------------------------------------ */

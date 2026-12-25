@@ -1,7 +1,7 @@
 # BobSim Docs
 
 Documentation for this checkout. The public documentation is at
-[bobdyn.com](https://bobdyn.com).
+[bobdyn.org](https://bobdyn.org).
 
 | Document | Contents |
 | --- | --- |
@@ -16,8 +16,9 @@ Documentation for this checkout. The public documentation is at
 | [boblib-submodule.md](boblib-submodule.md) | BobLib setup and Modelica build troubleshooting |
 | [conventions.md](conventions.md) | Vehicle geometry, axes, signs, hardpoints, and SHARK imports |
 | [Visualization](../visualization/README.md) | Scene capture and 3D replay |
-| [Skills](skills/README.md) | SHARK import and regression baseline procedures |
-| [doc-checks.md](doc-checks.md) | The dead-reference check on docs and the skill stub sync |
+| [SHARK import](../.agents/skills/shark-import/SKILL.md) | Suspension geometry and vertical datum checks |
+| [Regression baseline](../.agents/skills/regression-baseline-refresh/SKILL.md) | Review and refresh expected metrics |
+| [doc-checks.md](doc-checks.md) | Markdown references and skill metadata |
 
 Paths are relative to the repository root unless stated otherwise.
 `make help` lists the available commands. The [architecture](architecture.md)

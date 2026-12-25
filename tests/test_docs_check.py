@@ -10,8 +10,9 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+import yaml
 
-from common import docs_check, skills_sync
+from common import docs_check
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,8 +30,18 @@ def test_repo_docs_have_no_dead_references() -> None:
     assert not problems, "\n".join(f"{p.path}:{p.line}: {p.message}" for p in problems)
 
 
-def test_skill_stubs_are_in_sync() -> None:
-    assert skills_sync.problems(ROOT) == [], "Run `python3 common/skills_sync.py` and commit the stubs."
+def test_repository_skills() -> None:
+    index = (ROOT / "docs/README.md").read_text(encoding="utf-8")
+    for directory in (ROOT / ".agents/skills").iterdir():
+        if not directory.is_dir():
+            continue
+        skill = directory / "SKILL.md"
+        header, metadata, body = skill.read_text(encoding="utf-8").split("---\n", 2)
+        assert not header and body.strip(), skill
+        fields = yaml.safe_load(metadata)
+        assert fields["name"] == directory.name, skill
+        assert fields["description"].strip(), skill
+        assert f"](../{skill.relative_to(ROOT).as_posix()})" in index, skill
 
 
 class DocsCheckTest(unittest.TestCase):
@@ -85,7 +96,6 @@ class DocsCheckTest(unittest.TestCase):
         self.assertEqual(found, [("docs/index.md", "link to `missing.md`: no such file")])
 
     def test_renamed_top_level_folder(self):
-        # The case that left bobdyn.com describing a removed layout for two months.
         found = self.problems("Edit `_3_StandardSim/build_vehicle_sim.mos`.")
         self.assertEqual(found, [(1, "`_3_StandardSim/build_vehicle_sim.mos`: no such file or folder")])
 

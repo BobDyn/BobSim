@@ -5,7 +5,7 @@ BobSim combines Modelica multibody dynamics from BobLib with Python tools for
 suspension geometry, performance envelopes, optimization, and lap simulation.
 
 [Documentation](docs/README.md) · [Simulation guide](docs/simulation-entrypoints.md) ·
-[Contributing](CONTRIBUTING.md) · [BobDyn](https://bobdyn.com)
+[Contributing](CONTRIBUTING.md) · [BobDyn](https://bobdyn.org)
 
 ## Start the app
 
