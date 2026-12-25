@@ -17,13 +17,14 @@ from __future__ import annotations
 import argparse
 import math
 import os
-from common.vehicle_io import repo_root
+from common.vehicle_io import active_vehicle, repo_root
 from pathlib import Path
 import re
 from typing import Any
 
 import yaml
 
+from optimization.response.pipeline.active_inputs import active_boblib_root, active_doe_config
 from optimization.response.pipeline.modelica_params import read_table
 
 
@@ -48,8 +49,12 @@ def _relpath_posix(target: Path | str, start: Path | str) -> str:
     `_doe_config.yaml` is checked in and is also consumed inside the Linux
     build container, so native Windows separators must never reach it: a
     backslash path is a single opaque filename on Linux, not a relative path.
+    A target on another Windows drive has no relative path, so it stays absolute.
     """
-    return Path(os.path.relpath(target, start)).as_posix()
+    try:
+        return Path(os.path.relpath(target, start)).as_posix()
+    except ValueError:
+        return Path(target).resolve().as_posix()
 
 
 def _env_str(name: str) -> str | None:
@@ -211,7 +216,15 @@ def build_doe_config(
     architecture_cfg: dict[str, Any],
     architecture_config_path: Path,
     scope: str | None = None,
+    config_dir: Path = CONFIG_DIR,
 ) -> dict[str, Any]:
+    """Build the sweep for one vehicle.
+
+    `config_dir` is the folder the sweep is written to. The record path is
+    written relative to it, and the template and architecture paths relative to
+    its parent, which is where the sampler, the generator and the pipeline hash
+    resolve them.
+    """
     vehicle_cfg = template_cfg.get("vehicle", {})
     if not isinstance(vehicle_cfg, dict):
         raise TypeError("vehicle_template YAML must contain a vehicle mapping")
@@ -226,7 +239,7 @@ def build_doe_config(
     if not isinstance(paths_cfg, dict):
         raise TypeError("vehicle_template YAML must contain a paths mapping")
 
-    boblib_root = _resolve_path(REPO_ROOT, paths_cfg["boblib"])
+    boblib_root = active_boblib_root(_resolve_path(REPO_ROOT, paths_cfg["boblib"]))
     record_path = boblib_root / "Records" / "VehicleDefn" / f"{record_name}.mo"
     if not record_path.exists():
         raise FileNotFoundError(
@@ -320,12 +333,12 @@ def build_doe_config(
 
     return {
         "architecture": {
-            "template": _relpath_posix(template_cfg_path, STANDARD_DIR),
+            "template": _relpath_posix(template_cfg_path, config_dir.parent),
             "vehicle": vehicle_name,
             "record": record_name,
-            "source": _relpath_posix(architecture_config_path, STANDARD_DIR),
+            "source": _relpath_posix(architecture_config_path, config_dir.parent),
         },
-        "baseline_mo": _relpath_posix(record_path, DOE_CONFIG.parent),
+        "baseline_mo": _relpath_posix(record_path, config_dir),
         # Lets the reverse lookup tell a scoped population from a full one.
         "scope": sweep_scope,
         "variables": variables,
@@ -399,7 +412,8 @@ def refresh_doe_config(
             f"Missing vehicle_template in architecture config: {architecture_config_path}"
         )
 
-    template_cfg_path = _resolve_path(architecture_config_path.parent, template_ref)
+    # The architecture names the checked-in vehicle.yml. BOBSIM_VEHICLE replaces it.
+    template_cfg_path = active_vehicle(_resolve_path(architecture_config_path.parent, template_ref))
     template_cfg = load_yaml(template_cfg_path)
     vehicle_cfg = template_cfg.get("vehicle", {})
     if not isinstance(vehicle_cfg, dict) or "name" not in vehicle_cfg:
@@ -412,7 +426,7 @@ def refresh_doe_config(
         raise ValueError(f"No standards defined in compiler config: {compiler_config_path}")
 
     record_name = f"{vehicle_name}Record"
-    boblib_root = _resolve_path(REPO_ROOT, template_cfg["paths"]["boblib"])
+    boblib_root = active_boblib_root(_resolve_path(REPO_ROOT, template_cfg["paths"]["boblib"]))
 
     for standard_name, standard_cfg in standards.items():
         model_name = standard_cfg["model"]
@@ -432,15 +446,11 @@ def refresh_doe_config(
         architecture_cfg=architecture_cfg,
         architecture_config_path=architecture_config_path,
         scope=scope,
+        config_dir=doe_config_path.resolve().parent,
     )
 
     if saved is not None:
         _restore_sweep(doe_cfg, saved)
-        # The generator reads the record relative to the config and the template one level up.
-        base = doe_config_path.resolve().parent
-        doe_cfg["baseline_mo"] = _relpath_posix(CONFIG_DIR / doe_cfg["baseline_mo"], base)
-        doe_cfg["architecture"]["template"] = _relpath_posix(template_cfg_path, base.parent)
-        doe_cfg["architecture"]["source"] = _relpath_posix(architecture_config_path, base.parent)
 
     doe_config_path.parent.mkdir(parents=True, exist_ok=True)
     with doe_config_path.open("w", encoding="utf-8") as f:
@@ -456,6 +466,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if (args.restore is None) != (args.output is None):
         parser.error("--restore and --output must be supplied together")
-    destination = args.output or DOE_CONFIG
+    destination = args.output or active_doe_config()
     cfg = refresh_doe_config(doe_config_path=destination, restore=args.restore)
     print(f"Generated {destination} ({cfg['scope']}, {len(cfg['variables'])} variables)")
