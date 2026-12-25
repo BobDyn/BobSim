@@ -116,7 +116,9 @@ you used it, fix the skill in the same PR.
   finds a "best" car, and none replaces another. A consumer that needs variable
   specs or compiled vehicles should use `pipeline/variants.py::VariantStore`. It
   must never rewrite the sweep's committed `_doe_config.yaml`. That file records
-  the scope of its population, and `opt-search` needs it.
+  the scope of its population, and `opt-search` needs it. Read the sweep through
+  `active_doe_config()` (`optimization/response/pipeline/active_inputs.py`), so a
+  run with `BOBSIM_VEHICLE` or `BOBSIM_OUT` finds its own sweep.
 - **Git Bash on Windows rewrites container paths.** `make` targets send
   `/workspace/...` to Docker. MSYS changes that to
   `C:/Program Files/Git/workspace/...`, and the run stops in seconds with a

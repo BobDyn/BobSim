@@ -24,6 +24,8 @@ from pathlib import Path
 
 import yaml
 
+from common.vehicle_io import repo_root
+
 HASH_FILE = ".pipeline.hash"
 VARIANT_HASH_FILE = ".variant.hash"
 
@@ -39,7 +41,17 @@ def _hash_string(s: str) -> str:
 
 
 def _boblib_sha(boblib_path: Path) -> str:
-    """Get the git commit SHA of the BobLib submodule."""
+    """Get the git commit SHA of the BobLib submodule.
+
+    A staged copy for an outside car (``active_inputs``) is not a git checkout.
+    ``git rev-parse`` there would give the commit of the repo around it, which
+    changes on every commit and says nothing about the models. So a staged
+    copy hashes its ``package.mo`` here, and ``_working_tree_digest`` covers
+    the rest of its content.
+    """
+    pinned = (repo_root() / "engines/boblib").resolve()
+    if not boblib_path.resolve().is_relative_to(pinned):
+        return _package_digest(boblib_path)
     try:
         result = subprocess.run(
             ["git", "rev-parse", "HEAD"],
@@ -51,6 +63,10 @@ def _boblib_sha(boblib_path: Path) -> str:
             return result.stdout.strip()
     except Exception:
         pass
+    return _package_digest(boblib_path)
+
+
+def _package_digest(boblib_path: Path) -> str:
     pkg = boblib_path if boblib_path.is_file() else boblib_path / "package.mo"
     if pkg.exists():
         return _hash_file(pkg)
