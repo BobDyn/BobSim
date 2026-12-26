@@ -650,17 +650,7 @@ def test_malformed_front_brake_bias_fails_before_writing(tmp_path: Path, brake) 
     assert _tree(tmp_path) == before
 
 
-UNBOUND_DRIVELINE_FIELDS = [
-    "diff_T_capacity_max",
-    "diff_clutchEffectiveRadius",
-    "diff_w_transition",
-    "diff_c_viscous",
-    "halfshaftLeftJEquivalent",
-    "halfshaftRightJEquivalent",
-]
-
-
-def test_driveline_fields_map_to_the_boblib_records_or_are_reported_unbound(tmp_path: Path, capsys) -> None:
+def test_default_driveline_fields_map_to_boblib_records(tmp_path: Path, capsys) -> None:
     from app import modelica_generator
     from app.modelica_generator import _record_parameters
 
@@ -688,9 +678,7 @@ def test_driveline_fields_map_to_the_boblib_records_or_are_reported_unbound(tmp_
     assert "pDriveline" not in record_text
 
     status = modelica_stack_status_payload(vehicle_path, tmp_path)
-    assert [item["path"] for item in status["unbound_inputs"]] == [
-        f"powertrain.pDriveline.{name}" for name in UNBOUND_DRIVELINE_FIELDS
-    ]
+    assert status["unbound_inputs"] == []
     assert status["brake_placement"] == {
         "front": "Outboard",
         "rear": "Inboard",
@@ -699,9 +687,32 @@ def test_driveline_fields_map_to_the_boblib_records_or_are_reported_unbound(tmp_
     }
     assert modelica_generator.main([str(vehicle_path), "--root", str(tmp_path)]) == 0
     out = capsys.readouterr().out
-    for name in UNBOUND_DRIVELINE_FIELDS:
-        assert f"unbound:  powertrain.pDriveline.{name}." in out
+    assert "unbound:" not in out
     assert "no brake placement input" in out
+
+
+def test_legacy_driveline_fields_are_reported_without_changing_the_model(tmp_path: Path) -> None:
+    vehicle_path = _write_temp_vehicle(Path(__file__).resolve().parents[1], tmp_path)
+    original = generate_modelica_stack(vehicle_path, root=tmp_path)
+    records = {f.path: f.path.read_bytes() for f in original.files}
+    retired = {
+        "diff_T_capacity_max": 1000,
+        "diff_clutchEffectiveRadius": 1,
+        "diff_w_transition": 1,
+        "diff_c_viscous": 0.05,
+        "halfshaftLeftJEquivalent": 0.03,
+        "halfshaftRightJEquivalent": 0.04,
+    }
+    vehicle = load_yaml(vehicle_path)
+    vehicle["powertrain"]["pDriveline"].update(retired)
+    vehicle_path.write_text(yaml.safe_dump(vehicle, sort_keys=False), encoding="utf-8")
+
+    legacy = generate_modelica_stack(vehicle_path, root=tmp_path)
+    assert {f.path: f.path.read_bytes() for f in legacy.files} == records
+    status = modelica_stack_status_payload(vehicle_path, tmp_path)
+    assert {item["path"] for item in status["unbound_inputs"]} == {
+        f"powertrain.pDriveline.{name}" for name in retired
+    }
 
 
 def test_open_differential_is_selected_when_the_lsd_is_off(tmp_path: Path) -> None:
