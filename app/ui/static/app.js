@@ -5848,16 +5848,7 @@ function workflowModelLabel(workflow) {
   if (workflow?.id && state.simModalOpen && workflow.id === state.selectedWorkflowId &&
       state.simConfigPayload?.data?.engine === "BobLib.LiteDirect") return workflow.id === "lap-qss" ? "QSS lap · Linked GGV" : "BobLib · Lite";
   if (!model) return "";
-  let dofs = model.model_dofs || [];
-  if (workflow.id === "maneuver" && state.simModalOpen && state.simConfigPayload?.id === "maneuver") {
-    dofs = [Number(state.simConfigPayload.data.model_dof)];
-  }
-  if (state.simModalOpen && workflow.id === state.selectedWorkflowId
-      && state.simConfigPayload?.id === workflow.config_id) {
-    const dofInput = Array.from(document.querySelectorAll("#sim-config-form [data-config-path]"))
-      .find((input) => JSON.parse(input.dataset.configPath).at(-1) === "model_dof");
-    if (dofInput) dofs = [Number(dofInput.value)];
-  }
+  const dofs = model.model_dofs || [];
   const fidelity = dofs.length ? `${dofs.join("/")} DOF` : model.fidelity;
   const method = dofs.length ? model.method : "";
   return [model.engine, fidelity, method, model.runtime].filter(Boolean).join(" · ");

@@ -1572,9 +1572,10 @@ def test_app_can_save_load_and_delete_sim_configs(tmp_path: Path, monkeypatch: p
 def test_app_can_save_load_and_delete_study_configs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config_path = tmp_path / "ggv.yml"
     config_path.write_text(
+        "engine: BobLib.LiteDirect\n"
         "generation:\n"
-        "  ay_max_g: 4.5\n"
-        "  ay_points: 321\n",
+        "  directions: 8\n"
+        "  speeds_mps: [10, 15]\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(app, "ROOT", tmp_path)
@@ -1588,7 +1589,7 @@ def test_app_can_save_load_and_delete_study_configs(tmp_path: Path, monkeypatch:
                 label="GGV",
                 path="ggv.yml",
                 workflow_id="ggv",
-                fields=(app.FieldSpec(("generation", "ay_max_g"), "Max lateral acceleration", kind="number"),),
+                fields=(app.FieldSpec(("generation", "directions"), "Directions", kind="integer"),),
             )
         },
     )
@@ -1596,17 +1597,17 @@ def test_app_can_save_load_and_delete_study_configs(tmp_path: Path, monkeypatch:
     library = app.sim_config_library_payload("ggv")
     assert library["sources"][0]["id"] == "default:ggv"
 
-    app.patch_config("ggv", {'["generation","ay_max_g"]': 3.8})
+    app.patch_config("ggv", {'["generation","directions"]': 12})
     saved = app.save_active_sim_config("ggv", "Wet Skidpad")
     source_id = saved["saved"]["id"]
     assert source_id == "saved:ggv:wet-skidpad"
 
-    app.patch_config("ggv", {'["generation","ay_max_g"]': 4.5})
+    app.patch_config("ggv", {'["generation","directions"]': 8})
     loaded = app.load_sim_config_source(source_id)
-    assert loaded["config"]["data"]["generation"]["ay_max_g"] == 3.8
+    assert loaded["config"]["data"]["generation"]["directions"] == 12
 
     app.load_sim_config_source("default:ggv")
-    assert yaml.safe_load(config_path.read_text(encoding="utf-8"))["generation"]["ay_max_g"] == 4.5
+    assert yaml.safe_load(config_path.read_text(encoding="utf-8"))["generation"]["directions"] == 8
 
     library = app.delete_saved_sim_config(source_id)
     assert all(source["id"] != source_id for source in library["sources"])
@@ -1904,7 +1905,11 @@ def test_non_relocatable_configs_are_still_edited_in_place(
     """GGV/YMD/OptSim configs resolve "../" against their own directory, so they stay put."""
     config = tmp_path / "bobsim/analyses/ggv/ggv_config.yml"
     config.parent.mkdir(parents=True)
-    config.write_text("vehicle_template: ../../vehicle.yml\nreport:\n  enabled: true\n", encoding="utf-8")
+    config.write_text(
+        "engine: BobLib.LiteDirect\nvehicle_template: ../../../vehicle.yml\n"
+        "generation: {speeds_mps: [15], directions: 8}\nreport:\n  enabled: true\n",
+        encoding="utf-8",
+    )
     monkeypatch.setattr(app, "ROOT", tmp_path)
     monkeypatch.setattr(
         app,

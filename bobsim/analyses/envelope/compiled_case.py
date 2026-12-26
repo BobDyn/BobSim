@@ -52,7 +52,9 @@ def select(item: dict, vehicles: list[dict]) -> None:
 
 def require_current(kind: str, config: dict) -> None:
     """Keep saved legacy settings readable without silently changing their equations."""
-    if (config.get("engine") != ENGINE or "model_dof" in config
+    if not isinstance(config, dict) or not isinstance(config.get("generation", {}), dict):
+        raise ValueError("Study settings and generation settings must be mappings.")
+    if (config.get("engine") != ENGINE or "model_dof" in config or "kinematics_mode" in config
             or "model_dof" in config.get("generation", {})):
         raise ValueError("Archived DynPy settings. Create a new Lite study or use BobSim revision 12c824b.")
     if kind in {"ggv", "ymd"}:
