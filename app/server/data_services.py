@@ -798,12 +798,8 @@ def _config_fields(spec: ConfigSpec, data: Any) -> list[dict[str, Any]]:
     if spec.id == "vehicle":
         return _vehicle_config_fields(data)
 
-    if spec.id in {"ggv", "ymd"} and data.get("engine") == compiled_case.ENGINE:
-        parameters = [FieldSpec(("generation", "speeds_mps"), "Speeds", "list", "Simulation", "m/s")]
-        if spec.id == "ggv":
-            parameters.append(FieldSpec(("generation", "directions"), "Directions", "integer", "Simulation",
-                                        help_text="Uniform directions per speed in multiples of four."))
-        return [_field_payload(field, data) for field in parameters]
+    if spec.id in {"ggv", "ymd"} and data.get("engine") != compiled_case.ENGINE:
+        return []
     fields: list[FieldSpec] = []
     for field in spec.fields:
         try:
@@ -1010,24 +1006,19 @@ def _config_view(spec: ConfigSpec, path: Path, raw: str, data: Any) -> dict[str,
     }
 
 
-def _validate_model_dof(data: Any) -> None:
-    """## Validate Model DOF
-
-    Normalize a configured DynPy DOF and reject unsupported model sizes.
-
-    Parameters
-    ----------
-    data : Any
-        Simulation configuration mapping, updated in place.
-    """
-    if not isinstance(data, dict):
-        return
-    for section in (data, data.get("generation", {})):
-        if isinstance(section, dict) and "model_dof" in section:
-            value = section["model_dof"]
-            if str(value) not in {"3", "6", "10", "14"}:
-                raise ValueError("Model DOF must be 3, 6, 10, or 14.")
-            section["model_dof"] = int(value)
+def _validate_study_config(config_id: str, data: Any) -> None:
+    if config_id in {"ggv", "ymd", "lap-qss"}:
+        compiled_case.require_current(config_id, data)
+    elif config_id == "four-post":
+        from bobsim.analyses.four_post.native import force_settings
+        if not isinstance(data, dict):
+            raise ValueError("Four Post settings must be a mapping.")
+        force_settings({}, data)
+    elif config_id in {"maneuver", "mbd-maneuver"}:
+        from bobsim.analyses.maneuver.maneuver import validate_maneuver
+        if not isinstance(data, dict):
+            raise ValueError("Maneuver settings must be a mapping.")
+        validate_maneuver(data)
 
 
 def patch_config(config_id: str, values: dict[str, Any]) -> dict[str, Any]:
@@ -1061,24 +1052,7 @@ def _patched_data(spec: ConfigSpec, data: Any, values: dict[str, Any]) -> Any:
         for axle in ("front", "rear"):
             if "wheel_compliance" in data.get(axle, {}):
                 normalize(data[axle]["wheel_compliance"])
-    _validate_model_dof(data)
-    if config_id in {"ggv", "ymd"} and isinstance(data, dict) and data.get("engine") == compiled_case.ENGINE:
-        compiled_case.settings(config_id, data)
-    elif config_id == "ymd":
-        if not isinstance(data, dict):
-            raise ValueError("YMD settings must be a mapping.")
-        from bobsim.analyses.ymd.ymd_generation import config_to_ymd_config
-        config_to_ymd_config(data)
-    if config_id == "four-post":
-        from bobsim.analyses.four_post.native import force_settings
-        if not isinstance(data, dict):
-            raise ValueError("Four Post settings must be a mapping.")
-        force_settings({}, data)
-    if config_id in {"maneuver", "mbd-maneuver"}:
-        from bobsim.analyses.maneuver.maneuver import validate_maneuver
-        if not isinstance(data, dict):
-            raise ValueError("Maneuver settings must be a mapping.")
-        validate_maneuver(data)
+    _validate_study_config(config_id, data)
     return data
 
 
@@ -1106,24 +1080,7 @@ def save_raw_config(config_id: str, text: str) -> dict[str, Any]:
         for axle in ("front", "rear"):
             if "wheel_compliance" in data.get(axle, {}):
                 normalize(data[axle]["wheel_compliance"])
-    _validate_model_dof(data)
-    if config_id in {"ggv", "ymd"} and isinstance(data, dict) and data.get("engine") == compiled_case.ENGINE:
-        compiled_case.settings(config_id, data)
-    elif config_id == "ymd":
-        if not isinstance(data, dict):
-            raise ValueError("YMD settings must be a mapping.")
-        from bobsim.analyses.ymd.ymd_generation import config_to_ymd_config
-        config_to_ymd_config(data)
-    if config_id == "four-post":
-        from bobsim.analyses.four_post.native import force_settings
-        if not isinstance(data, dict):
-            raise ValueError("Four Post settings must be a mapping.")
-        force_settings({}, data)
-    if config_id in {"maneuver", "mbd-maneuver"}:
-        from bobsim.analyses.maneuver.maneuver import validate_maneuver
-        if not isinstance(data, dict):
-            raise ValueError("Maneuver settings must be a mapping.")
-        validate_maneuver(data)
+    _validate_study_config(config_id, data)
     path.write_text(text if text.endswith("\n") else f"{text}\n", encoding="utf-8")
     return config_payload(config_id)
 
@@ -1233,8 +1190,10 @@ def load_sim_config_source(source_id: str) -> dict[str, Any]:
     )
     if not source.is_file():
         raise FileNotFoundError(source_id)
+    text = source.read_text(encoding="utf-8")
+    _validate_study_config(spec.id, safe_load(text))
     target = _config_file_path(spec)
-    target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    target.write_text(text, encoding="utf-8")
     return {
         "source": _sim_config_summary(source_id, source_type, source, workflow_id),
         "library": sim_config_library_payload(workflow_id),
@@ -2405,6 +2364,10 @@ def delete_saved_result(result_id: str, vehicle_key: str | None = None) -> dict[
     }
 
 
+def _relocatable_config(path: str) -> bool:
+    return any(spec.path == path and spec.relocatable for spec in BASE_CONFIG_SPECS.values())
+
+
 def workflow_model(workflow: WorkflowSpec, *, root: Path) -> dict[str, Any]:
     """## Workflow Model
 
@@ -2423,7 +2386,9 @@ def workflow_model(workflow: WorkflowSpec, *, root: Path) -> dict[str, Any]:
         Engine, fidelity, runtime and configured reduced model DOFs.
     """
     if workflow.id in {"ggv", "ymd", "lap-qss"}:
-        active = config_io.resolve(root / workflow.config, root=root)
+        active = root / workflow.config
+        if _relocatable_config(workflow.config):
+            active = config_io.resolve(active, root=root)
         if active.is_file():
             data = safe_load(active.read_text()) or {}
             if data.get("engine") != compiled_case.ENGINE and (
@@ -2440,9 +2405,7 @@ def capture_workflow_inputs(workflow_id: str) -> dict[str, Any]:
     workflow = _workflow_by_id(workflow_id)
     vehicle_path = _safe_repo_path("vehicle.yml")
     config_path = _safe_repo_path(workflow.config) if workflow.config else None
-    if config_path is not None and any(
-        spec.path == workflow.config and spec.relocatable for spec in BASE_CONFIG_SPECS.values()
-    ):
+    if config_path is not None and _relocatable_config(workflow.config):
         config_path = config_io.resolve(config_path, root=ROOT)
     vehicle_text = vehicle_path.read_text(encoding="utf-8") if vehicle_path.is_file() else None
     vehicle_data = safe_load(vehicle_text) if vehicle_text else {}
