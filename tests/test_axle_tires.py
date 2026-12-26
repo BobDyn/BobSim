@@ -4,15 +4,15 @@ from __future__ import annotations
 import pytest
 import yaml
 
-from app.tire_eval import _tire_template_for_side
-from common.vehicle_io import load_yaml, repo_root, tire_template_name, vehicle_yaml_path
+from app.server.tire_eval import _tire_template_for_side
+from bobsim.vehicle.vehicle_io import load_yaml, repo_root, tire_template_name, vehicle_yaml_path
 
 
 @pytest.fixture(scope="module")
 def mixed_vehicle(tmp_path_factory):
     root = tmp_path_factory.mktemp("axle-tires")
     data = load_yaml(vehicle_yaml_path())
-    source = (repo_root() / "common/tire_templates/16x7p5_10_12psi.tir").read_text()
+    source = (repo_root() / "bobsim/vehicle/tires/16x7p5_10_12psi.tir").read_text()
     (root / "front.tir").write_text(source)
     (root / "rear.tir").write_text(source + "\nLMUY = 0.25\nLMUX = 0.25\nFZMIN = 200\nFZMAX = 800\n")
     data["paths"]["tire_templates"] = root.as_posix()
@@ -43,7 +43,7 @@ def test_explicit_axle_selection_and_legacy_fallback():
 
 
 def test_axles_use_independent_fits_and_load_domains(mixed_vehicle):
-    from common.mf52 import axle_tire
+    from bobsim.vehicle.mf52 import axle_tire
 
     front, rear = (axle_tire(mixed_vehicle, axle) for axle in ("front", "rear"))
     assert (rear.fz_min_n, rear.fz_max_n) == (200., 800.)

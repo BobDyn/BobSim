@@ -4,15 +4,15 @@ from pathlib import Path
 import pytest
 import yaml
 
-from common import yaml_io
+from bobsim.vehicle import yaml_io
 
 ROOT = Path(__file__).parents[1]
 
 
 @pytest.mark.parametrize('path', [ROOT / 'vehicle.yml',
-    *sorted((ROOT / 'common/vehicle_templates').glob('*.yml')),
-    ROOT / 'simulations/envelope/ggv/ggv_config.yml',
-    ROOT / 'simulations/envelope/ymd/ymd_config.yml'])
+    *sorted((ROOT / 'bobsim/vehicle/templates').glob('*.yml')),
+    ROOT / 'bobsim/analyses/ggv/ggv_config.yml',
+    ROOT / 'bobsim/analyses/ymd/ymd_config.yml'])
 def test_configuration_values_match_python_safe_loader(path):
     text = path.read_text()
     assert yaml_io.safe_load(text) == yaml.safe_load(text)

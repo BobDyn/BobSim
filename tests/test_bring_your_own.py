@@ -17,10 +17,10 @@ import sys
 import pytest
 import yaml
 
-from common import modelica_generator
-from common.modelica_generator import BobLibRootError, plan_modelica_stack, stage_modelica_stack
-from common import config_io
-from common.vehicle_io import (
+from bobsim.build import modelica_generator
+from bobsim.build.modelica_generator import BobLibRootError, plan_modelica_stack, stage_modelica_stack
+from bobsim.studies import config_io
+from bobsim.vehicle.vehicle_io import (
     OUTPUT_ENV,
     VEHICLE_ENV,
     active_vehicle,
@@ -34,7 +34,7 @@ from common.vehicle_io import (
     vehicle_yaml_path,
 )
 
-BUILD_BOBLIB = "engines/boblib/BobLib"
+BUILD_BOBLIB = "external/BobLib/BobLib"
 
 
 @pytest.fixture(autouse=True)
@@ -92,7 +92,7 @@ def test_active_vehicle_swaps_only_the_checked_in_file(tmp_path: Path, monkeypat
     car = _outside_vehicle(tmp_path)
     other = tmp_path / "other.yml"
     # Configs reach the checked-in car by relative paths like ../../vehicle.yml.
-    via_config = repo_root() / "simulations/envelope/ggv/../../../vehicle.yml"
+    via_config = repo_root() / "bobsim/analyses/ggv/../../../vehicle.yml"
     assert active_vehicle(via_config) == via_config
     monkeypatch.setenv(VEHICLE_ENV, str(car))
     assert active_vehicle(via_config) == car.resolve()
@@ -101,8 +101,8 @@ def test_active_vehicle_swaps_only_the_checked_in_file(tmp_path: Path, monkeypat
 
 
 def test_envelope_default_vehicle_follows_the_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from simulations.envelope.vehicle_loader import load_active_vehicle_yaml
-    from simulations.envelope.vehicle_yaml import load_vehicle_yaml
+    from bobsim.analyses.envelope.vehicle_loader import load_active_vehicle_yaml
+    from bobsim.analyses.envelope.vehicle_yaml import load_vehicle_yaml
 
     car = _outside_vehicle(tmp_path)
     data = load_yaml(car)
@@ -119,7 +119,7 @@ def test_envelope_default_vehicle_follows_the_env(tmp_path: Path, monkeypatch: p
 
 
 def test_four_post_reads_the_vehicle_at_call_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from simulations.response.mbd.four_post import four_post_eval_sim
+    from bobsim.analyses.four_post import four_post_eval_sim
 
     car = _outside_vehicle(tmp_path)
     data = load_yaml(car)
@@ -132,7 +132,7 @@ def test_four_post_reads_the_vehicle_at_call_time(tmp_path: Path, monkeypatch: p
 
 
 def test_four_post_names_the_missing_vehicle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from simulations.response.mbd.four_post import four_post_eval_sim
+    from bobsim.analyses.four_post import four_post_eval_sim
 
     missing = tmp_path / "nope.yml"
     monkeypatch.setenv(VEHICLE_ENV, str(missing))
@@ -145,26 +145,28 @@ def test_four_post_names_the_missing_vehicle(tmp_path: Path, monkeypatch: pytest
 
 def test_unset_output_leaves_paths_alone() -> None:
     assert output_root() is None
-    for path in ("simulations/mbd/generated_results/x.pdf", repo_root() / "simulations/mbd/results/y.csv"):
+    for path in ("bobsim/analyses/mbd/generated_results/x.pdf", repo_root() / "bobsim/analyses/mbd/results/y.csv"):
         assert output_path(path) == Path(path)
 
 
 def test_output_env_moves_generated_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(OUTPUT_ENV, str(tmp_path / "out"))
     out = (tmp_path / "out").resolve()
-    assert output_path("simulations/mbd/generated_results/x.pdf") == out / "generated_results/x.pdf"
-    assert output_path(repo_root() / "simulations/mbd/BuildBobLib/VehicleSim") == out / "BuildBobLib/VehicleSim"
+    assert output_path("bobsim/analyses/mbd/generated_results/x.pdf") == out / "generated_results/x.pdf"
+    assert output_path(repo_root() / "bobsim/analyses/mbd/BuildBobLib/VehicleSim") == out / "BuildBobLib/VehicleSim"
     # Paths outside the generated folders are inputs or deliberate choices, not defaults to move.
-    assert output_path("simulations/lap/x.csv") == Path("simulations/lap/x.csv")
-    assert output_path("optimization/response/configs/a.yaml") == Path("optimization/response/configs/a.yaml")
+    assert output_path("bobsim/analyses/lap/x.csv") == Path("bobsim/analyses/lap/x.csv")
+    assert output_path("bobsim/optimization/response/configs/a.yaml") == Path(
+        "bobsim/optimization/response/configs/a.yaml"
+    )
     assert output_path(tmp_path / "elsewhere.pdf") == tmp_path / "elsewhere.pdf"
     # Moving twice is the same as moving once.
-    once = output_path("simulations/mbd/results/z.csv")
+    once = output_path("bobsim/analyses/mbd/results/z.csv")
     assert output_path(once) == once
 
 
 def test_relocate_outputs_is_a_no_op_without_the_env() -> None:
-    config = {"simulation": {"build_dir": "simulations/mbd/BuildBobLib/VehicleSim"}}
+    config = {"simulation": {"build_dir": "bobsim/analyses/mbd/BuildBobLib/VehicleSim"}}
     assert config_io.relocate_outputs(config) is config
 
 
@@ -172,10 +174,10 @@ def test_relocate_outputs_moves_every_generated_key(tmp_path: Path, monkeypatch:
     monkeypatch.setenv(OUTPUT_ENV, str(tmp_path))
     root = tmp_path.resolve()
     config: dict[str, Any] = {
-        "simulation": {"build_dir": "simulations/mbd/BuildBobLib/VehicleSim", "solver": "dassl"},
+        "simulation": {"build_dir": "bobsim/analyses/mbd/BuildBobLib/VehicleSim", "solver": "dassl"},
         "report": {
-            "output_path": "simulations/mbd/generated_results/a_report.pdf",
-            "metrics_csv_path": "simulations/mbd/generated_results/a_metrics.csv",
+            "output_path": "bobsim/analyses/mbd/generated_results/a_report.pdf",
+            "metrics_csv_path": "bobsim/analyses/mbd/generated_results/a_metrics.csv",
         },
         "plots": "not a mapping section",
     }
@@ -184,20 +186,26 @@ def test_relocate_outputs_moves_every_generated_key(tmp_path: Path, monkeypatch:
     assert relocated["report"]["output_path"] == str(root / "generated_results/a_report.pdf")
     assert relocated["report"]["metrics_csv_path"] == str(root / "generated_results/a_metrics.csv")
     assert relocated["plots"] == "not a mapping section"
-    assert config["report"]["output_path"].startswith("simulations/mbd/")
+    assert config["report"]["output_path"].startswith("bobsim/analyses/mbd/")
     assert config_io.relocate_outputs(relocated) == relocated
 
 
 @pytest.mark.parametrize(
     ("module", "config"),
     [
-        ("simulations.response.mbd.ramp_steer.ramp_steer_eval_sim", "ramp_steer/ramp_steer_eval_config.yml"),
         (
-            "simulations.response.mbd.steady_state.steady_state_eval_sim",
-            "steady_state/steady_state_eval_config.yml",
+            "bobsim.analyses.response.mbd.ramp_steer.ramp_steer_eval_sim",
+            "response/mbd/ramp_steer/ramp_steer_eval_config.yml",
         ),
-        ("simulations.response.mbd.transient.transient_eval_sim", "transient/transient_eval_config.yml"),
-        ("simulations.response.mbd.four_post.four_post_eval_sim", "four_post/four_post_eval_config.yml"),
+        (
+            "bobsim.analyses.response.mbd.steady_state.steady_state_eval_sim",
+            "response/mbd/steady_state/steady_state_eval_config.yml",
+        ),
+        (
+            "bobsim.analyses.response.mbd.transient.transient_eval_sim",
+            "response/mbd/transient/transient_eval_config.yml",
+        ),
+        ("bobsim.analyses.four_post.four_post_eval_sim", "four_post/four_post_eval_config.yml"),
     ],
 )
 def test_standard_eval_configs_write_under_the_output_folder(
@@ -206,8 +214,8 @@ def test_standard_eval_configs_write_under_the_output_folder(
     import importlib
 
     load_config = importlib.import_module(module).load_config
-    seed = repo_root() / "simulations/response/mbd" / config
-    assert load_config(seed)["report"]["output_path"].startswith("simulations/mbd/")
+    seed = repo_root() / "bobsim/analyses" / config
+    assert load_config(seed)["report"]["output_path"].startswith("bobsim/analyses/mbd/")
 
     monkeypatch.setenv(OUTPUT_ENV, str(tmp_path))
     loaded = load_config(seed)
@@ -218,7 +226,7 @@ def test_standard_eval_configs_write_under_the_output_folder(
 
 
 def test_runner_finds_its_build_under_the_output_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from simulations.response.mbd._modelica_runner import ModelicaRunner
+    from bobsim.analyses.response.mbd._modelica_runner import ModelicaRunner
 
     exec_name = "BobLib.Experiments.Standards.VehicleSim"
     build = tmp_path / "BuildBobLib/VehicleSim"
@@ -241,12 +249,12 @@ def _stage_fixture(tmp_path: Path) -> tuple[Path, Path]:
     if not (package / "package.mo").is_file():
         pytest.skip("BobLib submodule is not initialized")
     shutil.copytree(package, root / BUILD_BOBLIB)
-    shutil.copytree(repo_root() / "common/tire_templates", root / "common/tire_templates")
+    shutil.copytree(repo_root() / "bobsim/vehicle/tires", root / "bobsim/vehicle/tires")
     data = load_yaml(repo_vehicle_yaml_path())
     data["vehicle"]["name"] = "OutsideCar"
     # The checked-in calibrated pose belongs to the checked-in record name.
     data["modelica_initialization"] = "legacy"
-    data["paths"] = {"boblib": BUILD_BOBLIB, "tire_templates": "common/tire_templates"}
+    data["paths"] = {"boblib": BUILD_BOBLIB, "tire_templates": "bobsim/vehicle/tires"}
     car = tmp_path / "car.yml"
     car.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     return root, car
@@ -314,7 +322,7 @@ def test_restaging_a_changed_car_rewrites_only_what_changed_and_drops_stale_file
 def test_stage_refuses_to_overlap_the_pinned_package(tmp_path: Path) -> None:
     root, car = _stage_fixture(tmp_path)
     pinned_before = _tree(root / BUILD_BOBLIB)
-    for stage in (root / BUILD_BOBLIB, root / BUILD_BOBLIB / "Staged", root / "engines"):
+    for stage in (root / BUILD_BOBLIB, root / BUILD_BOBLIB / "Staged", root / "external"):
         with pytest.raises(BobLibRootError, match="overlaps the pinned package"):
             stage_modelica_stack(car, stage, root=root)
     assert _tree(root / BUILD_BOBLIB) == pinned_before
@@ -370,11 +378,11 @@ def test_stage_and_write_cannot_be_combined(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "folder",
     [
-        "simulations/envelope/Build",
-        "simulations/envelope/results",
-        "simulations/lap/results",
-        "optimization/Build",
-        "optimization/results",
+        "bobsim/analyses/envelope/Build",
+        "bobsim/analyses/envelope/results",
+        "bobsim/analyses/lap/results",
+        "bobsim/optimization/Build",
+        "bobsim/optimization/results",
     ],
 )
 def test_output_env_moves_the_other_generated_folders_under_their_own_names(
@@ -392,31 +400,34 @@ def test_output_env_moves_the_other_generated_folders_under_their_own_names(
 
 
 def test_envelope_outputs_move_but_their_inputs_stay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from simulations.envelope.ggv import ggv_generation
-    from simulations.envelope.ymd import ymd_generation
+    from bobsim.analyses.ggv import ggv_generation
+    from bobsim.analyses.ymd import ymd_generation
 
     monkeypatch.setenv(OUTPUT_ENV, str(tmp_path / "out"))
     out = (tmp_path / "out").resolve()
-    envelope = repo_root() / "simulations/envelope"
+    envelope = repo_root() / "bobsim/analyses/envelope"
     for module, resolve, kind in (
         (ggv_generation, ggv_generation.resolve_ggv_output_path, "GGV"),
         (ymd_generation, ymd_generation.resolve_ymd_output_path, "YMD"),
     ):
-        config = envelope / kind.lower() / "config.yml"
-        assert resolve(config, f"../Build/{kind}/raw.csv") == out / f"simulations/envelope/Build/{kind}/raw.csv"
-        assert resolve(config, "../results/report.pdf") == out / "simulations/envelope/results/report.pdf"
+        config = envelope.parent / kind.lower() / "config.yml"
+        assert (
+            resolve(config, f"../envelope/Build/{kind}/raw.csv")
+            == out / f"bobsim/analyses/envelope/Build/{kind}/raw.csv"
+        )
+        assert resolve(config, "../envelope/results/report.pdf") == out / "bobsim/analyses/envelope/results/report.pdf"
         assert resolve(config, "../../../vehicle.yml") == repo_root() / "vehicle.yml"
         assert resolve(config, tmp_path / "mine.pdf") == tmp_path / "mine.pdf"
 
 
 def test_compiled_cache_stays_with_the_study_outputs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    from simulations.envelope import catalog
+    from bobsim.analyses.envelope import catalog
 
     monkeypatch.delenv("BOBSIM_LITE_RESULTS", raising=False)
     monkeypatch.delenv(OUTPUT_ENV, raising=False)
-    assert catalog.directory() == repo_root() / "simulations/envelope/Build/native"
+    assert catalog.directory() == repo_root() / "bobsim/analyses/envelope/Build/native"
     monkeypatch.setenv(OUTPUT_ENV, str(tmp_path / "out"))
-    assert catalog.directory() == (tmp_path / "out/simulations/envelope/Build/native").resolve()
+    assert catalog.directory() == (tmp_path / "out/bobsim/analyses/envelope/Build/native").resolve()
     monkeypatch.setenv("BOBSIM_LITE_RESULTS", str(tmp_path / "custom"))
     assert catalog.directory() == tmp_path / "custom"
 
@@ -425,7 +436,7 @@ def _producer_metrics_path(module: str, config: str) -> Path:
     """Where a standard report writes its metrics CSV, as its own config says."""
     import importlib
 
-    loaded = importlib.import_module(module).load_config(repo_root() / "simulations/response/mbd" / config)
+    loaded = importlib.import_module(module).load_config(repo_root() / "bobsim/analyses" / config)
     report = loaded["report"]
     if report.get("metrics_csv_path"):
         return output_path(report["metrics_csv_path"])
@@ -436,19 +447,20 @@ def _producer_metrics_path(module: str, config: str) -> Path:
 def test_envelope_and_review_read_the_metrics_the_reports_write(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from simulations.envelope import vehicle_yaml
-    from simulations.envelope.vehicle_review import vehicle_review_sim as review
-    from simulations.response.mbd.four_post.four_post_eval_sim import write_metrics_csv
+    from bobsim.analyses.envelope import vehicle_yaml
+    from bobsim.analyses.envelope.vehicle_review import vehicle_review_sim as review
+    from bobsim.analyses.four_post.four_post_eval_sim import write_metrics_csv
 
     monkeypatch.setenv(OUTPUT_ENV, str(tmp_path / "out"))
     four_post = _producer_metrics_path(
-        "simulations.response.mbd.four_post.four_post_eval_sim", "four_post/four_post_eval_config.yml"
+        "bobsim.analyses.four_post.four_post_eval_sim", "four_post/four_post_eval_config.yml"
     )
     steady = _producer_metrics_path(
-        "simulations.response.mbd.steady_state.steady_state_eval_sim", "steady_state/steady_state_eval_config.yml"
+        "bobsim.analyses.response.mbd.steady_state.steady_state_eval_sim",
+        "response/mbd/steady_state/steady_state_eval_config.yml",
     )
     transient = _producer_metrics_path(
-        "simulations.response.mbd.transient.transient_eval_sim", "transient/transient_eval_config.yml"
+        "bobsim.analyses.response.mbd.transient.transient_eval_sim", "response/mbd/transient/transient_eval_config.yml"
     )
     for path in (four_post, steady, transient):
         assert path.is_relative_to((tmp_path / "out").resolve())
@@ -470,8 +482,8 @@ def test_envelope_and_review_read_the_metrics_the_reports_write(
 
 def test_report_metrics_fall_back_to_the_older_results_folder(tmp_path: Path) -> None:
     name = "four_post_eval_report_metrics.csv"
-    current = tmp_path / "simulations/mbd/generated_results" / name
-    legacy = tmp_path / "simulations/mbd/results" / name
+    current = tmp_path / "bobsim/analyses/mbd/generated_results" / name
+    legacy = tmp_path / "bobsim/analyses/mbd/results" / name
     # With neither file, readers get the path the reports write.
     assert report_metrics_path(name, tmp_path) == current
     legacy.parent.mkdir(parents=True)
@@ -485,21 +497,21 @@ def test_report_metrics_fall_back_to_the_older_results_folder(tmp_path: Path) ->
 # These modules fix their paths when they load, so each check runs in a fresh
 # interpreter. make and the CLI set BOBSIM_OUT before Python starts.
 LOAD_TIME_PATHS = {
-    "optimization.response.pipeline.orchestration": ["STANDARD_BUILD_DIR", "POPULATION_DIR", "RESULTS_DIR"],
-    "optimization.response.pipeline.aggregator": ["POPULATION_DIR", "OUTPUT_PATH"],
-    "optimization.response.pipeline.search": ["DEFAULT_PARQUET"],
-    "optimization.response.pipeline.plot_results": ["DEFAULT_INPUT", "DEFAULT_OUTPUT"],
-    "optimization.response.pipeline.response_surfaces": ["DEFAULT_INPUT", "DEFAULT_REFINED_BUILD_DIR"],
-    "optimization.response.pipeline.refined_response_surface": [
+    "bobsim.optimization.response.pipeline.orchestration": ["STANDARD_BUILD_DIR", "POPULATION_DIR", "RESULTS_DIR"],
+    "bobsim.optimization.response.pipeline.aggregator": ["POPULATION_DIR", "OUTPUT_PATH"],
+    "bobsim.optimization.response.pipeline.search": ["DEFAULT_PARQUET"],
+    "bobsim.optimization.response.pipeline.plot_results": ["DEFAULT_INPUT", "DEFAULT_OUTPUT"],
+    "bobsim.optimization.response.pipeline.response_surfaces": ["DEFAULT_INPUT", "DEFAULT_REFINED_BUILD_DIR"],
+    "bobsim.optimization.response.pipeline.refined_response_surface": [
         "DEFAULT_REFINED_POPULATION",
         "DEFAULT_SURFACE_PDF",
     ],
-    "optimization.response.pipeline.generator": ["FOUR_POST_METRICS_CSV"],
-    "optimization.response.pre_screen_sensitivities": ["POPULATION_DIR", "RESULTS_DIR"],
-    "optimization.envelope._pipeline.sensitivity": ["BUILD_DIR", "RESULTS_DIR"],
-    "optimization.envelope._pipeline.plot_envelope_sensitivities": ["DEFAULT_RAW_DIR", "DEFAULT_OUTPUT"],
-    "optimization._shared.plot_sensitivity_tornado": ["DEFAULT_POPULATION", "DEFAULT_STANDARD_OUTPUT"],
-    "simulations.envelope.vehicle_review.vehicle_review_sim": ["DEFAULT_RESULTS_DIR"],
+    "bobsim.optimization.response.pipeline.generator": ["FOUR_POST_METRICS_CSV"],
+    "bobsim.optimization.response.pre_screen_sensitivities": ["POPULATION_DIR", "RESULTS_DIR"],
+    "bobsim.optimization.envelope._pipeline.sensitivity": ["BUILD_DIR", "RESULTS_DIR"],
+    "bobsim.optimization.envelope._pipeline.plot_envelope_sensitivities": ["DEFAULT_RAW_DIR", "DEFAULT_OUTPUT"],
+    "bobsim.optimization._shared.plot_sensitivity_tornado": ["DEFAULT_POPULATION", "DEFAULT_STANDARD_OUTPUT"],
+    "bobsim.analyses.envelope.vehicle_review.vehicle_review_sim": ["DEFAULT_RESULTS_DIR"],
 }
 
 
@@ -536,7 +548,7 @@ def test_workflow_paths_follow_the_output_env(tmp_path: Path) -> None:
 
 def test_build_scripts_take_the_staged_package_and_output_folder_from_the_env() -> None:
     for script in ("build_vehicle_sim.mos", "build_four_post_sim.mos"):
-        text = (repo_root() / "simulations/response/mbd" / script).read_text(encoding="utf-8")
+        text = (repo_root() / "bobsim/analyses/response/mbd" / script).read_text(encoding="utf-8")
         assert 'getEnvironmentVar("BOBSIM_BOBLIB")' in text, script
         assert 'getEnvironmentVar("BOBSIM_OUT")' in text, script
         assert 'outRoot + "/BuildBobLib"' in text, script
@@ -554,32 +566,32 @@ def test_make_defaults_build_in_the_checkout_without_staging(tmp_path: Path) -> 
     out = _dry_run(f"WORKSPACE={tmp_path}", "standard-build", "standard-build-four-post")
     assert "--stage" not in out
     assert "BOBSIM_BOBLIB" not in out
-    assert f"{tmp_path}/simulations/mbd/BuildBobLib/VehicleSim/" in out
-    assert f"{tmp_path}/simulations/mbd/BuildBobLib/FourPostSim/" in out
+    assert f"{tmp_path}/bobsim/analyses/mbd/BuildBobLib/VehicleSim/" in out
+    assert f"{tmp_path}/bobsim/analyses/mbd/BuildBobLib/FourPostSim/" in out
 
 
 def test_make_stages_an_outside_vehicle_and_builds_under_the_output_folder(tmp_path: Path) -> None:
     car = _outside_vehicle(tmp_path)
     out_dir = tmp_path / "out"
     out = _dry_run(f"BOBSIM_VEHICLE={car}", f"BOBSIM_OUT={out_dir}", "standard-build", "standard-build-four-post")
-    assert f'-m common.modelica_generator "{car}" --stage "{out_dir}/BuildBobLib/BobLib"' in out
+    assert f'-m bobsim.build.modelica_generator "{car}" --stage "{out_dir}/BuildBobLib/BobLib"' in out
     # The model cache builds against the staged copy and keys on its content.
     assert f'BOBSIM_BOBLIB="{out_dir}/BuildBobLib/BobLib"' in out
     assert f'BOBSIM_OUT="{out_dir}"' in out
     assert f'--source "{out_dir}/BuildBobLib/BobLib"' in out
     assert f"{out_dir}/BuildBobLib/VehicleSim/" in out
     assert f"{out_dir}/BuildBobLib/FourPostSim/" in out
-    assert "simulations/mbd/BuildBobLib" not in out
+    assert "bobsim/analyses/mbd/BuildBobLib" not in out
 
 
 def test_make_reads_four_post_metrics_from_the_output_folder(tmp_path: Path) -> None:
     out_dir = tmp_path / "out"
     show = "show-metrics: ; @echo metrics=$(FOUR_POST_METRICS)"
     checkout = _dry_run("--eval", show, "show-metrics")
-    assert "metrics=simulations/mbd/generated_results/four_post_eval_report_metrics.csv" in checkout
+    assert "metrics=bobsim/analyses/mbd/generated_results/four_post_eval_report_metrics.csv" in checkout
     moved = _dry_run(f"BOBSIM_OUT={out_dir}", "--eval", show, "show-metrics")
     assert f"metrics={out_dir}/generated_results/four_post_eval_report_metrics.csv" in moved
-    assert "simulations/mbd" not in moved
+    assert "bobsim/analyses/mbd" not in moved
 
 
 def test_staging_rejects_an_unrelated_folder_before_any_write(tmp_path: Path) -> None:

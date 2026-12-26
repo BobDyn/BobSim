@@ -4,9 +4,9 @@ import threading
 
 import pytest
 
-from app import native_preparation, studies, study_workers
-from app.jobs import JobStore
-from common import compute_budget
+from app.server import native_preparation, studies, study_workers
+from app.server.jobs import JobStore
+from bobsim.studies import compute_budget
 
 
 @pytest.mark.parametrize('process_count', [None, 6])
@@ -120,7 +120,7 @@ def test_cancellation_does_not_dispatch_queued_cases(tmp_path, monkeypatch):
 
 
 def test_neutral_axles_do_not_share_mutable_calibration(tmp_path, monkeypatch):
-    from simulations.response.native import balance as native_balance
+    from bobsim.interfaces.native import balance as native_balance
     vehicle = {'front': {'actuation': {'shock': {'free_length_m': .2}}},
                'rear': {'actuation': {'shock': {'free_length_m': .3}}}}
     original = copy.deepcopy(vehicle)
@@ -145,7 +145,7 @@ def test_neutral_axles_do_not_share_mutable_calibration(tmp_path, monkeypatch):
 
 
 def test_worker_archive_ids_cannot_collide(tmp_path, monkeypatch):
-    from app import data_services as data
+    from app.server import data_services as data
     monkeypatch.setattr(data, 'ROOT', tmp_path)
     paths = []
     for name in ('a' * 32, 'b' * 32):
@@ -156,7 +156,7 @@ def test_worker_archive_ids_cannot_collide(tmp_path, monkeypatch):
 
 def test_worker_snapshots_external_tires_and_confines_outputs(tmp_path, monkeypatch):
     import json
-    from app import runtime, native_preparation
+    from app.server import runtime, native_preparation
     external = tmp_path / 'tires'
     external.mkdir()
     (external / 'tire.tir').write_text('FZ0 = 1000')
@@ -173,7 +173,7 @@ def test_worker_snapshots_external_tires_and_confines_outputs(tmp_path, monkeypa
     vehicle['brake']['front_bias'] = .6
     second = study_workers.stage(vehicle, analysis)
     assert first != second
-    assert (first / 'common/tire_templates/tire.tir').read_text() == 'FZ0 = 1000'
+    assert (first / 'bobsim/vehicle/tires/tire.tir').read_text() == 'FZ0 = 1000'
     request = json.loads((first / 'request.json').read_text())
     assert request['vehicle']['brake']['front_bias'] == .4
     assert json.loads((second / 'request.json').read_text())['vehicle']['brake']['front_bias'] == .6

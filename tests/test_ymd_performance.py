@@ -2,8 +2,8 @@
 
 import pytest
 
-from common.vehicle_io import repo_root
-from simulations.envelope.ymd.ymd_generation import config_to_ymd_config
+from bobsim.vehicle.vehicle_io import repo_root
+from bobsim.analyses.ymd.ymd_generation import config_to_ymd_config
 
 
 @pytest.mark.parametrize('resolution,points', [('quick', 21), ('standard', 31), ('fine', 61), ('custom', 7)])
@@ -20,4 +20,4 @@ def test_ymd_setup_disclosure():
     node = shutil.which('node')
     if node is None:
         pytest.skip('Node.js is needed for the setup interaction check')
-    subprocess.run([node, 'tests/app_ymd_setup.cjs'], cwd=repo_root(), check=True)
+    subprocess.run([node, 'app/tests/app_ymd_setup.cjs'], cwd=repo_root(), check=True)

@@ -7,9 +7,12 @@ import numpy as np
 import pytest
 import yaml
 
-from app import visual
-from visualization.archived_response import build_scene
-from common.rigid_body import combine_mass_properties as _combine_mass_properties, mass_components as _mass_components
+from app.server import visual
+from bobsim.visualization.archived_response import build_scene
+from bobsim.vehicle.rigid_body import (
+    combine_mass_properties as _combine_mass_properties,
+    mass_components as _mass_components,
+)
 
 
 @pytest.mark.parametrize("dof", [3, 6, 10, 14])
@@ -101,7 +104,7 @@ def test_reduced_scene_preserves_motion_and_fidelity(tmp_path, dof, monkeypatch)
                        np.array([0., 2., 0.]) / vehicle["front"]["wheel"]["radius_m"])
     np.savetxt(tmp_path / "signals.csv", np.column_stack(list(signals.values())),
                delimiter=",", header=",".join(signals), comments="")
-    from common.vehicle_io import tire_template_name, tire_templates_root
+    from bobsim.vehicle.vehicle_io import tire_template_name, tire_templates_root
     (tmp_path / "tires").mkdir(exist_ok=True)
     for axle in ("front", "rear"):
         name = tire_template_name(vehicle, vehicle[axle])
@@ -114,7 +117,7 @@ def test_reduced_scene_preserves_motion_and_fidelity(tmp_path, dof, monkeypatch)
     assert all(np.all(scalars[:, corner["slot_usage"]] > 0) for corner in with_grip.header["grip"]["corners"])
     def unavailable_tire(_path, **_kwargs):
         raise FileNotFoundError("Archived tire template is unavailable")
-    monkeypatch.setattr("visualization.from_results.axle_friction", unavailable_tire)
+    monkeypatch.setattr("bobsim.visualization.from_results.axle_friction", unavailable_tire)
     without_grip = visual.reduced_scene_payload(tmp_path / "vehicle.yml", tmp_path / "signals.csv", dof)
     assert not without_grip.header["grip"]
     assert "Tire grip unavailable" in without_grip.header["representation"]

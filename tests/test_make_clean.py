@@ -51,7 +51,7 @@ def fill(path: Path) -> Path:
 
 @pytest.fixture
 def workspace(tmp_path: Path) -> Path:
-    shutil.copy(ROOT / 'makefile', tmp_path / 'makefile')
+    shutil.copy(ROOT / 'Makefile', tmp_path / 'Makefile')
     return tmp_path
 
 
@@ -91,8 +91,8 @@ def test_clean_keeps_what_it_cannot_make_again(workspace: Path) -> None:
         )
     ]
     # BobLib's own clean owns its caches.
-    kept.append(fill(workspace / 'engines/boblib/__pycache__'))
-    gitkeep = workspace / 'optimization/results/.gitkeep'
+    kept.append(fill(workspace / 'external/BobLib/__pycache__'))
+    gitkeep = workspace / 'bobsim/optimization/results/.gitkeep'
     fill(gitkeep.parent)
     gitkeep.write_text('', encoding='utf-8')
     kept.append(gitkeep)

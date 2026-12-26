@@ -4,12 +4,12 @@ import numpy as np
 import pytest
 import yaml
 
-from app.visual import available_runs
-from visualization.native_four_post import add_applied_forces, combine, geometry_filter, verify_replay
+from app.server.visual import available_runs
+from bobsim.visualization.native_four_post import add_applied_forces, combine, geometry_filter, verify_replay
 
 
 def test_capture_is_bound_to_original_vehicle_and_simulation(tmp_path: Path):
-    directory = tmp_path / "visualization/results"
+    directory = tmp_path / "bobsim/visualization/results"
     directory.mkdir(parents=True)
     source = {"label": "Saved suspension", "simulation_id": "four-post", "vehicle_key": "original", "result_id": "run"}
     (directory / "capture.yml").write_text(yaml.safe_dump({"source": source}))
@@ -71,7 +71,7 @@ def test_applied_vectors_preserve_sign_and_magnitude_without_reaction_substituti
 @pytest.mark.parametrize('simulation', [None, {'id': 'standalone'}])
 def test_native_capture_accepts_study_without_standalone_simulation(tmp_path, monkeypatch, simulation):
     import json
-    from visualization import native_four_post as native
+    from bobsim.visualization import native_four_post as native
     run = tmp_path / 'run'
     run.mkdir()
     (run / 'manifest.json').write_text(json.dumps({

@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from app import compiled_studies
-from simulations.envelope import lite_setup
+from app.server import compiled_studies
+from bobsim.analyses.envelope import lite_setup
 
 
 def test_table_recipe_keeps_cells_outside_edited_submatrix():
@@ -50,7 +50,7 @@ def test_graphical_setup_job_refuses_changes_since_selection(tmp_path, monkeypat
     assert setup["base"] == archive["id"]
     body = dict(vehicle=setup["id"], base=source, speeds=[15], study="ymd", validation="qualified")
     job = compiled_studies.command(body)
-    assert job.argv[2] == "app.lite_setup"
+    assert job.argv[2] == "app.server.lite_setup"
     assert job.argv[job.argv.index("--match") + 1] == lite_setup.setup_id(report)
     report["fields_sha256"] = "edited"
     with pytest.raises(ValueError, match="changed"):
@@ -60,7 +60,7 @@ def test_graphical_setup_job_refuses_changes_since_selection(tmp_path, monkeypat
 def test_variant_selection_is_bound_to_saved_inputs(tmp_path, monkeypatch):
     import json
 
-    from app import studies
+    from app.server import studies
 
     monkeypatch.setattr(compiled_studies.sys, "platform", "linux")
     monkeypatch.setenv("BOBSIM_LITE_RESULTS", str(tmp_path))

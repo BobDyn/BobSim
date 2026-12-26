@@ -4,24 +4,26 @@ from pathlib import Path
 
 import pytest
 
-from simulations.lap import lap_time_eval_sim as lap
-from common.physics_provenance import GGV_SOURCES, ggv_physics_sha256
+from bobsim.analyses.lap import lap_time_eval_sim as lap
+from bobsim.results.physics_provenance import GGV_SOURCES, ggv_physics_sha256
 
 
 @pytest.fixture
 def provenance_workspace(tmp_path: Path):
-    for name in (*GGV_SOURCES, 'simulations/envelope/native/lite.py', 'simulations/lap/core/qss.py'):
+    for name in (*GGV_SOURCES, 'bobsim/interfaces/equations/lite.py', 'bobsim/analyses/lap/core/qss.py'):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('# physics\n')
     return tmp_path
 
 
-@pytest.mark.parametrize("source", ["simulations/envelope/lite_setup.py", "simulations/response/native/calibration.py"])
+@pytest.mark.parametrize(
+    "source", ["bobsim/analyses/envelope/lite_setup.py", "bobsim/interfaces/native/calibration.py"]
+)
 def test_digest_tracks_calibration_independently_of_replay(provenance_workspace, source):
     root = provenance_workspace
     original = ggv_physics_sha256(root)
-    (root / "common/wishbone.py").write_text("# replay only\n")
+    (root / "bobsim/vehicle/wishbone.py").write_text("# replay only\n")
     assert ggv_physics_sha256(root) == original
     (root / source).write_text("# changed calibration\n")
     assert ggv_physics_sha256(root) != original
@@ -31,7 +33,7 @@ def test_digest_tracks_calibration_independently_of_replay(provenance_workspace,
 def test_frozen_provenance_requires_valid_bundled_digest(provenance_workspace, monkeypatch, contents):
     import sys
 
-    from common.physics_provenance import GGV_PHYSICS_DIGEST_FILE
+    from bobsim.results.physics_provenance import GGV_PHYSICS_DIGEST_FILE
 
     root = provenance_workspace
     bundle = root / 'bundle'
@@ -46,11 +48,11 @@ def test_frozen_provenance_requires_valid_bundled_digest(provenance_workspace, m
 
 @pytest.mark.parametrize('mode', ['onefile', 'onedir'])
 def test_packaging_embeds_current_physics_digest(provenance_workspace, monkeypatch, mode):
-    from common.deploy import deploy
-    from common.physics_provenance import GGV_PHYSICS_DIGEST_FILE, ggv_physics_sha256
+    from app.desktop import deploy
+    from bobsim.results.physics_provenance import GGV_PHYSICS_DIGEST_FILE, ggv_physics_sha256
 
     root = provenance_workspace
-    frontend = root / 'app/static/dist'
+    frontend = root / 'app/ui/static/dist'
     frontend.mkdir(parents=True)
     for name in ('study.js', 'study.css'):
         (frontend / name).write_text('fixture')
@@ -70,14 +72,14 @@ def test_packaging_embeds_current_physics_digest(provenance_workspace, monkeypat
     cmd = commands[0]
     assert any(cmd[i:i + 2] == ['--add-data', deploy._data_arg(digest_path, '.')]
                for i in range(len(cmd) - 1))
-    (root / 'simulations/envelope/native/lite.py').write_text('# changed physics\n')
+    (root / 'bobsim/interfaces/equations/lite.py').write_text('# changed physics\n')
     deploy.build_pyinstaller(mode, install_deps=False, skip_conflict_check=True)
     assert digest_path.read_text().strip() == ggv_physics_sha256(root) != first
 
 
 def test_linked_map_binds_vehicle_grid_power_and_file(tmp_path, monkeypatch):
-    from simulations.envelope import compiled_case
-    from simulations.envelope.native import cache
+    from bobsim.analyses.envelope import compiled_case
+    from bobsim.interfaces.equations import cache
 
     path = tmp_path / "ggv.csv"
     path.write_text("qualified")

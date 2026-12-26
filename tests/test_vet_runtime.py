@@ -15,7 +15,7 @@ import pytest
 
 pytest.importorskip("scipy", reason="the OptSim pipeline package imports scipy")
 
-from optimization.response.pipeline import overrides, vet_runtime  # noqa: E402
+from bobsim.optimization.response.pipeline import overrides, vet_runtime  # noqa: E402
 
 LIVE = "pVehicle.chassis.frontAxle.stabilizer.barRate"
 DEAD = "pVehicle.chassis.frontAxle.tire.wheel.geometry.staticAlpha"

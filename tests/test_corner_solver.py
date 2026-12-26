@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from tests.reference_hardpoints import HardpointSweep
-from common.corner_solver import CornerSolver
+from bobsim.vehicle.corner_solver import CornerSolver
 
 
 ROOT = Path(__file__).resolve().parents[1]

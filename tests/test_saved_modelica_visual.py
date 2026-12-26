@@ -8,8 +8,8 @@ import pytest
 import yaml
 
 from tests.test_visual_results import _write_result_csv
-from visualization.saved_modelica import capture_saved
-from common.vehicle_io import repo_root
+from bobsim.visualization.saved_modelica import capture_saved
+from bobsim.vehicle.vehicle_io import repo_root
 
 
 def test_saved_modelica_cases_keep_time_geometry_and_run_identity(tmp_path):

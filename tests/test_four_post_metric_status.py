@@ -12,9 +12,9 @@ import matplotlib.pyplot as plt  # noqa: E402
 import pytest  # noqa: E402
 from matplotlib.text import Text  # noqa: E402
 
-from common.reporting.vehicle_review_sections import add_review_suspension_page  # noqa: E402
-from optimization.response.pipeline import generator  # noqa: E402
-from simulations.envelope import vehicle_yaml  # noqa: E402
+from bobsim.reporting.vehicle_review_sections import add_review_suspension_page  # noqa: E402
+from bobsim.optimization.response.pipeline import generator  # noqa: E402
+from bobsim.analyses.envelope import vehicle_yaml  # noqa: E402
 
 ROLL_STIFFNESS_ROWS = (
     "elastic_roll_stiffness_front_Nm_per_rad,40000.0,{status}\n"

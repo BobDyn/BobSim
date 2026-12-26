@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from app import compiled_studies as studies
+from app.server import compiled_studies as studies
 
 
 @pytest.fixture
@@ -19,7 +19,7 @@ def export(tmp_path, monkeypatch):
     archive.write_bytes(b"compiler output")
     monkeypatch.setenv("BOBSIM_LITE_BUILDS", str(parent))
     monkeypatch.setenv("BOBSIM_LITE_RESULTS", str(tmp_path / "published"))
-    from simulations.envelope import catalog
+    from bobsim.analyses.envelope import catalog
     monkeypatch.setattr(catalog, "check_export", lambda folder: folder / archive.name)
     return archive
 
@@ -91,24 +91,24 @@ def test_compiled_app_and_studies_import_without_legacy_engines():
 import sys
 sys.modules["engines.dynpy"] = None
 sys.modules["engines.kinpy"] = None
-import app.app
-import app.compiled_studies
-import app.python_simulations
-import simulations.envelope.native.__main__
-import simulations.envelope.vehicle_yaml
-import optimization.envelope._pipeline.sensitivity
-import app.bundle_smoke
-import visualization.archived_response
+import app.server.app
+import app.server.compiled_studies
+import app.server.python_simulations
+import bobsim.interfaces.equations.__main__
+import bobsim.analyses.envelope.vehicle_yaml
+import bobsim.optimization.envelope._pipeline.sensitivity
+import app.desktop.bundle_smoke
+import bobsim.visualization.archived_response
 from pathlib import Path
-from simulations.response.mbd.four_post.shark_overlay_report import kinematic_payload
+from bobsim.analyses.four_post.shark_overlay_report import kinematic_payload
 try:
     kinematic_payload(Path("vehicle.yml"), "hardpoints")
 except ValueError:
     pass
 else:
     raise AssertionError("An independent suspension solver was selected")
-from simulations.envelope.ggv import ggv_generation
-from simulations.envelope.ymd import ymd_generation
+from bobsim.analyses.ggv import ggv_generation
+from bobsim.analyses.ymd import ymd_generation
 assert not hasattr(ggv_generation, 'generate_ggv')
 assert not hasattr(ymd_generation, 'generate_ymd')
 """], cwd=Path(__file__).resolve().parents[1], check=True)
@@ -122,7 +122,7 @@ def test_standard_targets_use_selected_export():
         text=True, capture_output=True, check=True, cwd=Path(__file__).resolve().parents[1],
     )
     for kind in ("ggv", "ymd", "lap"):
-        assert f'simulations.envelope.native {kind} "MyCar.fmu"' in result.stdout
+        assert f'bobsim.interfaces.equations {kind} "MyCar.fmu"' in result.stdout
     assert result.stdout.count("--ay-max") == 1
     assert "--directions 8" in result.stdout and "--width 1.42" in result.stdout
     assert "lap_time_eval_sim" not in result.stdout
@@ -145,24 +145,24 @@ def test_standard_targets_prefer_installed_setup(tmp_path):
         ).stdout
 
     studies = dry_run("envelope-all", "lap-eval-qss", "NATIVE_WIDTH=1.42")
-    assert studies.count("app.lite_setup") == 3
+    assert studies.count("app.server.lite_setup") == 3
     assert "--speeds 6 10 13 14 15 30 35 --workers" in studies
     for kind in ("ggv", "ymd", "lap"):
         assert f"--study {kind}" in studies
     for goal in (("FMU=", "envelope-ggv"), ("lap-eval-qss", "LAP_DOF=6"), ("reduced-eval",)):
         with pytest.raises(subprocess.CalledProcessError):
             dry_run(*goal)
-    assert "app.lite_setup" not in dry_run("native-ggv")
+    assert "app.server.lite_setup" not in dry_run("native-ggv")
     assert "driver.compiled" in dry_run("lap-eval-transient")
     assert "--study lap" in dry_run("lap-eval")
     assert "driver.compiled" in dry_run("lap-eval", "LAP_SCENARIO=transient")
     both = dry_run("lap-eval", "LAP_SCENARIO=both")
     assert "--study lap" in both and "driver.compiled" in both
-    assert "app.lite_setup" in dry_run("lap-eval-qss", f"LITE_BASE={tmp_path}/missing")
+    assert "app.server.lite_setup" in dry_run("lap-eval-qss", f"LITE_BASE={tmp_path}/missing")
 
 
 def test_driver_selection_and_repeat_evidence(export, monkeypatch):
-    from simulations.lap.driver import compiled
+    from bobsim.analyses.driver import compiled
 
     monkeypatch.setattr(compiled, "resources", lambda year: (export, export) if year == "2019" else (
         pytest.fail("Unexpected course")))
@@ -196,7 +196,7 @@ def test_driver_selection_and_repeat_evidence(export, monkeypatch):
 
 def test_new_graph_requires_one_build_for_every_vehicle(export, monkeypatch):
     import yaml
-    from simulations.envelope import compiled_case
+    from bobsim.analyses.envelope import compiled_case
 
     def plan(base, vehicle):
         assert base == export.parent
@@ -227,7 +227,7 @@ def test_new_graph_requires_one_build_for_every_vehicle(export, monkeypatch):
     {"directions": True}, {"directions": 364}, {"model_dof": 3}, {"allow_inner": True},
 ])
 def test_compiled_graph_rejects_ambiguous_or_unqualified_settings(change):
-    from simulations.envelope import compiled_case
+    from bobsim.analyses.envelope import compiled_case
 
     generation = dict(speeds_mps=[15], directions=8)
     generation.update(change)
@@ -236,9 +236,9 @@ def test_compiled_graph_rejects_ambiguous_or_unqualified_settings(change):
 
 
 def test_graph_refuses_a_changed_calibration_or_missing_proof(tmp_path, monkeypatch):
-    from simulations.envelope import compiled_case
-    from simulations.envelope.native import lite, qualification
-    from simulations.envelope.native import __main__ as runner
+    from bobsim.analyses.envelope import compiled_case
+    from bobsim.interfaces.equations import lite, qualification
+    from bobsim.interfaces.equations import __main__ as runner
 
     vehicle = tmp_path / "vehicle.yml"
     vehicle.write_text("example")
@@ -281,7 +281,7 @@ def test_empty_catalog_prepares_the_current_vehicle_without_legacy_fallback(tmp_
     assert option["pending"] and option["base"] == "auto"
     request = dict(study="ymd", vehicle=option["id"], base="auto", speeds=[15], validation="auto")
     action = studies.command(request)
-    assert "app.lite_setup" in action.argv and str(tmp_path / "driving") in action.argv
+    assert "app.server.lite_setup" in action.argv and str(tmp_path / "driving") in action.argv
     monkeypatch.setattr(studies.lite_setup, "inputs", lambda vehicle: {"pVehicle.test": 43})
     with pytest.raises(ValueError, match="changed"):
         studies.command(request)
@@ -293,7 +293,7 @@ def test_empty_catalog_prepares_the_current_vehicle_without_legacy_fallback(tmp_
     "engine: BobLib.LiteDirect\nevent: {drive_power_limit_w: 75000}",
 ])
 def test_linked_map_keeps_incompatible_lap_settings_intact(config):
-    from app.data_services import _inherit_ggv_fidelity
+    from app.server.data_services import _inherit_ggv_fidelity
 
     lap = dict(id="lap", workflow_id="lap-qss", ggv_source_id="map", config_text=config)
     source = dict(id="map", workflow_id="ggv", config_text="engine: BobLib.LiteDirect")
@@ -309,7 +309,7 @@ def test_linked_map_keeps_incompatible_lap_settings_intact(config):
 def test_compiled_report_names_formulation_and_speed(tmp_path, monkeypatch, kind, samples):
     """Keep the internal archive identifier out of the user-facing PDF title."""
     from matplotlib.backends.backend_pdf import PdfPages
-    from simulations.envelope import compiled_case
+    from bobsim.analyses.envelope import compiled_case
 
     source = tmp_path / "samples.csv"
     source.write_text(samples)

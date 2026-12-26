@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 import yaml
 
-from app import operating_points as op
-from app.visual import scene_payload
-from visualization.sim_data import SimData, VisualConfigError
+from app.server import operating_points as op
+from app.server.visual import scene_payload
+from bobsim.visualization.sim_data import SimData, VisualConfigError
 
 
 @pytest.mark.parametrize('identity', ['../secret', '/tmp/model', 'a' * 31, 'x' * 32])
@@ -58,7 +58,7 @@ def test_single_frame_is_explicitly_static(tmp_path):
 
 def test_cancellation_reaps_native_process(tmp_path):
     import threading
-    from simulations.envelope.native.ymd import generate
+    from bobsim.interfaces.equations.ymd import generate
     boblib = tmp_path / 'boblib'
     (boblib / 'Tests').mkdir(parents=True)
     (boblib / 'Tests/native_ymd.py').write_text(
@@ -93,7 +93,7 @@ def test_plot_coordinates_recovered_only_for_accepted_points(tmp_path, monkeypat
 
 
 def test_native_runner_prefers_tools_and_supports_older_checkouts(tmp_path):
-    from simulations.envelope.native.ymd import runner_path
+    from bobsim.interfaces.equations.ymd import runner_path
 
     with pytest.raises(ValueError, match="native YMD runner"):
         runner_path(tmp_path)

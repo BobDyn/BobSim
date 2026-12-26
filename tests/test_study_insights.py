@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from app.study_insights import parameter_comparison
+from app.server.study_insights import parameter_comparison
 
 
 def test_archived_axes_keep_categorical_changes_and_ignore_variant_names():
@@ -34,7 +34,7 @@ def test_sensitivity_browser_arithmetic_and_export():
     node = shutil.which('node')
     if not node:
         pytest.skip('node is required for frontend arithmetic checks')
-    subprocess.run([node, str(Path(__file__).with_name('app_study_insights.cjs'))], check=True)
+    subprocess.run([node, str(Path(__file__).parents[1] / "app/tests" / 'app_study_insights.cjs')], check=True)
 
 
 def test_yaml_scientific_notation_is_not_a_confounding_change():

@@ -11,8 +11,8 @@ import threading
 
 import pytest
 
-from simulations.envelope.native import cache, ggv, ymd
-from simulations.lap.core.qss import GGVMap
+from bobsim.interfaces.equations import cache, ggv, ymd
+from bobsim.analyses.lap.core.qss import GGVMap
 
 
 def ray(speed, angle):
@@ -140,14 +140,14 @@ for b in range(-4, 5):
 def test_native_lap_imports_without_python_engines():
     subprocess.run([sys.executable, "-c", """
 import sys
-from simulations.envelope.native.__main__ import run_lap
-from simulations.lap.core import GGVMap, TrackCorridor, optimize_racing_line, write_qss_lap_csv
+from bobsim.interfaces.equations.__main__ import run_lap
+from bobsim.analyses.lap.core import GGVMap, TrackCorridor, optimize_racing_line, write_qss_lap_csv
 assert not any(k.startswith(('engines.dynpy', 'engines.kinpy')) for k in sys.modules)
 """], check=True)
 
 
 def test_native_cli_shares_rays_with_lap_and_preserves_source(tmp_path, monkeypatch):
-    from simulations.envelope.native import __main__ as cli
+    from bobsim.interfaces.equations import __main__ as cli
 
     monkeypatch.delenv("BOBSIM_VEHICLE", raising=False)
     monkeypatch.delenv("BOBSIM_OUT", raising=False)
@@ -181,7 +181,7 @@ def test_native_cli_shares_rays_with_lap_and_preserves_source(tmp_path, monkeypa
 
 
 def test_no_silent_setup_fallback(monkeypatch, capsys):
-    from simulations.envelope.native import __main__ as cli
+    from bobsim.interfaces.equations import __main__ as cli
 
     monkeypatch.setenv("BOBSIM_VEHICLE", "my-vehicle.yml")
     monkeypatch.setattr(sys, "argv", ["native", "ymd", "reference", "--speeds", "15"])
@@ -192,11 +192,11 @@ def test_no_silent_setup_fallback(monkeypatch, capsys):
 
 def test_native_line_cache_tracks_geometry_and_clearance(tmp_path, monkeypatch):
     from argparse import Namespace
-    from simulations.envelope.native import __main__ as cli
-    from simulations.lap.core import racing_line
+    from bobsim.interfaces.equations import __main__ as cli
+    from bobsim.analyses.lap.core import racing_line
 
     track = tmp_path / "track.csv"
-    track.write_bytes((cli.ROOT / "simulations/lap/tracks/endurance_michigan_2019.csv").read_bytes())
+    track.write_bytes((cli.ROOT / "bobsim/tracks/endurance_michigan_2019.csv").read_bytes())
     args = Namespace(width=1.42, margin=.15, step=1., line="minimum_curvature", refresh=False)
     digest = cache.digest(track)
     optimize = racing_line.minimize_curvature

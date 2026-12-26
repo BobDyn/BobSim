@@ -2,8 +2,8 @@
 import copy
 import json
 
-from app import studies
-from app.study_variants import changes, configurations, next_number, normalize
+from app.server import studies
+from app.server.study_variants import changes, configurations, next_number, normalize
 
 
 def document():

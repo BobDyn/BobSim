@@ -48,12 +48,12 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: app/ui/package-lock.json
 
       - name: Build frontend assets
         run: |
-          npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
-          npm --prefix frontend run build
+          npm --prefix app/ui ci --ignore-scripts --no-audit --no-fund
+          npm --prefix app/ui run build
 
       - name: Build, test bundled simulation, and package BobSim
         shell: bash
@@ -66,20 +66,20 @@ jobs:
           if [ -n "$version" ]; then
             args+=(--version "$version")
           fi
-          python common/deploy/deploy.py "${args[@]}"
+          python app/desktop/deploy.py "${args[@]}"
 
       - name: Upload release artifact
         uses: actions/upload-artifact@v4
         with:
           name: BobSim-${{ matrix.name }}-${{ runner.arch }}
           path: |
-            common/deploy/dist/releases/*.zip
-            common/deploy/dist/releases/*.tar.gz
-            common/deploy/dist/releases/*.sha256
+            app/desktop/dist/releases/*.zip
+            app/desktop/dist/releases/*.tar.gz
+            app/desktop/dist/releases/*.sha256
           if-no-files-found: error
 
   # PyInstaller only builds for the OS it runs on, so Linux is the one build
-  # that can run in Docker: common/deploy/docker/linux.Dockerfile (Ubuntu 22.04).
+  # that can run in Docker: app/desktop/docker/linux.Dockerfile (Ubuntu 22.04).
   build-linux:
     name: Build Linux
     runs-on: ubuntu-latest
@@ -104,8 +104,8 @@ jobs:
         with:
           name: BobSim-Linux-${{ runner.arch }}
           path: |
-            common/deploy/dist/releases/*.tar.gz
-            common/deploy/dist/releases/*.sha256
+            app/desktop/dist/releases/*.tar.gz
+            app/desktop/dist/releases/*.sha256
           if-no-files-found: error
 
   publish:
