@@ -27,6 +27,23 @@ def key(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
+def solver_sources(boblib: Path, study: str) -> list[str]:
+    """Fingerprint the actual trim equations, including the pre-split BobLib pin."""
+    scripts = ["Tools/python_system.py", "Tests/benchmark_python_operating_points.py", "Tests/benchmark_python_ggv.py"]
+    if (boblib / "Tools/native/native_trim.py").is_file():
+        native = "Tools/native"
+        scripts.extend(["Tools/native/native_trim.py", "Tools/native/operating_point_layout.py", "Tests/tool_paths.py"])
+    else:
+        native = "Tests"
+        scripts.append("Tests/benchmark_native_operating_points.py")
+    scripts.append(f"{native}/native_ggv_boundary.py")
+    if study == "ymd":
+        scripts.append(f"{native}/native_ymd.py")
+    else:
+        scripts.extend(["Tests/benchmark_native_ggv.py", "Tests/benchmark_native_ggv_batches.py"])
+    return scripts
+
+
 def identity(package: Path, boblib: Path, study: str) -> dict:
     """Include calibration, generated code, runtime and numerical dependencies."""
     metadata = json.loads((package / "system.json").read_text())
@@ -49,10 +66,7 @@ def identity(package: Path, boblib: Path, study: str) -> dict:
             raise ValueError(f"Unexpected DAE artifact {name}")
         if (hashes.get("_build/" + name) or digest(package / "_build" / name)) != checksum:
             raise ValueError(f"{name} differs from the compiled calibration in system.json")
-    runners = ["benchmark_native_operating_points", "benchmark_python_operating_points",
-               "benchmark_python_ggv", "native_ggv_boundary"]
-    runners += ["native_ymd"] if study == "ymd" else ["benchmark_native_ggv", "benchmark_native_ggv_batches"]
-    scripts = ["Tests/" + name + ".py" for name in runners] + ["Tools/python_system.py"]
+    scripts = solver_sources(boblib, study)
     return dict(schema=1, study=study, model=metadata["model"], files=hashes,
                 solvers={name: digest(boblib / name) for name in scripts},
                 python=sys.version, numpy=version("numpy"), scipy=version("scipy"))

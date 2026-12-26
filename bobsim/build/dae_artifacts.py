@@ -20,6 +20,12 @@ from bobsim.build import native_artifacts as native
 EXPORT_FILES = ("Tools/export_dae_system.py", "Tools/native/dae_bridge.c", "Tools/native/dae_system.py")
 
 
+def yaw_exporter(boblib: Path) -> str:
+    """Use the shipped yaw fixture or its location in the pinned 7870671 checkout."""
+    tool = "Tools/export_native_ymd.py"
+    return tool if (boblib / tool).is_file() else "Tests/export_native_ymd.py"
+
+
 def digest(path: Path) -> str:
     """Hash artifact bytes without retaining them in memory."""
     with path.open("rb") as stream:
