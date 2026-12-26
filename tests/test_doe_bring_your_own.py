@@ -18,7 +18,7 @@ from common.vehicle_io import OUTPUT_ENV, VEHICLE_ENV, load_yaml, repo_root, rep
 
 pytest.importorskip("scipy", reason="DOE sampling requires scipy")
 
-from app.modelica_generator import stage_modelica_stack  # noqa: E402
+from common.modelica_generator import stage_modelica_stack  # noqa: E402
 from optimization.response.pipeline import (  # noqa: E402
     _pipeline_hash,
     active_inputs,
@@ -193,7 +193,7 @@ def test_a_repeated_study_with_no_change_stages_only_once(
 ) -> None:
     out = tmp_path / "out"
     _stage_outside(outside_car, out, monkeypatch)
-    import app.modelica_generator as generator_module
+    import common.modelica_generator as generator_module
 
     calls: list[tuple] = []
     real = generator_module.stage_modelica_stack

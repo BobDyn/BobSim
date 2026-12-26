@@ -120,7 +120,7 @@ make standard-eval-all BOBSIM_VEHICLE=/path/to/vehicle.yml BOBSIM_OUT=/path/to/o
   `paths.tire_templates`) still resolve against this checkout, and
   `paths.boblib` must still name `engines/boblib/BobLib`.
 - With `BOBSIM_VEHICLE` set, the Modelica builds first run
-  `python -m app.modelica_generator <car> --stage <dir>`. That copies BobLib to
+  `python -m common.modelica_generator <car> --stage <dir>`. That copies BobLib to
   `BuildBobLib/BobLib`, writes the car's records into the copy, and points the
   `.mos` scripts at it through `BOBSIM_BOBLIB`. The submodule stays as pinned.
   The model cache keys these builds on the staged copy's content, so an

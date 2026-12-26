@@ -62,7 +62,7 @@ def test_missing_binary_requires_compiler_but_cached_execution_does_not(monkeypa
     assert preparation.unavailable_reason({}, 'run-ramp-steer', True) == ''
     assert 'OpenModelica' in preparation.unavailable_reason({}, 'run-ramp-steer', False)
     monkeypatch.setattr(preparation, 'missing', lambda *args: [])
-    from app import native_response
+    from simulations.response.native import maneuver as native_response
     monkeypatch.setattr(native_response, 'unavailable_reason', lambda vehicle: '')
     assert preparation.unavailable_reason({}, 'run-ramp-steer', False) == ''
 

@@ -2,7 +2,8 @@
 from pathlib import Path
 import pytest
 
-from app import native_response, registry
+from app import registry
+from simulations.response.native import maneuver as native_response
 from simulations.response.mbd._modelica_runner import ModelicaRunner
 
 
@@ -16,7 +17,7 @@ def test_all_response_workflows_are_run_only():
 
 
 def test_configure_preserves_report_and_maps_native_driver(monkeypatch, tmp_path):
-    from app import native_balance
+    from simulations.response.native import balance as native_balance
     monkeypatch.setattr(native_balance, 'calibrate', lambda vehicle, root: (vehicle, {'verified': True}))
     monkeypatch.setattr(native_response, 'bundle', lambda vehicle:
                         (tmp_path, {'executable': 'Native', 'nonlinear_solver': 'kinsol'}, {'mass': '300'}))
@@ -135,7 +136,7 @@ def test_all_default_case_does_not_pass_empty_override_file(tmp_path):
 
 def test_configure_preserves_explicit_nonlinear_solver(monkeypatch, tmp_path):
     """An explicitly chosen solver must not acquire automatic sparse routing."""
-    from app import native_balance
+    from simulations.response.native import balance as native_balance
     monkeypatch.setattr(native_balance, 'calibrate', lambda vehicle, root: (vehicle, {}))
     monkeypatch.setattr(native_response, 'bundle', lambda vehicle:
                         (tmp_path, {'executable': 'Native'}, {}))
@@ -144,7 +145,7 @@ def test_configure_preserves_explicit_nonlinear_solver(monkeypatch, tmp_path):
 
 
 def test_configure_preserves_explicit_sparse_routing(monkeypatch, tmp_path):
-    from app import native_balance
+    from simulations.response.native import balance as native_balance
     monkeypatch.setattr(native_balance, 'calibrate', lambda vehicle, root: (vehicle, {}))
     monkeypatch.setattr(native_response, 'bundle', lambda vehicle:
                         (tmp_path, {'executable': 'Native'}, {}))

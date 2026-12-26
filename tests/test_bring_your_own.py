@@ -17,8 +17,8 @@ import sys
 import pytest
 import yaml
 
-from app import modelica_generator
-from app.modelica_generator import BobLibRootError, plan_modelica_stack, stage_modelica_stack
+from common import modelica_generator
+from common.modelica_generator import BobLibRootError, plan_modelica_stack, stage_modelica_stack
 from common import config_io
 from common.vehicle_io import (
     OUTPUT_ENV,
@@ -565,7 +565,7 @@ def test_make_stages_an_outside_vehicle_and_builds_under_the_output_folder(tmp_p
     car = _outside_vehicle(tmp_path)
     out_dir = tmp_path / "out"
     out = _dry_run(f"BOBSIM_VEHICLE={car}", f"BOBSIM_OUT={out_dir}", "standard-build", "standard-build-four-post")
-    assert f'-m app.modelica_generator "{car}" --stage "{out_dir}/BuildBobLib/BobLib"' in out
+    assert f'-m common.modelica_generator "{car}" --stage "{out_dir}/BuildBobLib/BobLib"' in out
     # The model cache builds against the staged copy and keys on its content.
     assert f'BOBSIM_BOBLIB="{out_dir}/BuildBobLib/BobLib"' in out
     assert f'BOBSIM_OUT="{out_dir}"' in out

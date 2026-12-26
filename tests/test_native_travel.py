@@ -6,7 +6,7 @@ import os
 import pytest
 import yaml
 
-from app.native_travel import point_frames, travel_payload
+from simulations.response.native.travel import point_frames, travel_payload
 from common.native_artifacts import ROOT
 
 

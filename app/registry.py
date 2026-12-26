@@ -781,6 +781,7 @@ def _python_module_argv(python: str, python_module_arg: str, module: str) -> tup
 
 
 def build_action_specs(root: Path, python: str, python_module_arg: str) -> dict[str, ActionSpec]:
+    maneuver = _python_module_argv(python, python_module_arg, "simulations.response.native.maneuver")
     return {
         "build-vehicle": ActionSpec(
             id="build-vehicle",
@@ -796,15 +797,15 @@ def build_action_specs(root: Path, python: str, python_module_arg: str) -> dict[
         ),
         "run-ramp-steer": ActionSpec(
             id="run-ramp-steer", label="Run ramp-steer",
-            argv=(*_python_module_argv(python, python_module_arg, "app.native_response"), "ramp-steer"),
+            argv=(*maneuver, "ramp-steer"),
         ),
         "run-steady-state": ActionSpec(
             id="run-steady-state", label="Run steady-state",
-            argv=(*_python_module_argv(python, python_module_arg, "app.native_response"), "steady-state"),
+            argv=(*maneuver, "steady-state"),
         ),
         "run-transient": ActionSpec(
             id="run-transient", label="Run transient",
-            argv=(*_python_module_argv(python, python_module_arg, "app.native_response"), "transient"),
+            argv=(*maneuver, "transient"),
         ),
         "run-mbd-maneuver": ActionSpec(id="run-mbd-maneuver", label="Run maneuver",
             argv=(*_python_module_argv(python, python_module_arg, "app.python_simulations"), "mbd-maneuver")),
@@ -816,7 +817,7 @@ def build_action_specs(root: Path, python: str, python_module_arg: str) -> dict[
             id="run-four-post",
             label="Run FourPostEval",
             argv=_python_module_argv(
-                python, python_module_arg, "app.native_four_post"
+                python, python_module_arg, "simulations.response.native.four_post"
             ),
         ),
         **{

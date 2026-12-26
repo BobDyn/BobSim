@@ -1,44 +1,48 @@
 # Architecture
 
-BobSim runs vehicle studies using three sibling physics tools.
+BobSim turns a vehicle configuration and a study definition into a run, then
+records its inputs, model selection and results. The
+[study index](../README.md#study-entry-points) links to the implementations.
 
-| Engine | Model | Runtime |
-| --- | --- | --- |
-| `engines/kinpy` | Suspension geometry | Python |
-| `engines/dynpy` | 3, 6, 10 or 14 generalized DOF | Python |
-| `engines/boblib` | Modelica multibody dynamics (MBD) | OpenModelica compiled executable |
+## Ownership
 
-DynPy supports both quasi-steady trim and transient integration. QSS describes
-an analysis method, not a DOF count. BobLib is a separate git submodule.
+- [App](../app/README.md) owns the browser interface, [workflow registry](../app/registry.py)
+  and [job dispatch](../app/actions.py). The [native service](../app/native_service.py)
+  schedules builds and runs.
+- [Common](../common/) resolves [user paths](../common/storage.py), generates
+  [Modelica inputs](../common/modelica_generator.py) and checks
+  [binary identity](../common/native_artifacts.py) before a run.
+- [Studies](../simulations/) implement the experiments. [Optimization](../optimization/)
+  combines study runs for sweeps and setup searches. Both can run without the app.
+- The [engines directory](../engines/) contains the pinned BobLib submodule and the KinPy
+  and DynPy Python implementations. BobLib owns the Modelica components and
+  export tools. The [import checks](../tests/test_layer_imports.py) keep engine
+  and common code independent of the app and studies.
 
-## Layout
+## Model and execution path
 
-| Directory | Contents |
-| --- | --- |
-| `engines/` | Physics tools |
-| `simulations/response/` | Dynamic response studies, with MBD and reduced implementations |
-| `simulations/envelope/` | DynPy GGV and YMD maps and vehicle reports |
-| `simulations/lap/` | Track tools, QSS racing lines and transient laps |
-| `optimization/` | MBD and envelope sweeps, setup solving and trade studies |
-| `common/` | Vehicle I/O, templates, plotting, reporting and packaging |
-| `visualization/` | Capture and replay data |
-| `app/` | Browser UI, workflow registry and local server |
+The workflow determines which models and interfaces are available.
+[Native response](../simulations/response/native/) applies
+[calibration](../simulations/response/native/calibration.py) to compiled
+experiments and records [run provenance](../simulations/response/native/runs.py).
+The same package contains [maneuvers](../simulations/response/native/maneuver.py),
+[four-post](../simulations/response/native/four_post.py),
+[KnC processing](../simulations/response/native/knc.py),
+[suspension travel](../simulations/response/native/travel.py) and
+[static balance](../simulations/response/native/balance.py).
 
-Engines and common helpers must not import simulation workflows or the app.
-Studies reuse `common/plotting` and `common/reporting`. Optimization calls these
-workflows. It is separate from the simulation families and their model choices.
-Response studies currently have MBD and reduced implementations. Envelopes and
-laps use DynPy. There is no shared backend selection API yet.
-
-`make help` lists the entry points. Existing make target names are retained.
-Python imports use the new directories, such as `engines.dynpy` and
-`simulations.response.mbd`. Run the browser app with `python -m app.app`.
-
-The app's `contracts.py` and `registry.py` declare workflows. Its cards identify
-the engine, selected fidelity and runtime. Saved results retain the model
-selection captured when the job started. See [../app/README.md](../app/README.md).
+The [registered YMD](../simulations/envelope/native/ymd.py) path uses BobLib's
+native operating-point tools. The [driver](../simulations/lap/driver/vehicle.py)
+steps an FMU through BobDIL. Both adapters support the older tool locations in
+the pinned BobLib revision. The Python envelope and reduced response studies
+still use DynPy. A [QSS lap](../simulations/lap/core/qss.py) uses a racing line
+and acceleration limits to calculate a speed profile.
 
 ## Vehicle and configuration
+
+`common/storage.py` owns relative workspace paths for the app, configuration
+loader and desktop packager. `common/modelica_generator.py` generates and
+stages BobLib records for CLI builds, studies, optimization and the app.
 
 `vehicle.yml` is the shared vehicle definition. Python reads it directly.
 BobLib studies read generated records under `engines/boblib/BobLib/Records/VehicleDefn`.

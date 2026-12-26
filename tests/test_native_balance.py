@@ -5,7 +5,8 @@ import json
 import numpy as np
 import pytest
 
-from app import native_balance, native_response
+from simulations.response.native import balance as native_balance
+from simulations.response.native import maneuver as native_response
 
 
 def test_nonlinear_spring_balance_uses_measured_reactions():
@@ -91,7 +92,7 @@ def test_native_manifest_retains_balance_evidence(tmp_path):
 
 
 def test_four_post_balances_the_selected_spring_rate_without_editing_vehicle(tmp_path, monkeypatch):
-    from app import native_four_post
+    from simulations.response.native import four_post as native_four_post
     from common.vehicle_io import load_yaml, repo_root
     from simulations.response.mbd.four_post import four_post_eval_sim as evaluation
     vehicle = load_yaml(repo_root() / 'vehicle.yml')

@@ -2,7 +2,7 @@ clear();
 
 root := OpenModelica.Scripting.cd();
 // BOBSIM_BOBLIB names a staged BobLib copy that holds an outside vehicle's
-// records (app.modelica_generator --stage). BOBSIM_OUT moves the build out of
+// records (common.modelica_generator --stage). BOBSIM_OUT moves the build out of
 // the checkout. Unset, both keep the in-repo defaults.
 stagedBoblib := OpenModelica.Scripting.getEnvironmentVar("BOBSIM_BOBLIB");
 boblibDir := if stagedBoblib == "" then root + "/engines/boblib/BobLib" else stagedBoblib;

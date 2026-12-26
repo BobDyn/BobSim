@@ -106,5 +106,5 @@ problem. Only create a branch there if you are actually developing BobLib.
   rules (VehicleInterfaces contract layer, where physics/templates/utilities
   belong, records mirroring subsystem packages) that are easy to violate.
 - Generated vehicle records under `Records/VehicleDefn/` are written by
-  `app/modelica_generator.py`. Hand-edits there get overwritten on the next
+  `common/modelica_generator.py`. Hand-edits there get overwritten on the next
   generate — change `vehicle.yml` or the generator instead.

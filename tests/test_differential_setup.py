@@ -7,8 +7,9 @@ import pytest
 import yaml
 
 from common import differentials
-from app import data_services, native_calibration
-from app.modelica_generator import DRIVELINE_UNBOUND
+from app import data_services
+from simulations.response.native import calibration as native_calibration
+from common.modelica_generator import DRIVELINE_UNBOUND
 from app.registry import VEHICLE_FIELDS
 
 

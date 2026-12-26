@@ -109,7 +109,7 @@ def _stage_outside_car(vehicle: str, stage_dir: str) -> Path:
     that was changed or removed in the stage also gives a new stage.
     """
     # Imported here: only an outside car needs the generator.
-    from app.modelica_generator import plan_modelica_stack, stage_modelica_stack
+    from common.modelica_generator import plan_modelica_stack, stage_modelica_stack
 
     plan = plan_modelica_stack(vehicle, root=repo_root())
     stage = Path(stage_dir).resolve()

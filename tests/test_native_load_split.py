@@ -7,8 +7,8 @@ import os
 import pytest
 import yaml
 
-from app.native_runs import run
-from app.native_knc import sprung_cg_height
+from simulations.response.native.runs import run
+from simulations.response.native.knc import sprung_cg_height
 from common.native_artifacts import ROOT
 
 

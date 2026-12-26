@@ -122,7 +122,7 @@ def _read_inputs(ds: Any, run: dict | None, sim: dict | None) -> tuple[dict, dic
             signals = next((f for f in run["files"] if f["label"] == "Signals"), None)
             provenance = next((f for f in run["files"] if f["label"].lower() == "binary provenance"), None)
             if signals and provenance and run.get("vehicle_snapshot"):
-                from app.native_four_post import apply_force_results
+                from simulations.response.native.four_post import apply_force_results
                 from simulations.response.mbd.four_post.four_post_eval_sim import FourPostEvalSim
                 recorded = pd.read_csv(ds._safe_repo_path(signals["path"]))
                 vehicle = safe_load(ds._safe_repo_path(run["vehicle_snapshot"]).read_text())
@@ -173,7 +173,7 @@ def _read_inputs(ds: Any, run: dict | None, sim: dict | None) -> tuple[dict, dic
         warnings = ['GGV plots reconstructed from archived samples. '
                     'Feasibility flags and missing-point gaps are retained.']
     if workflow == "four-post" and not config.get("report", {}).get("custom_plots"):
-        from app.native_four_post import report_plots
+        from simulations.response.native.four_post import report_plots
         config["plots"] = report_plots(config)
         if run and "lltd_cornering_equilibrium_vs_roll" not in result["series"] and run.get("vehicle_snapshot"):
             archived_signals = {key[4:]: value for key, value in result["series"].items() if key.startswith("raw:")}
@@ -216,7 +216,7 @@ def report_editor(body: dict) -> dict:
         if body.get("from_setup") and sim:
             config = yaml.safe_load(sim["config_text"])
             if sim["workflow_id"] == "four-post":
-                from app.native_four_post import report_plots
+                from simulations.response.native.four_post import report_plots
                 config["plots"] = report_plots(config)
         if action == "load":
             plots = (json.loads(recipe.read_text())["plots"]
