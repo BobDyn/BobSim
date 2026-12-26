@@ -9,9 +9,9 @@ import numpy as np
 import pytest
 import yaml
 
-from common.plotting.plot_types.signal_plot import SignalPlot
-from common.reporting.report_engine import _raw_time_series_frame
-from simulations.response.mbd.four_post.four_post_eval_sim import (
+from bobsim.plotting.plot_types.signal_plot import SignalPlot
+from bobsim.reporting.report_engine import _raw_time_series_frame
+from bobsim.analyses.four_post.four_post_eval_sim import (
     FOUR_POST_DEFAULT_ROLL_MAGNITUDE_RAD,
     FOUR_POST_HEAVE_END_S,
     FOUR_POST_HEAVE_POSE_COUNT,
@@ -24,26 +24,26 @@ from simulations.response.mbd.four_post.four_post_eval_sim import (
     FourPostEvalSim,
     _normalize_four_post_report_config,
 )
-from simulations.response.mbd._modelica_runner import ModelicaRunner
-from simulations.response.mbd.ramp_steer.ramp_steer_eval_sim import RampSteerEvalSim
-from simulations.response.mbd.steady_state.steady_state_eval_sim import SteadyStateEvalSim
-from simulations.response.mbd.transient.transient_eval_sim import TransientEvalSim
+from bobsim.analyses.response.mbd._modelica_runner import ModelicaRunner
+from bobsim.analyses.response.mbd.ramp_steer.ramp_steer_eval_sim import RampSteerEvalSim
+from bobsim.analyses.response.mbd.steady_state.steady_state_eval_sim import SteadyStateEvalSim
+from bobsim.analyses.response.mbd.transient.transient_eval_sim import TransientEvalSim
 
 
 ROOT = Path(__file__).resolve().parents[1]
 VEHICLE_ENTRYPOINT = "BobLib.Experiments.Standards.VehicleSim"
 FOUR_POST_ENTRYPOINT = "BobLib.Experiments.Standards.FourPostSim"
 STANDARD_CONFIGS = (
-    Path("simulations/response/mbd/ramp_steer/ramp_steer_eval_config.yml"),
-    Path("simulations/response/mbd/steady_state/steady_state_eval_config.yml"),
-    Path("simulations/response/mbd/transient/transient_eval_config.yml"),
-    Path("simulations/response/mbd/four_post/four_post_eval_config.yml"),
+    Path("bobsim/analyses/response/mbd/ramp_steer/ramp_steer_eval_config.yml"),
+    Path("bobsim/analyses/response/mbd/steady_state/steady_state_eval_config.yml"),
+    Path("bobsim/analyses/response/mbd/transient/transient_eval_config.yml"),
+    Path("bobsim/analyses/four_post/four_post_eval_config.yml"),
 )
 STANDARD_ENTRYPOINTS = {
-    Path("simulations/response/mbd/ramp_steer/ramp_steer_eval_config.yml"): VEHICLE_ENTRYPOINT,
-    Path("simulations/response/mbd/steady_state/steady_state_eval_config.yml"): VEHICLE_ENTRYPOINT,
-    Path("simulations/response/mbd/transient/transient_eval_config.yml"): VEHICLE_ENTRYPOINT,
-    Path("simulations/response/mbd/four_post/four_post_eval_config.yml"): FOUR_POST_ENTRYPOINT,
+    Path("bobsim/analyses/response/mbd/ramp_steer/ramp_steer_eval_config.yml"): VEHICLE_ENTRYPOINT,
+    Path("bobsim/analyses/response/mbd/steady_state/steady_state_eval_config.yml"): VEHICLE_ENTRYPOINT,
+    Path("bobsim/analyses/response/mbd/transient/transient_eval_config.yml"): VEHICLE_ENTRYPOINT,
+    Path("bobsim/analyses/four_post/four_post_eval_config.yml"): FOUR_POST_ENTRYPOINT,
 }
 
 
@@ -54,7 +54,7 @@ def _load_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
-FOUR_POST_BASE_CLASSES = ROOT / "engines/boblib/BobLib/Experiments/Standards/BaseClasses"
+FOUR_POST_BASE_CLASSES = ROOT / "external/BobLib/BobLib/Experiments/Standards/BaseClasses"
 
 
 def _four_post_model_text() -> str:
@@ -105,8 +105,8 @@ def test_bobsim_sources_do_not_reference_legacy_boblib_generation_layout() -> No
             "ls-files",
             "--",
             ".",
-            ":(exclude)engines/boblib",
-            ":(exclude)engines/boblib/**",
+            ":(exclude)external/BobLib",
+            ":(exclude)external/BobLib/**",
         ],
         cwd=ROOT,
         check=False,
@@ -117,7 +117,7 @@ def test_bobsim_sources_do_not_reference_legacy_boblib_generation_layout() -> No
     if completed.returncode != 0:
         pytest.skip(f"git cannot list the sources here: {completed.stderr.strip()}")
     searchable_suffixes = {".md", ".mo", ".mos", ".py", ".toml", ".yaml", ".yml"}
-    searchable_names = {"Dockerfile", "makefile"}
+    searchable_names = {"Dockerfile", "Makefile"}
     legacy = "BobLib"
     resources = "Resources"
     vehicle_defn = "VehicleDefn"
@@ -152,7 +152,7 @@ def test_report_outputs_stay_under_standard_generated_results() -> None:
                 continue
             path = Path(str(report[key]))
             assert not path.is_absolute(), f"{rel_path}: {key} should be repo-relative"
-            assert path.parts[:3] == ("simulations", "mbd", "generated_results"), rel_path
+            assert path.parts[:4] == ("bobsim", "analyses", "mbd", "generated_results"), rel_path
 
 
 def test_application_specific_artifacts_are_not_in_bobsim() -> None:
@@ -165,7 +165,7 @@ def test_application_specific_artifacts_are_not_in_bobsim() -> None:
 
 
 def test_boblib_submodule_is_available_for_bobsim_development() -> None:
-    package_mo = ROOT / "engines/boblib/BobLib/package.mo"
+    package_mo = ROOT / "external/BobLib/BobLib/package.mo"
     assert package_mo.is_file()
 
 
@@ -208,18 +208,18 @@ def test_make_help_uses_intentional_target_language() -> None:
 
 
 def test_compose_services_match_workflow_language() -> None:
-    compose = _load_yaml(Path("common/deploy/docker/compose.yml"))
+    compose = _load_yaml(Path("app/desktop/docker/compose.yml"))
     services = compose.get("services")
 
     assert isinstance(services, dict)
     assert set(services) == {"bobsim", "standard", "envelope", "opt", "app"}
     assert services["bobsim"]["working_dir"] == "/workspace"
-    assert services["standard"]["working_dir"] == "/workspace/simulations/response/mbd"
-    assert services["envelope"]["working_dir"] == "/workspace/simulations/envelope"
+    assert services["standard"]["working_dir"] == "/workspace/bobsim/analyses/response/mbd"
+    assert services["envelope"]["working_dir"] == "/workspace/bobsim/analyses/envelope"
     assert services["opt"]["working_dir"] == "/workspace/optimization"
     assert services["app"]["working_dir"] == "/workspace"
     assert services["app"]["network_mode"] == "bridge"
-    compose_dir = ROOT / "common/deploy/docker"
+    compose_dir = ROOT / "app/desktop/docker"
     build = services["bobsim"]["build"]
     assert (compose_dir / build["context"]).resolve() == ROOT.resolve()
     assert (ROOT / build["dockerfile"]).is_file()
@@ -230,7 +230,7 @@ def test_compose_services_match_workflow_language() -> None:
 
 
 def test_four_post_eval_uses_full_symmetric_pose_schedule() -> None:
-    config = _load_yaml(Path("simulations/response/mbd/four_post/four_post_eval_config.yml"))
+    config = _load_yaml(Path("bobsim/analyses/four_post/four_post_eval_config.yml"))
 
     assert FOUR_POST_HEAVE_POSE_COUNT == 11
     assert FOUR_POST_STOP_TIME_S == 118.0
@@ -281,7 +281,7 @@ def test_four_post_model_tables_match_report_sampling_schedule() -> None:
 
 
 def test_four_post_report_uses_jacking_antiroll_plot_without_raw_appendix() -> None:
-    for rel_path in (Path("simulations/response/mbd/four_post/four_post_eval_config.yml"),):
+    for rel_path in (Path("bobsim/analyses/four_post/four_post_eval_config.yml"),):
         config = _load_yaml(rel_path)
         assert config["report"]["raw_time_series_appendix"] is False
 
@@ -303,7 +303,7 @@ def test_four_post_report_uses_jacking_antiroll_plot_without_raw_appendix() -> N
 
 
 def test_four_post_defaults_fail_if_a_roll_pulse_unloads_a_contact_patch() -> None:
-    for rel_path in (Path("simulations/response/mbd/four_post/four_post_eval_config.yml"),):
+    for rel_path in (Path("bobsim/analyses/four_post/four_post_eval_config.yml"),):
         config = _load_yaml(rel_path)
         assert config["procedure"]["rollMagnitude"] == pytest.approx(FOUR_POST_DEFAULT_ROLL_MAGNITUDE_RAD)
         assert config["validation"]["min_contact_fz_n"] == pytest.approx(1.0)
@@ -363,7 +363,7 @@ def test_four_post_report_normalizer_disables_raw_appendix_for_legacy_app_data_c
 def test_four_post_eval_spring_free_lengths_ignore_a_previous_metrics_csv(
     tmp_path: Path,
 ) -> None:
-    config = _load_yaml(Path("simulations/response/mbd/four_post/four_post_eval_config.yml"))
+    config = _load_yaml(Path("bobsim/analyses/four_post/four_post_eval_config.yml"))
     vehicle = _load_yaml(Path("vehicle.yml"))
     metrics_path = tmp_path / "four_post_metrics.csv"
     metrics_path.write_text(
@@ -401,7 +401,7 @@ def test_raw_time_series_appendix_filters_implausible_numeric_spikes(
 
 
 def test_standard_sens_spring_package_balances_free_length_from_rate() -> None:
-    config = _load_yaml(Path("optimization/response/configs/_doe_config.yaml"))
+    config = _load_yaml(Path("bobsim/optimization/response/configs/_doe_config.yaml"))
     spring_variables = [
         variable
         for variable in config["variables"]
@@ -420,7 +420,7 @@ def test_standard_sens_spring_package_balances_free_length_from_rate() -> None:
 
 
 def test_transient_eval_generates_only_step_and_sine_modes() -> None:
-    config = _load_yaml(Path("simulations/response/mbd/transient/transient_eval_config.yml"))
+    config = _load_yaml(Path("bobsim/analyses/response/mbd/transient/transient_eval_config.yml"))
 
     sim = TransientEvalSim.__new__(TransientEvalSim)
     sim.config = config
@@ -434,7 +434,7 @@ def test_transient_eval_generates_only_step_and_sine_modes() -> None:
 
 
 def test_ramp_steer_eval_uses_open_loop_ramp_mode() -> None:
-    config = _load_yaml(Path("simulations/response/mbd/ramp_steer/ramp_steer_eval_config.yml"))
+    config = _load_yaml(Path("bobsim/analyses/response/mbd/ramp_steer/ramp_steer_eval_config.yml"))
 
     sim = RampSteerEvalSim.__new__(RampSteerEvalSim)
     sim.config = config
@@ -508,7 +508,7 @@ def test_modelica_runner_maps_standard_sim_shorthand_to_changeable_parameters(
 
 
 def test_steady_state_eval_uses_closed_loop_steady_mode() -> None:
-    config = _load_yaml(Path("simulations/response/mbd/steady_state/steady_state_eval_config.yml"))
+    config = _load_yaml(Path("bobsim/analyses/response/mbd/steady_state/steady_state_eval_config.yml"))
 
     sim = SteadyStateEvalSim.__new__(SteadyStateEvalSim)
     sim.config = config
@@ -530,7 +530,7 @@ def test_steady_state_eval_uses_closed_loop_steady_mode() -> None:
 
 
 def test_four_post_runtime_settings_are_internal() -> None:
-    config = _load_yaml(Path("simulations/response/mbd/four_post/four_post_eval_config.yml"))
+    config = _load_yaml(Path("bobsim/analyses/four_post/four_post_eval_config.yml"))
     assert next(iter(config)) == "procedure"
     assert "brand" not in config["report"]
     assert not {"standard", "simulation", "execution", "model_overrides"}.intersection(config)

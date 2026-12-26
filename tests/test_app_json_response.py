@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from app.server import BobSimHandler
+from app.server.server import BobSimHandler
 
 
 @pytest.mark.parametrize("accept", ["gzip, deflate, br", "gzip;q=0", ""])

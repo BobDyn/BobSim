@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from common.deploy import deploy
+from app.desktop import deploy
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)")

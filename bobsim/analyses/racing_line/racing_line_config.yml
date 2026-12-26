@@ -1,0 +1,5 @@
+track:
+  boundary_csv: bobsim/tracks/endurance_michigan_2019.csv
+  safety_margin_m: 0.15
+mode: minimum_curvature
+gate_sampling: track_rows

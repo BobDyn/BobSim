@@ -6,8 +6,8 @@ import os
 import numpy as np
 import pytest
 
-from app import app, native_preparation
-from simulations.response.native import four_post as native_four_post
+from app.server import app, native_preparation
+from bobsim.analyses.four_post import native as native_four_post
 
 
 def test_four_post_uses_cached_binary_without_compiler_or_generated_record(monkeypatch):
@@ -19,7 +19,7 @@ def test_four_post_uses_cached_binary_without_compiler_or_generated_record(monke
     assert not payload["requires_mbd"]
     assert workflow.actions == ("run-four-post",)
     assert "run-four-post" not in app.MODELICA_RUN_TARGETS_BY_ACTION
-    assert app.ACTION_SPECS["run-four-post"].argv[-1] == "simulations.response.native.four_post"
+    assert app.ACTION_SPECS["run-four-post"].argv[-1] == "bobsim.analyses.four_post.native"
     monkeypatch.setattr(native_preparation, "missing", lambda vehicle, action: [{"label":"Front KnC"}])
     assert not app.workflow_payload(workflow)["available"]
     with pytest.raises(RuntimeError, match="Front KnC"):
@@ -27,7 +27,7 @@ def test_four_post_uses_cached_binary_without_compiler_or_generated_record(monke
 
 
 def test_axle_adapter_preserves_four_corners_and_uses_rear_drive_torque(tmp_path, monkeypatch):
-    from common.vehicle_io import load_yaml, repo_root
+    from bobsim.vehicle.vehicle_io import load_yaml, repo_root
     vehicle = load_yaml(repo_root() / "vehicle.yml")
     original = copy.deepcopy(vehicle)
     calls = []
@@ -39,7 +39,7 @@ def test_axle_adapter_preserves_four_corners_and_uses_rear_drive_torque(tmp_path
         return {"csv": path.name}
     monkeypatch.setattr(native_four_post.native_runs, "run", simulate)
     case = dict(heaveMagnitude=.02, rollMagnitude=.01, forceMagnitude=500, steerMagnitude=.1)
-    from simulations.response.mbd.four_post.four_post_eval_sim import FourPostEvalSim
+    from bobsim.analyses.four_post.four_post_eval_sim import FourPostEvalSim
     case.update(FourPostEvalSim({"model_overrides": {"suspension": {
         side: {"spring_free_length_m": .21} for side in ("front", "rear")
     }}}).build_model_setup_overrides())
@@ -80,9 +80,9 @@ def test_force_shares_weight_braking_but_not_rear_drive_or_geometric_curves():
 
 
 def test_report_plot_selection_preserves_quad_layouts_and_normalized_choices():
-    from common.vehicle_io import load_yaml, repo_root
-    from common.plotting.plot_engine import PlotEngine
-    from simulations.response.mbd.four_post.four_post_eval_sim import _normalize_four_post_report_config
+    from bobsim.vehicle.vehicle_io import load_yaml, repo_root
+    from bobsim.plotting.plot_engine import PlotEngine
+    from bobsim.analyses.four_post.four_post_eval_sim import _normalize_four_post_report_config
     config = load_yaml(repo_root() / app.BASE_CONFIG_SPECS["four-post"].path)
     original = copy.deepcopy(config)
     fields = app._config_fields(app.BASE_CONFIG_SPECS["four-post"], config)
@@ -111,7 +111,7 @@ def test_report_plot_selection_preserves_quad_layouts_and_normalized_choices():
 
 @pytest.mark.skipif(os.environ.get("BOBSIM_NATIVE_INTEGRATION") != "1", reason="Requires cached native binaries")
 def test_four_post_changes_pose_inputs_without_rebuilding():
-    from common.vehicle_io import load_yaml, repo_root
+    from bobsim.vehicle.vehicle_io import load_yaml, repo_root
     root = repo_root()
     vehicle = load_yaml(root / "vehicle.yml")
     runs = [native_four_post.native_runs.run(vehicle, "knc-front", settings) for settings in (
@@ -131,7 +131,7 @@ def test_four_post_changes_pose_inputs_without_rebuilding():
 
 @pytest.mark.skipif(os.environ.get("BOBSIM_NATIVE_INTEGRATION") != "1", reason="Requires cached native binaries")
 def test_lateral_share_is_applied_to_the_native_forces():
-    from common.vehicle_io import load_yaml, repo_root
+    from bobsim.vehicle.vehicle_io import load_yaml, repo_root
     root = repo_root()
     vehicle = load_yaml(root / "vehicle.yml")
     for share in (0.0, 1.0):
@@ -145,7 +145,7 @@ def test_lateral_share_is_applied_to_the_native_forces():
 
 
 def test_optional_geometry_report_uses_native_values_and_preserves_missing_data():
-    from common.plotting.plot_engine import PlotEngine
+    from bobsim.plotting.plot_engine import PlotEngine
     from matplotlib import pyplot as plt
     curves = {"roll_force_rc_height_mm": [100, 200], "roll_force_anti_roll_pct": [10, 20],
               "bump_anti_dive_pct": [30, 40], "bump_anti_squat_pct": [50, 60]}

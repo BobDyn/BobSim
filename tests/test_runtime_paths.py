@@ -3,7 +3,8 @@ import sys
 
 import pytest
 
-from common import config_io, vehicle_io
+from bobsim.studies import config_io
+from bobsim.vehicle import vehicle_io
 
 
 @pytest.mark.parametrize("system", ["Darwin", "Windows", "Linux"])
@@ -24,7 +25,7 @@ def test_frozen_root_uses_platform_data_directory(monkeypatch, tmp_path, system)
 @pytest.mark.parametrize("variable", ["BOBSIM_HOME", "BOBDYN_HOME"])
 @pytest.mark.parametrize("relative", [False, True])
 def test_frozen_editor_and_workflows_share_runtime(monkeypatch, tmp_path, variable, relative):
-    from app import runtime
+    from app.server import runtime
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.delenv("BOBSIM_HOME", raising=False)
@@ -36,7 +37,7 @@ def test_frozen_editor_and_workflows_share_runtime(monkeypatch, tmp_path, variab
     root = runtime._prepare_runtime_root()
     assert root == vehicle_io.repo_root() == Path.cwd()
     assert vehicle_io.vehicle_yaml_path() == root / "vehicle.yml"
-    assert vehicle_io.tire_templates_root({}) == root / "common/tire_templates"
+    assert vehicle_io.tire_templates_root({}) == root / "bobsim/vehicle/tires"
     assert config_io.resolve("study.yml") == root / "study.yml"
     active = config_io.active_config_path("study.yml")
     active.parent.mkdir(parents=True)
@@ -47,11 +48,11 @@ def test_frozen_editor_and_workflows_share_runtime(monkeypatch, tmp_path, variab
 def test_source_root_ignores_desktop_override(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "frozen", False, raising=False)
     monkeypatch.setenv("BOBSIM_HOME", str(tmp_path))
-    assert vehicle_io.repo_root() == Path(vehicle_io.__file__).resolve().parents[1]
+    assert vehicle_io.repo_root() == Path(vehicle_io.__file__).resolve().parents[2]
 
 
 def test_frozen_response_reads_edited_inputs_and_writes_runtime_results(monkeypatch, tmp_path):
-    from app import python_simulations
+    from app.server import python_simulations
 
     source = vehicle_io.repo_root()
     monkeypatch.setattr(sys, "frozen", True, raising=False)
@@ -62,7 +63,7 @@ def test_frozen_response_reads_edited_inputs_and_writes_runtime_results(monkeypa
     root = vehicle_io.repo_root()
     active = config_io.active_config_path("lap_time_eval_config.yml")
     active.parent.mkdir(parents=True)
-    data = vehicle_io.load_yaml(source / "simulations/lap/lap_time_eval_config.yml")
+    data = vehicle_io.load_yaml(source / "bobsim/analyses/lap/lap_time_eval_config.yml")
     data["qss"]["max_speed_mps"] = 17
     active.write_text(vehicle_io.dump_vehicle(data))
     (root / "vehicle.yml").write_text("vehicle: {name: Edited}\n")
@@ -74,14 +75,14 @@ def test_frozen_response_reads_edited_inputs_and_writes_runtime_results(monkeypa
 
     def report(workflow, output, config, summary, *, vehicle_name):
         assert vehicle_name == "Edited"
-        assert output == root / "simulations/lap/results"
+        assert output == root / "bobsim/analyses/lap/results"
         output.mkdir(parents=True)
         (output / "qss_report.pdf").write_bytes(b"report fixture")
 
     monkeypatch.setattr(python_simulations, "run_lap_time_evaluation", simulate)
     monkeypatch.setattr(python_simulations, "build_lap_report", report)
     python_simulations.run("lap-qss")
-    assert (root / "simulations/lap/results/qss_report.pdf").is_file()
+    assert (root / "bobsim/analyses/lap/results/qss_report.pdf").is_file()
     assert not (tmp_path / "legacy").exists()
 
 
@@ -90,21 +91,21 @@ def test_frozen_workflow_defaults_stay_in_runtime(tmp_path):
     import subprocess
 
     for name in ("ggv", "ymd"):
-        relative = Path(f"simulations/envelope/{name}/{name}_config.yml")
+        relative = Path(f"bobsim/analyses/{name}/{name}_config.yml")
         target = tmp_path / relative
         target.parent.mkdir(parents=True)
         target.write_bytes((vehicle_io.repo_root() / relative).read_bytes())
 
     checks = {
-        "simulations.envelope.ggv.ggv_generation": ["DEFAULT_GGV_CONFIG", "BUILD_DIR"],
-        "simulations.envelope.ymd.ymd_generation": ["DEFAULT_YMD_CONFIG", "BUILD_DIR"],
-        "simulations.envelope.vehicle_review.vehicle_review_sim": ["DEFAULT_CONFIG_PATH", "DEFAULT_RESULTS_DIR"],
-        "simulations.lap.lap_time_eval_sim": ["DEFAULT_CONFIG"],
-        "optimization.envelope._pipeline.sensitivity": ["ENVELOPE_CONFIG", "BUILD_DIR", "RESULTS_DIR"],
-        "optimization.response.solve_setup": ["CONFIG"],
-        "optimization.response.trade_study": ["DEFAULT_STUDY"],
-        "optimization.response.pipeline.compiler": ["STANDARD_DIR", "REPO_ROOT"],
-        "visualization.demo": ["OUT_DIR"],
+        "bobsim.analyses.ggv.ggv_generation": ["DEFAULT_GGV_CONFIG", "BUILD_DIR"],
+        "bobsim.analyses.ymd.ymd_generation": ["DEFAULT_YMD_CONFIG", "BUILD_DIR"],
+        "bobsim.analyses.envelope.vehicle_review.vehicle_review_sim": ["DEFAULT_CONFIG_PATH", "DEFAULT_RESULTS_DIR"],
+        "bobsim.analyses.lap.lap_time_eval_sim": ["DEFAULT_CONFIG"],
+        "bobsim.optimization.envelope._pipeline.sensitivity": ["ENVELOPE_CONFIG", "BUILD_DIR", "RESULTS_DIR"],
+        "bobsim.optimization.response.solve_setup": ["CONFIG"],
+        "bobsim.optimization.response.trade_study": ["DEFAULT_STUDY"],
+        "bobsim.optimization.response.pipeline.compiler": ["STANDARD_DIR", "REPO_ROOT"],
+        "bobsim.visualization.demo": ["OUT_DIR"],
     }
     script = f"""
 import importlib
@@ -126,13 +127,13 @@ for name, attributes in {checks!r}.items():
 
 
 def test_frozen_worker_stays_in_staged_case(monkeypatch, tmp_path):
-    from app import app
+    from app.server import app
 
     case = tmp_path / "case"
     case.mkdir()
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "argv", ["BobSim", "--run-module", "app.study_workers"])
+    monkeypatch.setattr(sys, "argv", ["BobSim", "--run-module", "app.server.study_workers"])
     monkeypatch.setenv("BOBSIM_HOME", str(tmp_path / "shared"))
     monkeypatch.setenv("BOBSIM_RUN_ROOT", str(case))
     monkeypatch.setattr(app, "_seed_runtime_root", lambda root: pytest.fail("unexpected reseed"))

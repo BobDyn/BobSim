@@ -15,7 +15,7 @@ import pytest
 np = pytest.importorskip("numpy", reason="the solver works on numpy arrays")
 pytest.importorskip("scipy", reason="the solver uses scipy.optimize.least_squares")
 
-from optimization.response.pipeline import solver  # noqa: E402
+from bobsim.optimization.response.pipeline import solver  # noqa: E402
 
 FRONT, REAR, TOE = "front.stabar", "rear.stabar", "front.toe"
 

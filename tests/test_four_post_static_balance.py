@@ -7,8 +7,8 @@ from typing import Any
 import numpy as np
 import pytest
 
-from common.metrics_csv import read_metric_status
-from simulations.response.mbd.four_post import four_post_eval_sim as fp
+from bobsim.results.metrics_csv import read_metric_status
+from bobsim.analyses.four_post import four_post_eval_sim as fp
 
 GRAVITY = fp.GRAVITY_MPS2
 SPRING_RATE = 30000.0
@@ -262,7 +262,7 @@ def test_missing_executed_signals_make_static_balance_unavailable(
     ),
 )
 def test_spring_force_uses_the_signed_deflection_like_boblib(length_m: float, expected_n: float) -> None:
-    from simulations.response.mbd.four_post import static_balance
+    from bobsim.analyses.four_post import static_balance
 
     table = np.array([[0.0, 0.0], [0.01, 100.0], [0.02, 300.0]])
 

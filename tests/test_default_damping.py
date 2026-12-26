@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 
-@pytest.mark.parametrize('path', sorted((Path(__file__).parents[1] / 'common/vehicle_templates').glob('*.yml')))
+@pytest.mark.parametrize('path', sorted((Path(__file__).parents[1] / 'bobsim/vehicle/templates').glob('*.yml')))
 def test_default_damper_curves(path):
     vehicle = yaml.safe_load(path.read_text())
     for side, limit in [('front', 850), ('rear', 1300)]:

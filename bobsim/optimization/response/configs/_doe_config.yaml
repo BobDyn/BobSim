@@ -1,0 +1,548 @@
+architecture:
+  template: ../../../vehicle.yml
+  vehicle: EVBatInvMotDiff_DWBCStabar_DWBCStabar
+  record: EVBatInvMotDiff_DWBCStabar_DWBCStabarRecord
+  source: configs/vehicle_architecture.yaml
+baseline_mo: ../../../../external/BobLib/BobLib/Records/VehicleDefn/EVBatInvMotDiff_DWBCStabar_DWBCStabarRecord.mo
+scope: all
+variables:
+- path: sprung_mass.mass_kg
+  range:
+  - 144.576
+  - 176.704
+  block: chassis.frame.baseMass
+  param: m
+  label: sprung mass
+- path: sprung_mass.cg_m.x
+  range:
+  - -0.97
+  - -0.87
+  block: chassis.frame.baseMass
+  param: rCM
+  label: sprung CG x
+  index:
+  - 0
+- path: sprung_mass.cg_m.z
+  range:
+  - 0.2
+  - 0.3
+  block: chassis.frame.baseMass
+  param: rCM
+  label: sprung CG z
+  index:
+  - 2
+- path: driver_mass.mass_kg
+  range:
+  - 59.193821
+  - 72.348003
+  block: chassis.frame.driverMass
+  param: m
+  label: driver mass
+- path: driver_mass.cg_m.x
+  range:
+  - -0.591837
+  - -0.491837
+  block: chassis.frame.driverMass
+  param: rCM
+  label: driver CG x
+  index:
+  - 0
+- path: driver_mass.cg_m.z
+  range:
+  - 0.345782
+  - 0.445782
+  block: chassis.frame.driverMass
+  param: rCM
+  label: driver CG z
+  index:
+  - 2
+- path: driver_mass.inertia_kg_m2.ixx
+  range:
+  - 2.017789
+  - 2.466187
+  block: chassis.frame.driverMass
+  param: inertia
+  label: driver Ixx
+  index:
+  - 0
+  - 0
+- path: driver_mass.inertia_kg_m2.iyy
+  range:
+  - 6.859248
+  - 8.383526
+  block: chassis.frame.driverMass
+  param: inertia
+  label: driver Iyy
+  index:
+  - 1
+  - 1
+- path: driver_mass.inertia_kg_m2.izz
+  range:
+  - 6.074138
+  - 7.423946
+  block: chassis.frame.driverMass
+  param: inertia
+  label: driver Izz
+  index:
+  - 2
+  - 2
+- path: body.torsional_stiff_n_m_per_rad
+  range:
+  - 150000
+  - 450000
+  block: chassis.frame
+  param: torsionalStiffness
+  label: body torsional stiffness
+- path: front.wheel.toe_deg
+  range:
+  - -0.25
+  - 0.25
+  block: chassis.frontAxle.tire.wheel.geometry
+  param: staticAlpha
+  label: front toe
+- path: rear.wheel.toe_deg
+  range:
+  - -0.25
+  - 0.25
+  block: chassis.rearAxle.tire.wheel.geometry
+  param: staticAlpha
+  label: rear toe
+- path: front.wheel.camber_deg
+  range:
+  - -2.0
+  - 0.0
+  block: chassis.frontAxle.tire.wheel.geometry
+  param: staticGamma
+  label: front camber
+  scale: -1.0
+- path: rear.wheel.camber_deg
+  range:
+  - -2.0
+  - 0.0
+  block: chassis.rearAxle.tire.wheel.geometry
+  param: staticGamma
+  label: rear camber
+  scale: -1.0
+- path: front.actuation.spring_rate_n_per_m
+  range:
+  - 21015.2202
+  - 31522.8303
+  label: front spring package
+  targets:
+  - block: chassis.frontAxle.actuation
+    param: springTable
+    index:
+    - 1
+    - 1
+  - block: chassis.frontAxle.actuation
+    param: springFreeLength
+    operation: static_balance_free_length
+    axle: front
+- path: front.actuation.damper_rate_n_s_per_m
+  range:
+  - 876.8
+  - 1315.2
+  label: front damper rate
+  targets:
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 0
+    - 1
+    scale: -0.2963503649635037
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 1
+    - 1
+    scale: -0.2589416058394161
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 2
+    - 1
+    scale: -0.2214416058394161
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 3
+    - 1
+    scale: -0.18248175182481755
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 4
+    - 1
+    scale: -0.1466240875912409
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 5
+    - 1
+    scale: -0.11386861313868615
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 6
+    - 1
+    scale: -0.0811131386861314
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 7
+    - 1
+    scale: -0.05766423357664235
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 8
+    - 1
+    scale: -0.03585766423357665
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 9
+    - 1
+    scale: -0.026551094890510957
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 10
+    - 1
+    scale: -0.0187043795620438
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 11
+    - 1
+    scale: -0.015602189781021902
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 12
+    - 1
+    scale: -0.012500000000000002
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 14
+    - 1
+    scale: 0.026551094890510957
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 15
+    - 1
+    scale: 0.03585766423357665
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 16
+    - 1
+    scale: 0.0405109489051095
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 17
+    - 1
+    scale: 0.06240875912408761
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 18
+    - 1
+    scale: 0.0842153284671533
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 19
+    - 1
+    scale: 0.1497262773722628
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 20
+    - 1
+    scale: 0.21523722627737232
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 21
+    - 1
+    scale: 0.2822992700729927
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 22
+    - 1
+    scale: 0.34781021897810227
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 23
+    - 1
+    scale: 0.3915145985401461
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 24
+    - 1
+    scale: 0.4335766423357665
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 25
+    - 1
+    scale: 0.47417883211678846
+  - block: chassis.frontAxle.actuation
+    param: damperTable
+    index:
+    - 26
+    - 1
+    scale: 0.5162408759124089
+- path: front.stabar.rate_n_m_per_rad
+  range:
+  - 205.376938
+  - 295.74279
+  values:
+  - 205.376938
+  - 231.500884
+  - 276.68381
+  - 295.74279
+  block: chassis.frontAxle.stabilizer
+  param: barRate
+  label: front anti-roll bar rate
+- path: front.masses.unsprung.mass_kg
+  range:
+  - 6.258146248
+  - 9.387219372
+  block: chassis.frontAxle.masses
+  param: unsprungMass
+  label: front unsprung mass
+  field_path:
+  - m
+- path: rear.actuation.spring_rate_n_per_m
+  range:
+  - 35025.367
+  - 52538.0505
+  label: rear spring package
+  targets:
+  - block: chassis.rearAxle.actuation
+    param: springTable
+    index:
+    - 1
+    - 1
+  - block: chassis.rearAxle.actuation
+    param: springFreeLength
+    operation: static_balance_free_length
+    axle: rear
+- path: rear.actuation.damper_rate_n_s_per_m
+  range:
+  - 876.8
+  - 1315.2
+  label: rear damper rate
+  targets:
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 0
+    - 1
+    scale: -0.2963503649635037
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 1
+    - 1
+    scale: -0.2589416058394161
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 2
+    - 1
+    scale: -0.2214416058394161
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 3
+    - 1
+    scale: -0.18248175182481755
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 4
+    - 1
+    scale: -0.1466240875912409
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 5
+    - 1
+    scale: -0.11386861313868615
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 6
+    - 1
+    scale: -0.0811131386861314
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 7
+    - 1
+    scale: -0.05766423357664235
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 8
+    - 1
+    scale: -0.03585766423357665
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 9
+    - 1
+    scale: -0.026551094890510957
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 10
+    - 1
+    scale: -0.0187043795620438
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 11
+    - 1
+    scale: -0.015602189781021902
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 12
+    - 1
+    scale: -0.012500000000000002
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 14
+    - 1
+    scale: 0.026551094890510957
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 15
+    - 1
+    scale: 0.03585766423357665
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 16
+    - 1
+    scale: 0.0405109489051095
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 17
+    - 1
+    scale: 0.06240875912408761
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 18
+    - 1
+    scale: 0.0842153284671533
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 19
+    - 1
+    scale: 0.1497262773722628
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 20
+    - 1
+    scale: 0.21523722627737232
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 21
+    - 1
+    scale: 0.2822992700729927
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 22
+    - 1
+    scale: 0.34781021897810227
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 23
+    - 1
+    scale: 0.3915145985401461
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 24
+    - 1
+    scale: 0.4335766423357665
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 25
+    - 1
+    scale: 0.47417883211678846
+  - block: chassis.rearAxle.actuation
+    param: damperTable
+    index:
+    - 26
+    - 1
+    scale: 0.5162408759124089
+- path: rear.stabar.rate_n_m_per_rad
+  range:
+  - 360.052058
+  - 961.495352
+  values:
+  - 360.052058
+  - 447.762538
+  - 748.484186
+  - 961.495352
+  block: chassis.rearAxle.stabilizer
+  param: barRate
+  label: rear anti-roll bar rate
+- path: rear.masses.unsprung.mass_kg
+  range:
+  - 5.881760576
+  - 8.822640864
+  block: chassis.rearAxle.masses
+  param: unsprungMass
+  label: rear unsprung mass
+  field_path:
+  - m
+- path: aero.load_scale
+  range:
+  - 0.5
+  - 1.5
+  label: aero load scale
+  baseline: 1.0
+  targets:
+  - block: aero
+    param: dragTable
+    operation: scale
+  - block: aero
+    param: downforceTable
+    operation: scale
+  - block: aero
+    param: mxTable
+    operation: scale
+  - block: aero
+    param: myTable
+    operation: scale
+  - block: aero
+    param: mzTable
+    operation: scale
+sampling:
+  method: interval_splice
+  intervals: 4
+samples: 3
+seed: 42

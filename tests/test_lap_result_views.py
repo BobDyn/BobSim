@@ -1,9 +1,9 @@
 """Saved lap views preserve distance, gaps, units and acceleration-frame differences."""
 import json
 
-from app import report_editor
-from common.reporting.interactive import plot_data
-from common.reporting.lap_results import lap
+from app.server import report_editor
+from bobsim.reporting.interactive import plot_data
+from bobsim.reporting.lap_results import lap
 
 
 def test_speed_profiles_keep_wraps_and_gaps_without_resampling():

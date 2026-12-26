@@ -7,9 +7,9 @@ import os
 import pytest
 import yaml
 
-from simulations.response.native.runs import run
-from simulations.response.native.knc import sprung_cg_height
-from common.native_artifacts import ROOT
+from bobsim.interfaces.native.runs import run
+from bobsim.analyses.knc.native import sprung_cg_height
+from bobsim.build.native_artifacts import ROOT
 
 
 @pytest.mark.skipif(os.environ.get("BOBSIM_NATIVE_INTEGRATION") != "1", reason="Requires native KnC binaries")

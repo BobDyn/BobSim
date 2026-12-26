@@ -6,8 +6,8 @@ import re
 import pytest
 import yaml
 
-from app import app, python_simulations
-from common import config_io
+from app.server import app, python_simulations
+from bobsim.studies import config_io
 
 
 COMPILED_WORKFLOWS = ("ggv", "ymd", "lap-qss")
@@ -22,8 +22,8 @@ def test_compiled_workflows_can_use_prepared_binaries(monkeypatch):
         assert not payload["requires_mbd"]
         assert payload["model"]["engine"] == "BobLib.LiteDirect"
         assert payload["model"]["model_dofs"] == []
-    from app import native_preparation
-    from simulations.response.native import maneuver as native_response
+    from app.server import native_preparation
+    from bobsim.analyses.maneuver import native as native_response
     monkeypatch.setattr(native_preparation, "missing", lambda *_: [])
     monkeypatch.setattr(native_response, "unavailable_reason", lambda vehicle: "")
     assert app.workflow_available(next(w for w in app.WORKFLOWS if w.id == "transient"))
@@ -103,7 +103,7 @@ def test_every_simulation_registers_a_pdf_report():
 def test_lap_reports_include_reference_and_transient_pages(tmp_path, scenario, pages):
     import pandas as pd
 
-    from common.reporting.lap_report import build_lap_report
+    from bobsim.reporting.lap_report import build_lap_report
 
     pd.DataFrame({
         "station_m": [0, 10, 20], "x_m": [0, 10, 0], "y_m": [0, 5, 0],
@@ -131,7 +131,7 @@ def test_lap_reports_include_reference_and_transient_pages(tmp_path, scenario, p
 
 
 def test_mbd_step_dispatch_uses_its_active_config(tmp_path, monkeypatch):
-    from simulations.response.native import maneuver as native_response
+    from bobsim.analyses.maneuver import native as native_response
 
     monkeypatch.setattr(python_simulations, "repo_root", lambda: tmp_path)
     active = config_io.active_config_path("step_steer_config.yml", root=tmp_path)
@@ -144,7 +144,7 @@ def test_mbd_step_dispatch_uses_its_active_config(tmp_path, monkeypatch):
 
 
 def test_mbd_step_builds_only_step_cases(monkeypatch):
-    from simulations.response.mbd.transient.transient_eval_sim import ModelicaRunner, TransientEvalSim
+    from bobsim.analyses.response.mbd.transient.transient_eval_sim import ModelicaRunner, TransientEvalSim
 
     monkeypatch.setattr(ModelicaRunner, "from_config", lambda config: None)
     path = app.ROOT / app.BASE_CONFIG_SPECS["mbd-step-steer"].path

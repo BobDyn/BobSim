@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from simulations.response.native import calibration as native_calibration
-from common.damper_curves import resolve_damper_curve
+from bobsim.interfaces.native import calibration as native_calibration
+from bobsim.vehicle.damper_curves import resolve_damper_curve
 
 
 @pytest.mark.parametrize("inline", [False, True])
@@ -33,8 +33,8 @@ def test_native_damper_rows_match_record(monkeypatch, inline):
 
 
 def test_report_uses_the_verified_native_damper_rows():
-    from simulations.response.mbd._modelica_runner import _native_damper_curves
-    from simulations.response.mbd.modelica_overrides import OverridePlan
+    from bobsim.analyses.response.mbd._modelica_runner import _native_damper_curves
+    from bobsim.analyses.response.mbd.modelica_overrides import OverridePlan
 
     prefix = "pVehicle.chassis.frontAxle.actuation.damper"
     compiled = {prefix + "Points": "2", prefix + "Table[1,1]": "-1",

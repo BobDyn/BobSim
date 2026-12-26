@@ -1,6 +1,6 @@
 """Historical settings remain readable but cannot select a vehicle solver."""
 
-from simulations.envelope.ggv import ggv_generation as ggv
+from bobsim.analyses.ggv import ggv_generation as ggv
 
 
 def test_workflow_ignores_saved_numerical_controls():
