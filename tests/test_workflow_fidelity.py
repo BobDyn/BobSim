@@ -81,3 +81,27 @@ def test_loading_a_saved_legacy_source_preserves_both_files(tmp_path, monkeypatc
 def test_maneuver_editor_rejects_retired_roadwheel_settings():
     with pytest.raises(ValueError, match="handwheel"):
         data_services._validate_study_config("mbd-maneuver", {"model_dof": 6})
+
+
+@pytest.mark.parametrize(("kind", "keys"), [
+    ("ggv", {"speeds_mps", "directions"}),
+    ("ymd", {"speeds_mps"}),
+])
+def test_editable_fields_match_the_compiled_study_grid(kind, keys):
+    spec = data_services.BASE_CONFIG_SPECS[kind]
+    seed = yaml.safe_load((Path(__file__).parents[1] / spec.path).read_text())
+    expected = {("generation", key) for key in keys}
+    assert {field.path for field in spec.fields} == expected
+    assert {tuple(field["path"]) for field in data_services._config_fields(spec, seed)} == expected
+    assert data_services._config_fields(spec, {"generation": {"model_dof": 14}}) == []
+
+
+@pytest.mark.parametrize("generation", [None, [], 6])
+def test_malformed_grid_cannot_overwrite_a_current_source(tmp_path, monkeypatch, generation):
+    path = tmp_path / "ggv.yml"
+    original = (Path(__file__).parents[1] / data_services.BASE_CONFIG_SPECS["ggv"].path).read_text()
+    path.write_text(original)
+    monkeypatch.setattr(data_services, "_config_file_path", lambda _: path)
+    with pytest.raises(ValueError, match="mappings"):
+        data_services.save_raw_config("ggv", yaml.safe_dump({"engine": "BobLib.LiteDirect", "generation": generation}))
+    assert path.read_text() == original
