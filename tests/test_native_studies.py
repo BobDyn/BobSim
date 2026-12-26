@@ -93,6 +93,16 @@ def test_results_track_compiled_calibration_and_runner_bytes(tmp_path):
     previous = cache.identity(base, lib, "ymd")
     (lib / "Tests/native_ymd.py").write_text("# solver changed")
     assert cache.identity(base, lib, "ymd") != previous
+    native = lib / "Tools/native"
+    native.mkdir()
+    for name in ("native_ymd", "native_ggv_boundary"):
+        (lib / f"Tests/{name}.py").rename(native / f"{name}.py")
+    for script in ("native_trim", "operating_point_layout"):
+        (native / f"{script}.py").touch()
+    (lib / "Tests/tool_paths.py").touch()
+    current = cache.identity(base, lib, "ymd")
+    (native / "native_trim.py").write_text("# changed shared solver")
+    assert cache.identity(base, lib, "ymd") != current
     (build / "model_init.xml").write_text("new calibration")
     with pytest.raises(ValueError, match="calibration"):
         cache.identity(base, lib, "ymd")
