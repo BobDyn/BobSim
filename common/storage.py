@@ -1,9 +1,9 @@
+"""Relative paths shared by configuration, desktop packaging and the app."""
+
 from __future__ import annotations
 
 import os
 from pathlib import Path
-
-from common import config_io
 
 
 APP_ROOT = Path("app")
@@ -23,7 +23,7 @@ VEHICLE_WORKSPACE_ROOT = USER_WORKSPACE_ROOT / "vehicles"
 BUILD_ARCHIVE_ROOT = USER_CACHE_ROOT
 MODELICA_BUILD_CACHE_ROOT = BUILD_ARCHIVE_ROOT / "modelica"
 
-ACTIVE_SIM_CONFIG_ROOT = config_io.ACTIVE_CONFIG_ROOT
+ACTIVE_SIM_CONFIG_ROOT = USER_CONFIG_ROOT / "active"
 # Pristine snapshot for configs that are still edited in place, so "Default"
 # keeps working for them without a second copy in the repo.
 DEFAULT_SNAPSHOT_ROOT = USER_CONFIG_ROOT / "defaults"

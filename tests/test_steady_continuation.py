@@ -72,7 +72,7 @@ def test_successful_process_with_unsettled_measurement_is_rejected(tmp_path):
 
 def test_app_marks_partial_study_incomplete_after_retaining_report(monkeypatch, tmp_path):
     from types import SimpleNamespace
-    from app import native_response
+    from simulations.response.native import maneuver as native_response
     from common.reporting import report_engine
     from simulations.response.mbd.steady_state import steady_state_eval_sim
     result = {'n_failed_cases': 1, 'n_cases': 2}

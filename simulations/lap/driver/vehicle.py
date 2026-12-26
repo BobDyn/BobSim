@@ -11,6 +11,24 @@ from common.lite_build import check_export
 from common.vehicle_io import repo_root
 
 
+def _driver_binding():
+    """Use the pinned BobLib driver interface, including pre-extraction pins."""
+    boblib = repo_root() / "engines/boblib"
+    if (boblib / "Tools/lite/bobdil.py").is_file():
+        source = boblib / "Tools/lite"
+        binding = importlib.import_module("engines.boblib.Tools.lite.bobdil")
+    else:
+        source = boblib / "Tests"
+        sys.path.insert(0, str(source))
+        try:
+            binding = importlib.import_module("check_lite_bobdil_fmu")
+        finally:
+            sys.path.pop(0)
+    if Path(binding.__file__ or "").resolve().parent != source.resolve():
+        raise ImportError("Driver binding came from outside the pinned BobLib checkout")
+    return binding
+
+
 class Car:
     """A single FMU instance using the same command ordering and slopes as BobDIL."""
 
@@ -20,15 +38,7 @@ class Car:
         from tempfile import TemporaryDirectory
 
         archive = check_export(directory)
-        # Use the pinned channel manifest and ctypes signatures, not a second hand-written ABI.
-        src = repo_root() / "engines/boblib/Tests"
-        sys.path.insert(0, str(src))
-        try:
-            binding = importlib.import_module("check_lite_bobdil_fmu")
-        finally:
-            sys.path.pop(0)
-        if Path(binding.__file__ or "").resolve().parent != src.resolve():
-            raise ImportError("Driver binding came from outside the pinned BobLib checkout")
+        binding = _driver_binding()
         self.names = binding.OUTPUTS
         self.lib = binding.host(plugin)
         self.lib.bd_set_input_slopes.argtypes = self.lib.bd_set_real.argtypes

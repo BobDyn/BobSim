@@ -14,8 +14,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 from app.http_utils import parse_byte_range as _parse_byte_range
 from app import visual as app_visual
 from app import execution as workspace_execution
-from app.native_runs import kinematic_curves_payload
-from app.native_travel import travel_payload
+from simulations.response.native.runs import kinematic_curves_payload
+from simulations.response.native.travel import travel_payload
 from common import native_artifacts
 from app import native_service
 from app import studies

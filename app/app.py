@@ -19,7 +19,7 @@ from app import modelica_build as app_modelica_build
 from app import registry as app_registry
 from app import runtime as app_runtime
 from app import server as app_server
-from app import storage as app_storage
+from common import storage as app_storage
 from app import tire_eval as tire_eval_core
 from app import toolchain as app_toolchain
 from app.contracts import (
@@ -33,8 +33,8 @@ from app.registry import (
     build_modelica_build_targets,
     build_workflows,
 )
-from app.native_runs import kinematic_curves_payload
-from app.modelica_generator import modelica_stack_status_payload
+from simulations.response.native.runs import kinematic_curves_payload
+from common.modelica_generator import modelica_stack_status_payload
 
 OutputSpec = app_contracts.OutputSpec
 ConfigSpec = app_contracts.ConfigSpec
@@ -281,7 +281,7 @@ def external_toolchain_payload() -> dict[str, Any]:
     return openmodelica_toolchain_payload()
 
 def action_available(action: ActionSpec) -> bool:
-    from app.native_response import ACTIONS
+    from simulations.response.native.maneuver import ACTIONS
     if action.id == "run-four-post" or action.id in ACTIONS:
         return not unavailable_action_reason(action)
     return (action.id not in app_registry.LEGACY_RESPONSE_ACTIONS

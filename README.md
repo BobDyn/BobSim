@@ -28,35 +28,30 @@ use `make app RUN= PYTHON=.venv/bin/python`.
 Configure a vehicle, run a study, and inspect its plots, reports, logs, and replay.
 Builds, results, and app state stay local and are excluded from Git.
 
-## Studies
+## Study entry points
 
-| Study | Current implementation |
-|---|---|
-| Ramp, step, sine, settled cornering, and four-post | BobLib Modelica MBD |
-| Suspension geometry | KinPy |
-| Reduced transient response | DynPy |
-| GGV, YMD, and lap workflows | DynPy |
-| Setup sweeps and optimization | Orchestrates the underlying studies |
+| Study | Source |
+| --- | --- |
+| BobLib maneuver and axle studies | [Native maneuvers](simulations/response/native/maneuver.py), [four-post](simulations/response/native/four_post.py) and [KnC](simulations/response/native/knc.py) |
+| MBD simulation and reports | [Modelica runner and study configurations](simulations/response/mbd/) |
+| Python geometry and reduced response | [KinPy](engines/kinpy/), [DynPy](engines/dynpy/) and [response studies](simulations/response/reduced/) |
+| Performance envelopes | [GGV](simulations/envelope/ggv/), [YMD](simulations/envelope/ymd/) and [registered native YMD](simulations/envelope/native/ymd.py) |
+| Lap studies | [Track data](simulations/lap/tracks/), [racing lines](simulations/lap/racing_line_sim.py), [QSS](simulations/lap/core/qss.py) and [FMU driver](simulations/lap/driver/study.py) |
+| Sweeps, setup solving and comparisons | [Optimization](optimization/) |
 
-`make help` lists CLI entry points. See the [workflow guide](docs/workflows.md)
-for simulation commands, native builds, desktop packaging, and validation.
+## Where to make a change
 
-## Find your way around
+| Task | Source |
+| --- | --- |
+| Edit vehicle inputs | [Default YAML](vehicle.yml), [file resolution](common/vehicle_io.py) and [Modelica generation](common/modelica_generator.py) |
+| Build or reuse a binary | [Architecture artifacts](common/native_artifacts.py), [driver FMU](common/lite_build.py) and [pinned BobLib](engines/boblib) |
+| Add or launch a study | [Workflow registry](app/registry.py), [job dispatch](app/actions.py) and [native requests](app/native_service.py) |
+| Change a control or plot | [React UI](frontend/src/), [browser controls](app/static/ui/) and [app ownership](app/README.md) |
+| Locate user files and outputs | [Workspace paths](common/storage.py), [reports](common/reporting/) and [replay](visualization/README.md) |
 
-| Directory | Purpose |
-|---|---|
-| [app/](app/README.md) | Browser UI and study orchestration |
-| [frontend/](frontend/README.md) | Shared React controls and browser regression checks |
-| [engines/](engines/) | BobLib submodule, KinPy, and DynPy physics |
-| [simulations/](simulations/) | Response, envelope, and lap workflows |
-| [optimization/](optimization/) | Sweeps, setup solving, and trade studies |
-| [common/](common/) | Configuration, reporting, native artifacts, and deployment |
-| [visualization/](visualization/README.md) | Scene capture and replay |
-| [tests/](tests/) | Unit, integration, and regression checks |
-| [docs/](docs/README.md) | Architecture and developer guides |
-
-`vehicle.yml` is the shared vehicle input. Modelica studies use generated BobLib
-records; `make sync-vehicle` checks that they agree with the YAML.
+[Architecture](docs/architecture.md) covers dependencies. [Workflows](docs/workflows.md)
+covers the commands in `make help`, including `make sync-vehicle` for checking
+generated records against the selected vehicle.
 
 Run `make ci` for lint, type checks, and tests. Full MBD baseline simulations run
 separately with `make regression-baseline`; see [validation](docs/workflows.md#testing).

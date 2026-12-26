@@ -11,7 +11,7 @@ import sys
 import time
 from typing import Any, Iterable
 
-from app import storage as app_storage
+from common import storage as app_storage
 
 
 ROOT = Path.cwd()

@@ -14,9 +14,10 @@ from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from common.storage import USER_RESULTS_ROOT
 from common.compute_budget import worker_budget
-from app.native_calibration import vehicle_overrides
-from app.native_knc import curves as knc_curves, metadata as knc_metadata
+from simulations.response.native.calibration import vehicle_overrides
+from simulations.response.native.knc import curves as knc_curves, metadata as knc_metadata
 from common import native_artifacts as artifacts
 
 
@@ -91,7 +92,7 @@ def run(vehicle: dict, kind: str, settings: dict | None = None, *, neutral_setup
     encoded = artifacts.validate_overrides(manifest, overrides)
     request = {"kind": kind, "identity": manifest["identity"], "overrides": overrides, "settings": settings,
                "stop": stop, "adapter": hashlib.sha256(Path(__file__).read_bytes()
-                   + Path(__file__).with_name("native_knc.py").read_bytes()).hexdigest(),
+                   + Path(__file__).with_name("knc.py").read_bytes()).hexdigest(),
                "plot_reference": {
                    "masses": [vehicle.get(key) for key in ("sprung_mass", "driver_mass")],
                    "wheel_centers": [vehicle[key]["suspension"]["wheel_center_m"] for key in ("front", "rear")],
@@ -100,7 +101,7 @@ def run(vehicle: dict, kind: str, settings: dict | None = None, *, neutral_setup
         request["neutral_setup"] = True
         request["evaluation_id"] = uuid4().hex  # Verify each new setup; never reuse a force result.
     key = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
-    results = artifacts.ROOT / "app/user_data/results/native"
+    results = artifacts.ROOT / USER_RESULTS_ROOT / "native"
     result_dir = results / key
     if (result_dir / "result.json").exists():
         return json.loads((result_dir / "result.json").read_text())

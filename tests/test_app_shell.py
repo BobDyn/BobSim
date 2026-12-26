@@ -1940,7 +1940,7 @@ def test_failed_rebuild_cannot_certify_previous_executable(tmp_path, monkeypatch
 def test_bad_boblib_root_stops_the_app_build(tmp_path, monkeypatch):
     from app import modelica_build as builds
     from app.jobs import JobStore
-    from app.modelica_generator import BobLibRootError
+    from common.modelica_generator import BobLibRootError
 
     target = app.MODELICA_BUILD_TARGETS['vehicle']
     monkeypatch.setattr(builds, '_safe_repo_path', lambda path: tmp_path / path)
@@ -1980,7 +1980,7 @@ def test_architecture_defaults_read_templates_once(monkeypatch):
 
 def test_bellcrank_visual_order_matches_modelica_pickup_order():
     import subprocess
-    from app.modelica_generator import _pickup_order
+    from common.modelica_generator import _pickup_order
 
     node = shutil.which("node")
     if node is None:
@@ -2161,7 +2161,7 @@ def test_four_post_setup_uses_vehicle_suspension(tmp_path: Path, monkeypatch: py
     optional = app.patch_config("four-post", {'["plots", "moment_ratio_roll", "enabled"]': True})
     assert next(field for field in optional["fields"]
                 if field["path"] == ["plots", "moment_ratio_roll", "enabled"])["value"] is True
-    from app.native_four_post import report_plots
+    from simulations.response.native.four_post import report_plots
     assert report_plots(optional["data"])["moment_ratio_roll"]["subplots"][0]["y"]["key"] == "fr_roll_reaction_per_fy_m"
     shared = app.patch_config("four-post", {'["force_based", "front_brake_share"]': .65})
     share = next(field for field in shared["fields"] if field["path"] == ["force_based", "front_brake_share"])

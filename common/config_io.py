@@ -25,9 +25,8 @@ from pathlib import Path
 import shutil
 from typing import Any
 
+from common.storage import ACTIVE_SIM_CONFIG_ROOT as ACTIVE_CONFIG_ROOT
 from common.vehicle_io import output_path, output_root, repo_root
-
-ACTIVE_CONFIG_ROOT = Path("app/user_data/config/active")
 
 # Set while the regression baseline is being regenerated, to pin every study to
 # its seed.

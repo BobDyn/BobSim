@@ -90,3 +90,15 @@ def test_plot_coordinates_recovered_only_for_accepted_points(tmp_path, monkeypat
     result = op.status(identity)
     assert result['cells']['15/0/0']['ay'] == 1.5
     assert 'ay' not in result['cells']['15/0/5']
+
+
+def test_native_runner_prefers_tools_and_supports_older_checkouts(tmp_path):
+    from simulations.envelope.native.ymd import runner_path
+
+    with pytest.raises(ValueError, match="native YMD runner"):
+        runner_path(tmp_path)
+    for relative in ("Tests/native_ymd.py", "Tools/native/native_ymd.py"):
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True)
+        path.touch()
+        assert runner_path(tmp_path) == path

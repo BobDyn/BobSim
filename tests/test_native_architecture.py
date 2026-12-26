@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from common import native_artifacts as native
-from app.native_runs import knc_curves
+from simulations.response.native.runs import knc_curves
 
 
 def test_architecture_rejects_unknown_choices():
@@ -156,7 +156,7 @@ def test_server_connects_native_jobs_to_the_shared_job_store(monkeypatch):
 
 
 def test_native_plot_payload_preserves_each_axles_parametric_axes(monkeypatch):
-    from app import native_runs
+    from simulations.response.native import runs as native_runs
 
     def result(_vehicle, kind, _settings):
         amplitude = 12 if kind == "knc-front" else 8
@@ -172,7 +172,7 @@ def test_native_plot_payload_preserves_each_axles_parametric_axes(monkeypatch):
 
 
 def test_projected_rc_height_uses_native_positions_and_contact_datum():
-    from app.native_knc import geometric_rc
+    from simulations.response.native.knc import geometric_rc
     row = {}
     for side, sign in (("left", 1), ("right", -1)):
         points = {"upperFrame_i": (.2, .3), "upperFrame_o": (.6, .7),
@@ -190,7 +190,7 @@ def test_projected_rc_height_uses_native_positions_and_contact_datum():
 
 
 def test_knc_steering_and_load_pulse_metrics_use_the_correct_protocol_samples():
-    from app.native_knc import curves, MEASUREMENTS
+    from simulations.response.native.knc import curves, MEASUREMENTS
     rows = []
     for t in range(833):
         cycle, local = divmod(t, 119)
@@ -224,7 +224,7 @@ def test_knc_steering_and_load_pulse_metrics_use_the_correct_protocol_samples():
 
 
 def test_knc_zero_force_does_not_fabricate_jacking_coefficients():
-    from app.native_knc import curves, MEASUREMENTS
+    from simulations.response.native.knc import curves, MEASUREMENTS
     rows = []
     for t in range(119):
         row = {"time": t, "knc.heave": 0, "knc.roll": 0, "knc.fx": 0,
@@ -238,7 +238,7 @@ def test_knc_zero_force_does_not_fabricate_jacking_coefficients():
 
 
 def test_negative_geometric_anti_roll_does_not_disappear_when_net_jacking_is_zero():
-    from app.native_knc import curves, MEASUREMENTS
+    from simulations.response.native.knc import curves, MEASUREMENTS
 
     rows = []
     for t in range(119):
@@ -270,7 +270,7 @@ def test_negative_geometric_anti_roll_does_not_disappear_when_net_jacking_is_zer
 
 
 def test_roll_axis_reaction_sign_baseline_and_missing_excitation():
-    from app.native_knc import roll_axis_reaction
+    from simulations.response.native.knc import roll_axis_reaction
 
     signal = "chassisActuator.rollDOF.tau"
     assert roll_axis_reaction({signal: 75}, {signal: 100}, 500) == (-75, -100, 25, .05)
@@ -282,7 +282,7 @@ def test_roll_axis_reaction_sign_baseline_and_missing_excitation():
 @pytest.mark.parametrize("load", [1000, 500, -1000])
 @pytest.mark.parametrize("ground", [0, -.3, .25])
 def test_force_rc_height_reference_shift_and_separate_steering_support(load, ground):
-    from app.native_knc import force_rc_height
+    from simulations.response.native.knc import force_rc_height
     # A resultant at 80 mm above the plane, with a separate steering support.
     tail = {"knc.fy": 0, "knc.leftFz": 2000, "knc.rightFz": 2000,
             "chassisActuator.rollDOF.tau": 70, "steerPosition.flange.tau": 12,
@@ -301,7 +301,7 @@ def test_force_rc_height_reference_shift_and_separate_steering_support(load, gro
 
 
 def test_sprung_cg_height_follows_heave_roll_mass_weighting_and_contact_datum():
-    from app.native_knc import sprung_cg_height
+    from simulations.response.native.knc import sprung_cg_height
     vehicle = {"sprung_mass": {"mass_kg": 200, "cg_m": [0, .1, .4]},
                "driver_mass": {"mass_kg": 100, "cg_m": [0, -.2, .7]}}
     row = {"knc.heave": .1, "knc.roll": 0,
@@ -334,7 +334,7 @@ def test_rear_traction_wrapper_uses_shaft_housing_path_independent_of_brakes():
 
 
 def test_missing_traction_binary_does_not_relabel_braking_as_anti_squat(monkeypatch):
-    from app import native_runs
+    from simulations.response.native import runs as native_runs
     def run(_vehicle, kind, _settings):
         if kind.endswith("-traction"):
             raise ValueError("Build Rear traction in Architecture first")
@@ -387,7 +387,7 @@ def test_shared_rear_binary_keeps_brake_and_traction_results_separate():
     import io
     import os
     import yaml
-    from app.native_runs import run
+    from simulations.response.native.runs import run
 
     if os.environ.get("BOBSIM_NATIVE_INTEGRATION") != "1":
         pytest.skip("Requires the precompiled KnC catalog")

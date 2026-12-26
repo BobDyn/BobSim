@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app import storage as app_storage  # noqa: E402
+from common import storage as app_storage  # noqa: E402
 from common.physics_provenance import GGV_PHYSICS_DIGEST_FILE, ggv_physics_sha256  # noqa: E402
 
 APP_NAME = "BobSim"

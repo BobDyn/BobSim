@@ -17,9 +17,9 @@ from uuid import uuid4
 import numpy as np
 import yaml
 
-from app import storage
+from common import storage
 from common.vehicle_io import repo_root
-from simulations.envelope.native.ymd import generate
+from simulations.envelope.native.ymd import generate, runner_path
 from visualization.operating_point import capture_contract, scene_config
 
 _LOCK = threading.RLock()
@@ -48,8 +48,7 @@ def _path(identity: str) -> Path:
 def register(package: Path, boblib: Path, label: str) -> dict:
     """Register trusted local code and its compiled calibration through the CLI."""
     package, boblib = package.resolve(), boblib.resolve()
-    if not (boblib / 'Tests/native_ymd.py').is_file():
-        raise ValueError('BobLib checkout does not contain the native YMD runner')
+    runner_path(boblib)
     export = json.loads((package / 'system.json').read_text())
     capture = capture_contract(package)
     source = dict(id=uuid4().hex, label=label, package=package.as_posix(), boblib=boblib.as_posix(),
