@@ -12,7 +12,7 @@ import json
 import math
 import platform
 from uuid import uuid4
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
@@ -24,7 +24,7 @@ from bobsim.build import dae_artifacts
 from bobsim.interfaces.equations import cache
 
 RUNTIME = Path(__file__).with_name("scalar_runtime.py")
-MEMBERS = ("bridge.so", "model_init.xml", "model_info.json", "model_JacLSJac1.bin", *cache.LITE_LIBRARIES)
+MEMBERS = ("bridge.so", "model_init.xml", "model_info.json", "model_JacLSJac1.bin", "libSimulationRuntimeC.so")
 WRAPPER = "model ScalarReference\n  extends PortVehicle.Reference;\nend ScalarReference;"
 # Numerical equivalence limits for matched equations, in SI units.
 LIMITS = dict(acceleration=1e-6, load=1e-3, yaw_moment=1e-3, controls=1e-6, lap_time=1e-4)
@@ -63,7 +63,10 @@ def extract(fmu: Path, package: Path, kind: str) -> dict:
             if manifest["backend"] != "direct-fmu":
                 raise ValueError("Expected a BobLib LiteDirect FMU")
             hashes = {}
-            for name in MEMBERS:
+            packaged = (PurePosixPath(member) for member in manifest["packaged_sha256"])
+            libraries = {path.name for path in packaged
+                         if path.parent.name == "resources" and cache.shared_library(path.name)}
+            for name in sorted({*MEMBERS, *libraries}):
                 member = "resources/" + name
                 data = archive.read(member)
                 hashes[name] = hashlib.sha256(data).hexdigest()

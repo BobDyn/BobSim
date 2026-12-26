@@ -37,8 +37,14 @@ def toolchain() -> dict:
     compiler = shutil.which("omc")
     if not compiler:
         raise ValueError("OpenModelica is required to prepare a DAE export")
-    runtime = Path(compiler).resolve().parent.parent / "lib/omc"
     libraries = ("libSimulationRuntimeC.so", "libOpenModelicaRuntimeC.so", "libomcgc.so")
+    prefix = Path(compiler).resolve().parent.parent
+    # Debian and Ubuntu packages install the runtime in lib/<multiarch triplet>/omc.
+    found = [path.parent for pattern in ("lib/omc", "lib/*/omc")
+             for path in sorted(prefix.glob(f"{pattern}/{libraries[0]}"))]
+    if not found:
+        raise ValueError(f"No OpenModelica runtime ({libraries[0]}) in {prefix}/lib")
+    runtime = found[0]
     return {"omc": subprocess.check_output([compiler, "--version"], text=True).strip(),
             "cc": subprocess.check_output(["cc", "--version"], text=True).splitlines()[0],
             "system": platform.system(), "machine": platform.machine(), "libc": list(platform.libc_ver()),
