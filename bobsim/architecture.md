@@ -171,24 +171,18 @@ MBD study configs are checked-in seeds. The app edits copies under
 both the app and CLI. Envelope and optimization configs resolve relative paths
 against their own directories.
 
-Generated builds, results and app state are ignored by Git. Moving from the
-numbered layout requires rebuilding executables. Existing local vehicles need
-their `paths.boblib` and `paths.tire_templates` updated to the new locations.
-The Modelica builds load `external/BobLib/BobLib`. The generator stops before
-it writes anything when `paths.boblib` resolves to another directory or that
-package has no `package.mo`. An old BobLib tree left on disk by a layout move
-also fails. The error names both paths. The generator also refuses to write a
-file that resolves outside that package. The app build stops with the same
-error.
-
-Runtime data under `app/user_data/` keeps its existing workspace layout.
-Generated binaries, caches and reports remain outside source control.
+Generated builds, results and app state stay outside Git. Saved vehicles that
+use the former bundled BobLib and tire paths resolve to their new locations
+when loaded. Custom paths and archived files retain their original values.
+The generator checks that the Modelica root resolves to
+`external/BobLib/BobLib` and contains `package.mo`. It rejects writes outside
+that directory. The [build guide](build/README.md) covers pin verification
+and vehicle record generation.
 
 ## Repository tooling
 
 Python lint, type-check and pytest settings live in `pyproject.toml`.
-The Compose file lives under `app/desktop/docker/`; the make targets and
-CI select it explicitly. The `Dockerfile` stays at the repository root, because
-the image workflow and lhre build it from there. The Docker build context and `/workspace`
+The Makefile and CI select the Compose file under `app/desktop/docker/`.
+The `Dockerfile` lives at the repository root. The Docker build context and `/workspace`
 bind mount remain the repository root. Desktop deployment tooling remains in
 `app/desktop/`. See [workflows](workflows.md) for execution and packaging commands.

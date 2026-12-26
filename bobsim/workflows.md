@@ -1,23 +1,23 @@
 # Workflows
 
-`make help` is the authoritative target list. This doc covers the parts that
-aren't obvious from the target names.
+## First run
 
-## First run on a fresh clone
+The app uses Git, Make and Docker Compose. Run these commands from the repository root.
 
 ```bash
-make init          # git submodule update --init --recursive  ← do not skip
-make docker-build  # OpenModelica + the packages in uv.lock
-make app           # in Docker, http://127.0.0.1:8765
+make init
+make docker-build
+make app
 ```
 
-`make init` is not optional. Without it BobLib is empty or stale and every
-Modelica build fails. See [boblib-submodule.md](build/README.md).
+The app listens at [localhost:8765](http://127.0.0.1:8765).
+`make init` selects the [pinned BobLib checkout](build/README.md).
+`make help` lists the available targets.
 
 ## Docker vs. native
 
 The Compose file lives in `app/desktop/docker/`. The `Dockerfile` stays at the
-repository root, where the image workflow and lhre build it. `make` selects the Compose
+repository root alongside the dependency lockfile. `make` selects the Compose
 file and keeps the repository root mounted at `/workspace`. For direct Docker
 commands, use `docker compose -f app/desktop/docker/compose.yml -p bobsim`.
 
