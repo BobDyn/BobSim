@@ -117,3 +117,23 @@ def test_frozen_module_flags_and_solver_paths(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
     with pytest.raises(SystemExit, match="Unknown compiled"):
         desktop._run_worker(tmp_path / "elsewhere" / "ray_retry.py")
+
+
+def test_frozen_yaw_worker_finds_the_packaged_models_adapter(monkeypatch, tmp_path):
+    """The model imports native.dae_system, which is one folder above the worker."""
+    import sys
+    from app.desktop import desktop
+
+    native = tmp_path / "external/BobLib/Tools/native"
+    native.mkdir(parents=True)
+    (native / "dae_system.py").write_text("NAME = 'adapter'\n")
+    worker = native / "native_ymd.py"
+    worker.write_text("import pathlib, sys\nfrom native.dae_system import NAME\n"
+                      "pathlib.Path(sys.argv[1]).write_text(NAME)\n")
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(sys, "argv", ["BobSim", str(worker), str(tmp_path / "out")])
+    for name in ("native", "native.dae_system"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    desktop._run_worker(worker)
+    assert (tmp_path / "out").read_text() == "adapter"

@@ -77,7 +77,10 @@ def generate(source: dict, directory: Path, speeds: list[float], workers: int,
     fingerprint = source.get('fingerprint')
     if not fingerprint and 'export' in source:
         fingerprint = cache.key(cache.identity(Path(source['package']), Path(source['boblib']), 'ymd'))
-    env = dict(os.environ, OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1')
+    # The runner's own folder is on its path. The packaged model also imports native.dae_system.
+    tools = str(Path(source['boblib']) / 'Tools')
+    env = dict(os.environ, OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1',
+               PYTHONPATH=os.pathsep.join(filter(None, [tools, os.getenv('PYTHONPATH')])))
 
     def run(speed):
         output = directory / f'v{speed:g}'
