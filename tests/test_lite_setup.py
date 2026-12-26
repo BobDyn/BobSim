@@ -1,6 +1,9 @@
 """Coverage of the active vehicle to LiteDirect calibration boundary."""
 
+from collections import defaultdict
+import json
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -36,6 +39,39 @@ def test_unsupported_architecture_stops_before_reading_the_archive(monkeypatch):
         lite_setup.plan(Path("unused"), {})
 
 
+@pytest.mark.parametrize("folders", [["Tests"], ["Tools/lite"], ["Tests", "Tools/lite"]])
+def test_packager_follows_the_pinned_boblib_layout(tmp_path, monkeypatch, folders):
+    monkeypatch.setattr(lite_setup, "repo_root", lambda: tmp_path)
+    (tmp_path / "bobsim/analyses/envelope").mkdir(parents=True)
+    (tmp_path / "bobsim/analyses/envelope/lite_setup.py").write_text("")
+    for folder in folders:
+        source = tmp_path / "external/BobLib" / folder / "build_lite_direct_fmu.py"
+        source.parent.mkdir(parents=True)
+        source.write_text(f"raise RuntimeError('packager from {folder}')\n")
+    # The cache key follows the same file that the build imports.
+    report = dict(base_sha256="base", fields_sha256="fields")
+    before = lite_setup.setup_id(report)
+    source.write_text(source.read_text() + "# edited\n")
+    assert lite_setup.setup_id(report) != before
+
+    base = tmp_path / "driving"
+    base.mkdir()
+    (base / "build.json").write_text(json.dumps(dict(model_sha256="same")))
+    same = defaultdict(lambda: "same")
+    monkeypatch.setattr(lite_setup, "plan", lambda *_: ({}, report, dict(source_sha256=same, packaged_sha256=same)))
+    monkeypatch.setattr(lite_setup.cache, "digest", lambda _: "same")
+    monkeypatch.setattr(sys, "path", sys.path[:])
+    monkeypatch.delitem(sys.modules, "build_lite_direct_fmu", raising=False)
+    with pytest.raises(RuntimeError, match=f"packager from {folders[-1]}"):
+        lite_setup.build(base, {}, tmp_path / "output")
+
+
+def test_missing_packager_names_the_submodule(tmp_path, monkeypatch):
+    monkeypatch.setattr(lite_setup, "repo_root", lambda: tmp_path)
+    with pytest.raises(ValueError, match="make init"):
+        lite_setup.packager()
+
+
 def test_graphical_setup_job_refuses_changes_since_selection(tmp_path, monkeypatch):
     monkeypatch.setattr(compiled_studies.sys, "platform", "linux")
     base = tmp_path / "driver"
@@ -58,8 +94,6 @@ def test_graphical_setup_job_refuses_changes_since_selection(tmp_path, monkeypat
 
 
 def test_variant_selection_is_bound_to_saved_inputs(tmp_path, monkeypatch):
-    import json
-
     from app.server import studies
 
     monkeypatch.setattr(compiled_studies.sys, "platform", "linux")
