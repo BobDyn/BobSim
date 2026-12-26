@@ -6,9 +6,9 @@ import math
 from typing import Any
 
 import numpy as np
-from common.wishbone import CornerGeometry, CornerPointSet
+from bobsim.vehicle.wishbone import CornerGeometry, CornerPointSet
 
-from common.kinematic_curves import (
+from bobsim.vehicle.kinematic_curves import (
     DEFAULT_ROLL_DEG as DEFAULT_ROLL_DEG,
     DEFAULT_STEER_M as DEFAULT_STEER_M,
     DEFAULT_SWEEP_M as DEFAULT_SWEEP_M,

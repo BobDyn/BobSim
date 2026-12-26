@@ -5,7 +5,7 @@ import tarfile
 
 import pytest
 
-from common import dae_artifacts as dae, knc_catalog, model_bundles as bundles, native_artifacts as native
+from bobsim.build import dae_artifacts as dae, knc_catalog, model_bundles as bundles, native_artifacts as native
 
 
 def test_dae_identity_tracks_wrapper_bridge_and_compiler(monkeypatch, tmp_path):

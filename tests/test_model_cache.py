@@ -4,17 +4,17 @@ from pathlib import Path
 
 import pytest
 
-from common import model_cache as mc
+from bobsim.build import model_cache as mc
 
-EXE = "simulations/mbd/BuildBobLib/VehicleSim/BobLib.Experiments.Standards.VehicleSim"
-MOS = "simulations/response/mbd/build_vehicle_sim.mos"
+EXE = "bobsim/analyses/mbd/BuildBobLib/VehicleSim/BobLib.Experiments.Standards.VehicleSim"
+MOS = "bobsim/analyses/response/mbd/build_vehicle_sim.mos"
 
 
 @pytest.fixture
 def repo(tmp_path):
-    (tmp_path / "engines/boblib/BobLib/Chassis").mkdir(parents=True)
-    (tmp_path / "engines/boblib/BobLib/package.mo").write_text("package BobLib end BobLib;")
-    (tmp_path / "engines/boblib/BobLib/Chassis/Frame.mo").write_text("model Frame end Frame;")
+    (tmp_path / "external/BobLib/BobLib/Chassis").mkdir(parents=True)
+    (tmp_path / "external/BobLib/BobLib/package.mo").write_text("package BobLib end BobLib;")
+    (tmp_path / "external/BobLib/BobLib/Chassis/Frame.mo").write_text("model Frame end Frame;")
     (tmp_path / MOS).parent.mkdir(parents=True)
     (tmp_path / MOS).write_text("buildModel(...);")
     return tmp_path
@@ -36,7 +36,7 @@ class FakeOmc:
 
 def _build(repo, omc, profile="native", cache=Path(".cache/models"), keep=5):
     return mc.build(
-        repo, MOS, EXE, ["engines/boblib/BobLib"], cache, profile, keep,
+        repo, MOS, EXE, ["external/BobLib/BobLib"], cache, profile, keep,
         compile_fn=omc, version_fn=lambda: "OpenModelica 1.27.1",
     )
 
@@ -52,7 +52,7 @@ def test_any_boblib_change_rebuilds_not_just_the_experiment(repo):
     # The old mtime rule only watched VehicleSim.mo, package.mo, records and templates.
     omc = FakeOmc()
     _build(repo, omc)
-    (repo / "engines/boblib/BobLib/Chassis/Frame.mo").write_text("model Frame Real x; end Frame;")
+    (repo / "external/BobLib/BobLib/Chassis/Frame.mo").write_text("model Frame Real x; end Frame;")
     assert _build(repo, omc) == "built"
     assert omc.calls == 2
 
@@ -60,14 +60,14 @@ def test_any_boblib_change_rebuilds_not_just_the_experiment(repo):
 def test_touching_mtimes_without_content_change_does_not_rebuild(repo):
     omc = FakeOmc()
     _build(repo, omc)
-    for path in (repo / "engines").rglob("*.mo"):
+    for path in (repo / "external").rglob("*.mo"):
         os.utime(path, (1, 1))
     assert _build(repo, omc) == "fresh"
 
 
 def test_returning_to_an_earlier_source_state_restores_without_omc(repo):
     omc = FakeOmc()
-    frame = repo / "engines/boblib/BobLib/Chassis/Frame.mo"
+    frame = repo / "external/BobLib/BobLib/Chassis/Frame.mo"
     original = frame.read_text()
     _build(repo, omc)
     frame.write_text("model Frame Real y; end Frame;")
@@ -119,14 +119,14 @@ def test_cache_entry_without_init_xml_rebuilds(repo):
 
 
 def test_flags_and_omc_version_are_part_of_the_key(repo):
-    src = ["engines/boblib/BobLib", MOS]
+    src = ["external/BobLib/BobLib", MOS]
     base = mc.build_key(repo, src, "-O3", "1.27.1")
     assert base != mc.build_key(repo, src, "-O2", "1.27.1")
     assert base != mc.build_key(repo, src, "-O3", "1.28.0")
 
 
 def test_only_native_builds_depend_on_the_cpu(repo):
-    src = ["engines/boblib/BobLib"]
+    src = ["external/BobLib/BobLib"]
     a, b = {"cpu_model": "A"}, {"cpu_model": "B"}
     native = "-O3 -march=native -mtune=native"
     assert mc.build_key(repo, src, native, "v", a) != mc.build_key(repo, src, native, "v", b)
@@ -149,7 +149,7 @@ def test_portable_profile_builds_with_portable_flags(repo):
 
 def test_prune_keeps_the_newest_entries(repo):
     omc = FakeOmc()
-    frame = repo / "engines/boblib/BobLib/Chassis/Frame.mo"
+    frame = repo / "external/BobLib/BobLib/Chassis/Frame.mo"
     for i in range(4):
         frame.write_text(f"model Frame Real x{i}; end Frame;")
         _build(repo, omc, keep=2)
@@ -159,19 +159,19 @@ def test_prune_keeps_the_newest_entries(repo):
 
 def test_missing_submodule_is_a_clear_error(tmp_path):
     with pytest.raises(FileNotFoundError, match="submodule"):
-        mc.source_digest(tmp_path, ["engines/boblib/BobLib"])
+        mc.source_digest(tmp_path, ["external/BobLib/BobLib"])
 
 
 def test_git_and_pycache_are_ignored(repo):
-    src = ["engines/boblib/BobLib"]
+    src = ["external/BobLib/BobLib"]
     before = mc.source_digest(repo, src)
-    (repo / "engines/boblib/BobLib/__pycache__").mkdir()
-    (repo / "engines/boblib/BobLib/__pycache__/x.pyc").write_bytes(b"junk")
+    (repo / "external/BobLib/BobLib/__pycache__").mkdir()
+    (repo / "external/BobLib/BobLib/__pycache__/x.pyc").write_bytes(b"junk")
     assert mc.source_digest(repo, src) == before
 
 
 def test_the_operating_system_is_part_of_the_key(repo, monkeypatch):
-    src = ["engines/boblib/BobLib"]
+    src = ["external/BobLib/BobLib"]
     monkeypatch.setattr(mc.platform, "system", lambda: "Linux")
     linux = mc.build_key(repo, src, "-O3", "v")
     monkeypatch.setattr(mc.platform, "system", lambda: "Darwin")
@@ -213,7 +213,7 @@ def test_an_unreadable_compiler_still_gives_a_stable_toolchain(monkeypatch):
 
 def test_sources_edited_during_a_build_are_not_cached(repo):
     # Robert's repro: hash source A, the build reads source B, then A comes back.
-    frame = repo / "engines/boblib/BobLib/Chassis/Frame.mo"
+    frame = repo / "external/BobLib/BobLib/Chassis/Frame.mo"
     original = frame.read_text()
     omc = FakeOmc()
 
@@ -235,7 +235,7 @@ def test_sources_edited_during_a_build_are_not_cached(repo):
 
 def test_a_rejected_build_never_reads_as_fresh(repo):
     # The old stamp could name the state the sources moved to mid-build.
-    frame = repo / "engines/boblib/BobLib/Chassis/Frame.mo"
+    frame = repo / "external/BobLib/BobLib/Chassis/Frame.mo"
     original = frame.read_text()
     omc = FakeOmc()
     frame.write_text("model Frame Real b; end Frame;")
@@ -257,11 +257,11 @@ def test_a_staged_copy_outside_the_checkout_shares_the_submodule_key(repo, tmp_p
     # BOBSIM_OUT can put the staged BobLib outside the repo.
     staged = tmp_path_factory.mktemp("out") / "BuildBobLib/BobLib"
     staged.parent.mkdir(parents=True)
-    shutil.copytree(repo / "engines/boblib/BobLib", staged)
+    shutil.copytree(repo / "external/BobLib/BobLib", staged)
     args = ("-O3", "OpenModelica 1.27.1")
-    assert mc.build_key(repo, [str(staged), MOS], *args) == mc.build_key(repo, ["engines/boblib/BobLib", MOS], *args)
+    assert mc.build_key(repo, [str(staged), MOS], *args) == mc.build_key(repo, ["external/BobLib/BobLib", MOS], *args)
     (staged / "Chassis/Frame.mo").write_text("model Frame Real c; end Frame;")
-    assert mc.build_key(repo, [str(staged), MOS], *args) != mc.build_key(repo, ["engines/boblib/BobLib", MOS], *args)
+    assert mc.build_key(repo, [str(staged), MOS], *args) != mc.build_key(repo, ["external/BobLib/BobLib", MOS], *args)
 
 
 def test_cli_reports_a_mid_build_edit_as_an_error(repo, monkeypatch, capsys):

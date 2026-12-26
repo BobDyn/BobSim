@@ -1,9 +1,9 @@
 """Durable study metrics preserve conditions, source meaning and unavailable data."""
 import json
 
-from app import study_metrics
-from common.reporting.metrics import Metrics, SCHEMA
-from common.reporting.metric_extractors import recorded_metrics, ggv_metrics, native_ymd_metrics
+from bobsim.studies import study_metrics
+from bobsim.reporting.metrics import Metrics, SCHEMA
+from bobsim.reporting.metric_extractors import recorded_metrics, ggv_metrics, native_ymd_metrics
 
 
 def test_record_identity_conditions_and_strict_json():
@@ -103,7 +103,7 @@ def test_catalog_preserves_native_units_and_records_front_left_reference():
 def test_native_completion_saves_recovered_coordinates(tmp_path, monkeypatch):
     import hashlib
     from types import SimpleNamespace
-    from app import operating_points as op
+    from app.server import operating_points as op
     monkeypatch.setattr(op, 'root', lambda: tmp_path / 'runs')
     monkeypatch.setattr(op, '_LIVE', {})
     monkeypatch.setattr(op, '_POOL', SimpleNamespace(submit=lambda work: work()))

@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from simulations.envelope.ymd.surface import lateral_moment_limits, save_limit_surface
-from simulations.envelope.ymd.ymd_generation import YMDResult, YMDSpeedSweepResult, summarize_ymd_speed_sweep
+from bobsim.analyses.ymd.surface import lateral_moment_limits, save_limit_surface
+from bobsim.analyses.ymd.ymd_generation import YMDResult, YMDSpeedSweepResult, summarize_ymd_speed_sweep
 
 
 def test_surface_bounds_and_rejected_gap():

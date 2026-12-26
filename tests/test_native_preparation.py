@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from app import actions, native_preparation as preparation
-from app.jobs import JobStore
+from app.server import actions, native_preparation as preparation
+from app.server.jobs import JobStore
 
 
 @pytest.fixture
@@ -62,7 +62,7 @@ def test_missing_binary_requires_compiler_but_cached_execution_does_not(monkeypa
     assert preparation.unavailable_reason({}, 'run-ramp-steer', True) == ''
     assert 'OpenModelica' in preparation.unavailable_reason({}, 'run-ramp-steer', False)
     monkeypatch.setattr(preparation, 'missing', lambda *args: [])
-    from simulations.response.native import maneuver as native_response
+    from bobsim.analyses.maneuver import native as native_response
     monkeypatch.setattr(native_response, 'unavailable_reason', lambda vehicle: '')
     assert preparation.unavailable_reason({}, 'run-ramp-steer', False) == ''
 
@@ -92,13 +92,13 @@ def test_individual_run_prepares_selected_vehicle_before_execution(monkeypatch, 
     monkeypatch.setattr(preparation, 'prepare', lambda vehicle, action, job:
                         observed.append(('prepare', vehicle['mass'], action, job)))
     monkeypatch.setattr(actions, '_run_subprocess_action', lambda *args: observed.append(('run',)) or 0)
-    from app.contracts import ActionSpec
+    from app.server.contracts import ActionSpec
     assert actions._run_action_process(ActionSpec('run-ramp-steer', 'Ramp', ('python',)), job_id) == 0
     assert observed == [('prepare', 321, 'run-ramp-steer', job_id), ('run',)]
 
 
 def test_invalid_raw_vehicle_shape_is_rejected_before_writing(monkeypatch, tmp_path):
-    from app import data_services
+    from app.server import data_services
     path = tmp_path / 'vehicle.yml'
     path.write_text('mass: 300\n')
     monkeypatch.setattr(data_services, '_config_spec', lambda _: None)

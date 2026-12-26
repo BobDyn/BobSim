@@ -6,12 +6,12 @@ import numpy as np
 import pytest
 import yaml
 
-from common import vehicle_io
-from common.damper_curves import DAMPER_CORNERS, resolve_damper_curve, vehicle_damper_provenance
-from common.damper_curves import write_runtime_damper_file
-from common.damper_curves import resolve_axle_damper_curves
-from common.plotting.plot_engine import PlotEngine
-from simulations.response.mbd.transient.transient_eval_sim import TransientEvalSim
+from bobsim.vehicle import vehicle_io
+from bobsim.vehicle.damper_curves import DAMPER_CORNERS, resolve_damper_curve, vehicle_damper_provenance
+from bobsim.vehicle.damper_curves import write_runtime_damper_file
+from bobsim.vehicle.damper_curves import resolve_axle_damper_curves
+from bobsim.plotting.plot_engine import PlotEngine
+from bobsim.analyses.response.mbd.transient.transient_eval_sim import TransientEvalSim
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _report_sim(tmp_path):
     config = vehicle_io.load_yaml(
-        ROOT / 'simulations/response/mbd/transient/transient_eval_config.yml'
+        ROOT / 'bobsim/analyses/response/mbd/transient/transient_eval_config.yml'
     )
     config['report']['output_path'] = str(tmp_path / 'transient.pdf')
     sim = TransientEvalSim.__new__(TransientEvalSim)

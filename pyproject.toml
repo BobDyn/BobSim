@@ -1,5 +1,5 @@
 # Dependencies are locked in uv.lock. Change them with `uv add` / `uv lock`,
-# never by hand-editing the lock. See docs/workflows.md.
+# never by hand-editing the lock. See bobsim/workflows.md.
 [project]
 name = "bobsim"
 version = "0.0.0"
@@ -41,20 +41,13 @@ package = false
 [tool.mypy]
 explicit_package_bases = true
 ignore_missing_imports = true
-files = [
-    "common",
-    "visualization",
-    "simulations",
-    "optimization",
-    "app",
-    "tests",
-]
+files = ["bobsim", "app", "tests"]
 
 exclude = '''
 (^|/)[Bb]uild/
 |(^|/)__pycache__/
 |(^|/)\.venv/
-|(^|/)engines/boblib/
+|(^|/)external/BobLib/
 '''
 
 [[tool.mypy.overrides]]

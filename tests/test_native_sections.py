@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from simulations.envelope.native import sections
+from bobsim.interfaces.equations import sections
 
 
 def sample(side, step=0.5, n=2):
@@ -83,7 +83,7 @@ def test_stationary_point_has_correct_curvature_at_fixed_ay(direction):
     import numpy as np
     from scipy.sparse import csc_matrix
 
-    from simulations.envelope.native.section_worker import audit
+    from bobsim.interfaces.equations.section_worker import audit
 
     class Parabola:
         gauge = 0
@@ -113,7 +113,7 @@ def test_stationary_point_has_correct_curvature_at_fixed_ay(direction):
 ])
 def test_section_cli_rejects_invalid_or_truncated_lap_inputs(monkeypatch, args):
     import sys
-    from simulations.envelope.native import __main__ as cli
+    from bobsim.interfaces.equations import __main__ as cli
 
     monkeypatch.delenv("BOBSIM_VEHICLE", raising=False)
     monkeypatch.setattr(sys, "argv", ["native", args[0], "test", "--speeds", "10", "15", *args[1:]])
@@ -126,7 +126,7 @@ def test_adjacent_peak_rechecks_the_requested_direction(monkeypatch):
     import numpy as np
 
     monkeypatch.syspath_prepend(str(sections.WORKER.parent))
-    from simulations.envelope.native import ray_retry
+    from bobsim.interfaces.equations import ray_retry
 
     solved = []
 

@@ -10,13 +10,13 @@ from threading import Barrier
 
 import pytest
 
-from app import app
-from common import native_artifacts as native
+from app.server import app
+from bobsim.build import native_artifacts as native
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='Navigation checks require Node.js')
 def test_vehicle_navigation_keeps_identity_and_edits():
-    subprocess.run(['node', 'tests/app_vehicle_navigation.cjs'],
+    subprocess.run(['node', 'app/tests/app_vehicle_navigation.cjs'],
                    cwd=Path(__file__).resolve().parents[1], check=True)
 
 

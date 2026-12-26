@@ -11,7 +11,7 @@ description: Review and refresh the BobSim regression baseline after an intentio
 2. Run `make regression-baseline` with OpenModelica. For manual reruns set
    `BOBSIM_SEED_CONFIGS=1` so the studies read the committed configuration.
 3. Review the regenerated metrics CSVs and PDF reports under
-   `simulations/mbd/results/`. Investigate unexpected movement, failed setup
+   `bobsim/analyses/mbd/results/`. Investigate unexpected movement, failed setup
    checks and convergence changes before updating any values.
 4. Update `tests/regression_baselines/default_vehicle_standard.yml` from
    reviewed reports. Keep discrete values exact, static checks tight and

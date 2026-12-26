@@ -1,1 +1,1 @@
-frontend/build-container.sh text eol=lf
+app/ui/build-container.sh text eol=lf

@@ -2,8 +2,8 @@ from pathlib import Path
 
 import yaml
 
-from app import data_services
-from app.registry import build_workflows
+from app.server import data_services
+from app.server.registry import build_workflows
 
 
 def test_model_selection_is_captured_before_config_changes(tmp_path: Path, monkeypatch) -> None:

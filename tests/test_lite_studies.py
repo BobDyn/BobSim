@@ -8,7 +8,7 @@ from zipfile import ZipFile
 import numpy as np
 import pytest
 
-from simulations.envelope.native import lite, parity, scalar_runtime
+from bobsim.interfaces.equations import lite, parity, scalar_runtime
 
 
 def test_body_rates_and_velocity_chain_rule():
@@ -149,7 +149,7 @@ def test_yaw_solution_includes_reaction_and_yaw_rate(field):
 def test_cli_publishes_only_passing_fmu_runs(tmp_path, monkeypatch, mismatch):
     import sys
 
-    from simulations.envelope.native import __main__ as cli
+    from bobsim.interfaces.equations import __main__ as cli
 
     archive = tmp_path / "car.fmu"
     archive.write_bytes(b"fixture")
@@ -210,7 +210,7 @@ def test_cli_publishes_only_passing_fmu_runs(tmp_path, monkeypatch, mismatch):
 
 def test_reuse_needs_matching_comparison_and_domain(tmp_path):
     from argparse import Namespace
-    from simulations.envelope.native import qualification as q
+    from bobsim.interfaces.equations import qualification as q
 
     def settings(**overrides):
         return Namespace(**(dict(study="ggv", speeds=[10, 15, 30], directions=8, ay_max=None) | overrides))
@@ -248,7 +248,7 @@ def test_reuse_needs_matching_comparison_and_domain(tmp_path):
 
 def test_fixed_ay_qualification_can_change_resolution_but_not_extend_the_domain():
     from argparse import Namespace
-    from simulations.envelope.native import qualification as q
+    from bobsim.interfaces.equations import qualification as q
 
     args = Namespace(speeds=[15.0], study="ggv", ay_max=12.0, ay_points=321)
     verified = q.domain(args)
@@ -259,7 +259,7 @@ def test_fixed_ay_qualification_can_change_resolution_but_not_extend_the_domain(
 
 
 def test_wide_front_is_separate_and_checked(tmp_path, monkeypatch):
-    from simulations.envelope.native import actuation, cache
+    from bobsim.interfaces.equations import actuation, cache
 
     package = tmp_path / "lite"
     (package / "_build").mkdir(parents=True)

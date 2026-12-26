@@ -6,12 +6,12 @@ description: Import Lotus SHARK suspension geometry into vehicle.yml or investig
 # SHARK suspension import
 
 Each SHARK file describes one corner in millimetres. Confirm the axle and
-[coordinate conventions](../../../docs/conventions.md) before importing.
+[coordinate conventions](../../../bobsim/vehicle/README.md) before importing.
 Run from the repository root in the BobSim environment. Replace the example
 filenames and use a fresh variant directory.
 
 ```bash
-python -m common.shark_import front.shk -o variant/vehicle.yml --name "Test car"
+python -m bobsim.vehicle.shark_import front.shk -o variant/vehicle.yml --name "Test car"
 ```
 
 Check the frame and vertical datum in the report and `vehicle.datum.json`.
@@ -22,7 +22,7 @@ For the second axle, merge into the variant and compare the datum against
 the original vehicle. Comparing the variant to itself can hide an offset.
 
 ```bash
-python -m common.shark_import rear.shk -o variant/vehicle.yml \
+python -m bobsim.vehicle.shark_import rear.shk -o variant/vehicle.yml \
   --baseline variant/vehicle.yml --datum-baseline vehicle.yml
 make shark-overlay SHARK=variant/vehicle.yml
 make shark-overlay SHARK=front.shk ARGS="--four-post"

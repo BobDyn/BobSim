@@ -6,8 +6,8 @@ import os
 import pytest
 import yaml
 
-from simulations.response.native.travel import point_frames, travel_payload
-from common.native_artifacts import ROOT
+from bobsim.interfaces.native.travel import point_frames, travel_payload
+from bobsim.build.native_artifacts import ROOT
 
 
 @pytest.mark.parametrize("pose", [None, {}, {"heave_mm": math.nan, "roll_deg": 0, "steer_deg": 0},
@@ -62,7 +62,7 @@ def test_travel_editor_request_lifecycle():
     node = shutil.which("node")
     if not node:
         pytest.skip("Node is required for editor behavior checks")
-    subprocess.run([node, "tests/app_travel.cjs"], cwd=ROOT, check=True, timeout=20)
+    subprocess.run([node, "app/tests/app_travel.cjs"], cwd=ROOT, check=True, timeout=20)
 
 
 @pytest.mark.skipif(os.environ.get("BOBSIM_NATIVE_INTEGRATION") != "1", reason="Requires cached native binaries")

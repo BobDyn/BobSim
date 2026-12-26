@@ -19,9 +19,9 @@ import numpy as np
 import pytest
 import yaml
 
-from visualization import demo
+from bobsim.visualization import demo
 
-TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "visualization" / "visual_templates"
+TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "bobsim/visualization/visual_templates"
 
 
 def _referenced_signals(cfg: dict[str, Any]) -> set[str]:
@@ -111,7 +111,7 @@ def test_desktop_bundle_keeps_the_rendering_stacks_out() -> None:
     nothing pulls it in today, which is precisely when a stray import would go
     unnoticed until someone downloaded a 120 MB executable.
     """
-    from common.deploy.deploy import EXCLUDED_MODULES
+    from app.desktop.deploy import EXCLUDED_MODULES
 
     for heavy in ("PyQt5", "PyQt6", "PySide2", "PySide6", "pyvista", "pyvistaqt", "vtk"):
         assert heavy in EXCLUDED_MODULES, f"{heavy} must stay out of the app bundle"

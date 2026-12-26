@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from common import config_io
-from app import app, actions
-from app.jobs import JobStore
+from bobsim.studies import config_io
+from app.server import app, actions
+from app.server.jobs import JobStore
 
 
 @pytest.fixture
@@ -131,7 +131,7 @@ def test_named_simulation_run_metadata_survives_edits_and_removal(archive_worksp
 
 
 def test_start_named_simulation_loads_its_config_under_job_lock(archive_workspace, monkeypatch):
-    from app import execution
+    from app.server import execution
 
     _, active = archive_workspace
     simulation = app.simulation_workspace('create', {'workflow_id': 'study'})['simulation']
@@ -184,7 +184,7 @@ def test_visualizations_belong_to_the_parent_simulation_and_keep_the_run(archive
 
 
 def test_replay_visualization_requires_an_existing_capture(archive_workspace, monkeypatch):
-    from app import visual
+    from app.server import visual
 
     parent = app.simulation_workspace("create", {"workflow_id": "study"})["simulation"]
     with pytest.raises(ValueError, match="available captured scene"):
@@ -208,7 +208,7 @@ def test_replay_visualization_requires_an_existing_capture(archive_workspace, mo
 
 
 def test_saved_replay_cannot_be_attached_to_a_different_simulation(archive_workspace, monkeypatch):
-    from app import visual
+    from app.server import visual
 
     parent = app.simulation_workspace("create", {"workflow_id": "study"})["simulation"]
     monkeypatch.setattr(visual, "available_runs", lambda root: [{
@@ -222,7 +222,7 @@ def test_saved_replay_cannot_be_attached_to_a_different_simulation(archive_works
 
 @pytest.mark.parametrize("kind", ["report", "signals", "replay"])
 def test_analysis_views_follow_latest_results_without_a_source(archive_workspace, monkeypatch, kind):
-    from app import visual
+    from app.server import visual
 
     parent = app.simulation_workspace("create", {"workflow_id": "study"})["simulation"]
     captures = []
@@ -248,8 +248,8 @@ def test_analysis_views_follow_latest_results_without_a_source(archive_workspace
 @pytest.fixture
 def linked_ggv_workspace(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from app import data_services
-    from common import powertrain
+    from app.server import data_services
+    from bobsim.vehicle import powertrain
     import hashlib
     import json
 
@@ -263,7 +263,7 @@ def linked_ggv_workspace(tmp_path, monkeypatch):
     monkeypatch.setattr(powertrain, 'project_powertrain_limits',
                         lambda *args, **kwargs: SimpleNamespace(peak_power_w=80000.))
     (tmp_path / 'vehicle.yml').write_text('vehicle: {name: Linked}\nrear: {wheel: {radius_m: 0.2}}\n')
-    ggv_path = 'simulations/envelope/ggv/ggv_config.yml'
+    ggv_path = 'bobsim/analyses/ggv/ggv_config.yml'
     (tmp_path / ggv_path).parent.mkdir(parents=True)
     (tmp_path / ggv_path).write_text(yaml.safe_dump({
         'vehicle_template': '../../../vehicle.yml', 'engine': 'BobLib.LiteDirect', 'base': 'auto',
@@ -325,7 +325,7 @@ def test_linked_ggv_requires_a_saved_compatible_result(linked_ggv_workspace):
     ('settings', 'settings changed'), ('physics', 'current vehicle'),
 ])
 def test_linked_ggv_rejects_stale_or_incompatible_inputs(linked_ggv_workspace, monkeypatch, change, message):
-    from app import data_services
+    from app.server import data_services
     root, source, lap, archive = linked_ggv_workspace
     archive()
     if change == 'physics':
@@ -333,7 +333,7 @@ def test_linked_ggv_rejects_stale_or_incompatible_inputs(linked_ggv_workspace, m
     else:
         owner = source if change == 'settings' else lap
         app.simulation_workspace('load', {'id': owner['id']})
-        path = root / ('simulations/envelope/ggv/ggv_config.yml' if change == 'settings' else 'lap.yml')
+        path = root / ('bobsim/analyses/ggv/ggv_config.yml' if change == 'settings' else 'lap.yml')
         data = yaml.safe_load(path.read_text())
         if change == 'settings':
             data['generation']['directions'] = 16
@@ -354,7 +354,7 @@ def test_ggv_connection_rejects_non_ggv_source(linked_ggv_workspace):
 def test_linked_lap_inherits_source_fidelity(linked_ggv_workspace):
     root, source, lap, archive = linked_ggv_workspace
     app.simulation_workspace('load', {'id': source['id']})
-    source_path = root / 'simulations/envelope/ggv/ggv_config.yml'
+    source_path = root / 'bobsim/analyses/ggv/ggv_config.yml'
     config = yaml.safe_load(source_path.read_text())
     config['generation']['directions'] = 12
     source_path.write_text(yaml.safe_dump(config))
@@ -560,7 +560,7 @@ def test_existing_simulations_infer_groups_and_empty_group_survives_delete(archi
 def test_existing_analysis_group_mapping(archive_workspace, workflow, group):
     import json
 
-    from app import data_services
+    from app.server import data_services
 
     root, _ = archive_workspace
     app.simulation_workspace()
@@ -601,7 +601,7 @@ def test_signal_explorer_names_and_single_animation(archive_workspace):
 def test_existing_result_view_names(archive_workspace):
     import json
 
-    from app import data_services
+    from app.server import data_services
 
     app.simulation_workspace()
     workspace = data_services._vehicle_workspace_dir('original')
@@ -618,12 +618,12 @@ def test_existing_result_view_names(archive_workspace):
 
 
 def test_archive_retains_job_start_tires_after_library_changes(archive_workspace):
-    from visualization.from_results import axle_friction
-    from common.vehicle_io import load_yaml, vehicle_yaml_path, tire_templates_root, tire_template_name
+    from bobsim.visualization.from_results import axle_friction
+    from bobsim.vehicle.vehicle_io import load_yaml, vehicle_yaml_path, tire_templates_root, tire_template_name
 
     root, _ = archive_workspace
     vehicle = load_yaml(vehicle_yaml_path())
-    tires = root / 'common/tire_templates'
+    tires = root / 'bobsim/vehicle/tires'
     tires.mkdir(parents=True)
     for axle in ('front', 'rear'):
         name = tire_template_name(vehicle, vehicle[axle])
@@ -664,7 +664,7 @@ def test_maneuver_is_modelica_only_without_reinterpreting_saved_angles(archive_w
 
     # Existing saved reduced results stay readable, but cannot silently acquire
     # Modelica's handwheel-angle interpretation or start a reduced response run.
-    from app import data_services
+    from app.server import data_services
     path = data_services._vehicle_workspace_dir('original') / 'simulations.json'
     items = json.loads(path.read_text())
     items.append({**items[0], 'id': 'legacy', 'workflow_id': 'maneuver'})
@@ -698,7 +698,7 @@ def test_linked_lap_power_belongs_to_archived_ggv(linked_ggv_workspace):
 
 
 def test_qss_setup_has_no_independent_vehicle_or_envelope_settings():
-    from app.registry import BASE_CONFIG_SPECS
+    from app.server.registry import BASE_CONFIG_SPECS
 
     assert BASE_CONFIG_SPECS['lap-qss'].fields == ()
     assert any(field.path == ('event', 'drive_power_limit_w')
@@ -709,7 +709,7 @@ def test_qss_setup_has_no_independent_vehicle_or_envelope_settings():
     (None, 'Stale'), ({'model_dof': 3, 'power_limit_w': 80000.}, 'Incompatible'),
 ])
 def test_linked_ggv_requires_recorded_parameters(linked_ggv_workspace, monkeypatch, parameters, status):
-    from app import data_services
+    from app.server import data_services
 
     _, source, lap, archive = linked_ggv_workspace
     saved = archive()
@@ -722,7 +722,7 @@ def test_linked_ggv_requires_recorded_parameters(linked_ggv_workspace, monkeypat
 
 def test_workspace_order_moves_only_siblings_and_preserves_configs(archive_workspace):
     import json
-    from app import data_services
+    from app.server import data_services
     root, active = archive_workspace
     created = [app.simulation_workspace("create", {"workflow_id": "study", "name": name})["simulation"]
                for name in ("A", "B", "C")]
@@ -769,7 +769,7 @@ def test_workspace_analysis_group_order_is_persistent(archive_workspace):
 
 
 def test_native_capture_never_replaces_a_newer_runs_animation(archive_workspace, monkeypatch):
-    from app import visual
+    from app.server import visual
 
     parent = app.simulation_workspace("create", {"workflow_id": "study"})["simulation"]
     captures = []
@@ -802,7 +802,7 @@ def test_output_defaults_follow_backend(archive_workspace, monkeypatch, engine, 
 
 def test_python_output_migration_replaces_replay_and_keeps_custom_explorer(archive_workspace):
     import json
-    from app import data_services
+    from app.server import data_services
     parent = app.simulation_workspace("create", {"workflow_id": "study"})["simulation"]
     path = data_services._vehicle_workspace_dir(data_services._active_vehicle_workspace_key()) / "simulations.json"
     entries = json.loads(path.read_text())
@@ -820,7 +820,7 @@ def test_python_output_migration_replaces_replay_and_keeps_custom_explorer(archi
 def test_modelica_archive_automatically_captures_and_preserves_failed_visualization(
         archive_workspace, monkeypatch, error_type):
     from dataclasses import replace
-    from visualization import saved_modelica
+    from bobsim.visualization import saved_modelica
     monkeypatch.setattr(app, "WORKFLOWS", (replace(app.WORKFLOWS[0], engine="BobLib"),))
     seen = []
     def capture(directory, *, root):
@@ -836,7 +836,7 @@ def test_modelica_archive_automatically_captures_and_preserves_failed_visualizat
 
 def test_explicit_batch_results_never_fall_back_to_workspace(linked_ggv_workspace):
     import json
-    from app import data_services as data
+    from app.server import data_services as data
     _, _, lap, archive = linked_ggv_workspace
     saved = archive()
     items = json.loads((data._vehicle_workspace_dir() / 'simulations.json').read_text())

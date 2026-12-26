@@ -12,8 +12,8 @@ architecture:
   rear_brakes: Outboard
 
 paths:
-  boblib: engines/boblib/BobLib
-  tire_templates: common/tire_templates
+  boblib: external/BobLib/BobLib
+  tire_templates: bobsim/vehicle/tires
 
 sprung_mass:
   mass_kg: 160.64

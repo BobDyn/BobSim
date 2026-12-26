@@ -9,7 +9,7 @@ import pytest
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Mesh check requires Node.js")
 def test_cylinder_faces_point_outward():
-    source = Path(__file__).resolve().parents[1] / "app/static/visual.js"
+    source = Path(__file__).resolve().parents[1] / "app/ui/static/visual.js"
     subprocess.run(
         ["node", "-e", r"""
 const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
@@ -37,7 +37,7 @@ assert(counts[0]>0 && counts[0]===counts[2] && counts[1]===2*counts[0]);
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Axis check requires Node.js")
 def test_world_axes_follow_camera_orientation_only():
-    source = Path(__file__).resolve().parents[1] / "app/static/visual.js"
+    source = Path(__file__).resolve().parents[1] / "app/ui/static/visual.js"
     subprocess.run(
         ["node", "-e", r"""
 const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
@@ -59,7 +59,7 @@ assert.deepEqual(side.map(a=>[a.x,a.y]), [[-1,0],[0,0],[0,1]]);
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Link check requires Node.js")
 def test_link_filter_keeps_bars_and_3dof_axle_frame():
-    source = Path(__file__).resolve().parents[1] / "app/static/visual.js"
+    source = Path(__file__).resolve().parents[1] / "app/ui/static/visual.js"
     subprocess.run(
         ["node", "-e", r"""
 const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');

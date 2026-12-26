@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import yaml
 
-from simulations.response.mbd.four_post import four_post_eval_sim as four_post_eval
+from bobsim.analyses.four_post import four_post_eval_sim as four_post_eval
 from tests.reference_hardpoints import (
     KINEMATIC_CURVE_META,
     HardpointSweep,
@@ -928,9 +928,9 @@ def test_four_post_lltd_uses_spring_roll_stiffness_when_arb_is_absent(
 def test_kinematic_heave_gains_match_four_post_eval_metrics() -> None:
     name = "four_post_eval_report_metrics.csv"
     results_dir = os.environ.get("BOBSIM_REGRESSION_RESULTS_DIR")
-    metrics_path = ROOT / (results_dir or "simulations/mbd/generated_results") / name
+    metrics_path = ROOT / (results_dir or "bobsim/analyses/mbd/generated_results") / name
     if not results_dir and not metrics_path.is_file():
-        metrics_path = ROOT / "simulations/mbd/results" / name
+        metrics_path = ROOT / "bobsim/analyses/mbd/results" / name
     if not metrics_path.is_file():
         pytest.skip("FourPostEval metrics artifact is not available")
 
@@ -1269,7 +1269,7 @@ def test_four_post_anti_outputs_state_their_force_path(
 
 
 def test_four_post_metrics_csv_carries_a_status_column(tmp_path: Path) -> None:
-    from common.metrics_csv import read_metric_status, read_metrics
+    from bobsim.results.metrics_csv import read_metric_status, read_metrics
 
     path = four_post_eval.write_metrics_csv(
         {"a": 1.0, "b": 2.0, "c": float("nan"), "d": True},

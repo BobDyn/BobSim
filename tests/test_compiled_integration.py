@@ -21,7 +21,7 @@ def test_qualified_setup_without_legacy_engines(tmp_path, kind, options):
     guard = tmp_path / "sitecustomize.py"
     guard.write_text("import sys\nsys.modules['engines.dynpy'] = sys.modules['engines.kinpy'] = None\n")
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(tmp_path), os.getenv("PYTHONPATH", "")]))
-    command = [sys.executable, "-m", "app.lite_setup", "--base", env["BOBSIM_TEST_LITE_BASE"],
+    command = [sys.executable, "-m", "app.server.lite_setup", "--base", env["BOBSIM_TEST_LITE_BASE"],
                "--cache", str(directory), "--study", kind, "--out", str(directory),
                "--validation", "qualified", "--workers", "2", *options]
 
@@ -45,12 +45,12 @@ def test_qualified_setup_without_legacy_engines(tmp_path, kind, options):
 def test_linked_study_without_legacy_engines(tmp_path):
     """Exercise a real library batch without writing the development checkout's inputs."""
     import shutil
-    from app.runtime import APP_SEED_RUNTIME_PATHS
+    from app.server.runtime import APP_SEED_RUNTIME_PATHS
 
     source = Path(__file__).resolve().parents[1]
     for name in APP_SEED_RUNTIME_PATHS:
         original = source / name
-        if name.startswith("engines/") or not original.exists():
+        if name.startswith("external/") or not original.exists():
             continue
         target = tmp_path / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -58,8 +58,8 @@ def test_linked_study_without_legacy_engines(tmp_path):
             shutil.copytree(original, target)
         else:
             shutil.copyfile(original, target)
-    (tmp_path / "engines").mkdir()
-    (tmp_path / "engines/boblib").symlink_to(source / "engines/boblib", target_is_directory=True)
+    (tmp_path / "external").mkdir()
+    (tmp_path / "external/BobLib").symlink_to(source / "external/BobLib", target_is_directory=True)
     (tmp_path / "sitecustomize.py").write_text(
         "import sys\nsys.modules['engines.dynpy'] = sys.modules['engines.kinpy'] = None\n")
     env = dict(os.environ, BOBSIM_RUN_ROOT=str(tmp_path), BOBSIM_LITE_BUILDS=os.environ["BOBSIM_TEST_LITE_BASE"],
@@ -73,7 +73,7 @@ def test_linked_study_without_legacy_engines(tmp_path):
 
 def _linked_batch():
     import time
-    from app import app, studies
+    from app.server import app, studies
 
     root = Path.cwd()
     assert root == Path(os.environ["BOBSIM_RUN_ROOT"]) and root != app.PACKAGE_ROOT
@@ -105,7 +105,7 @@ def _linked_batch():
         if workflow != "racing-line":
             assert run["model"]["engine"] == "BobLib.LiteDirect"
             assert files[workflow]["Report"].read_bytes().startswith(b"%PDF")
-    from simulations.envelope.vehicle_review.vehicle_review_sim import _summarize_ggv, _summarize_ymd
+    from bobsim.analyses.envelope.vehicle_review.vehicle_review_sim import _summarize_ggv, _summarize_ymd
     review = _summarize_ymd(files["ymd"]["Raw CSV"], {})
     assert review["speed_center_mps"] == 15 and review["max_abs_mz_nm"] > 0
     assert _summarize_ggv(files["ggv"]["Raw CSV"], ())["speed_min_mps"] == 6
@@ -113,7 +113,8 @@ def _linked_batch():
     summary = json.loads(files["lap-qss"]["Summary"].read_bytes())
     assert summary["qss_converged"] and summary["line_mode"] == "linked"
     assert summary["engine"] == "BobLib.LiteDirect" and summary["model_dof"] is None
-    from app import report_editor, study_results
+    from app.server import report_editor
+    from bobsim.studies import study_results
     for case in batch["cases"]:
         run = case["result"]
         if run["simulation"]["workflow_id"] in ("ggv", "ymd"):
@@ -121,7 +122,7 @@ def _linked_batch():
             assert plots["plots"] and series["series"]
             assert study_results.collect(run, studies.data._safe_repo_path)["views"]
     print(summary["optimized_qss_lap_time_s"], batch["duration_s"])
-    from app.ymd_view import speed_slices
+    from app.server.ymd_view import speed_slices
     assert speed_slices(files["ymd"]["Raw CSV"])["slices"][0]["speed"] == 15
 
 

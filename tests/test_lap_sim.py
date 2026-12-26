@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import yaml
 
-from simulations.lap.core import (
+from bobsim.analyses.lap.core import (
     GGVMap,
     TrackCorridor,
     optimize_racing_line,
@@ -79,7 +79,7 @@ def test_ggv_keeps_missing_speed_slices(mode):
 
 @pytest.mark.parametrize("mode", ["drive", "brake"])
 def test_cached_ggv_matches_full_slice_interpolation(mode):
-    from simulations.lap.core.qss import _directional_slice, _slice_lateral_limit
+    from bobsim.analyses.lap.core.qss import _directional_slice, _slice_lateral_limit
 
     rng = np.random.default_rng(17)
     ay = np.arange(-6., 7.)
@@ -144,7 +144,7 @@ def test_track_corridor_builds_closed_clearance_constrained_line(
 
 def test_synthetic_endurance_reference_has_mixed_curvature() -> None:
     corridor = TrackCorridor.from_csv(
-        "simulations/lap/tracks/endurance_reference.csv"
+        "bobsim/tracks/endurance_reference.csv"
     )
     line = corridor.line_from_offsets(np.zeros(corridor.gate_count), sample_step_m=1.0)
 
@@ -157,7 +157,7 @@ def test_synthetic_endurance_reference_has_mixed_curvature() -> None:
 
 def test_michigan_2019_endurance_reference_has_full_course_scale() -> None:
     corridor = TrackCorridor.from_csv(
-        "simulations/lap/tracks/endurance_michigan_2019.csv"
+        "bobsim/tracks/endurance_michigan_2019.csv"
     )
     points = corridor.center_points_m
     closed = np.vstack((points, points[0]))
@@ -239,8 +239,8 @@ def test_minimum_time_line_keeps_best_qss_candidate(
 
 
 def test_lap_time_runner_writes_its_checkout_results_under_the_output_env(tmp_path, monkeypatch) -> None:
-    from simulations.lap import lap_time_eval_sim as runner
-    from common.vehicle_io import OUTPUT_ENV, repo_root
+    from bobsim.analyses.lap import lap_time_eval_sim as runner
+    from bobsim.vehicle.vehicle_io import OUTPUT_ENV, repo_root
 
     def prepared(path, **kwargs):
         return GGVMap.from_csv(path), path, {"status": "linked"}
@@ -253,9 +253,9 @@ def test_lap_time_runner_writes_its_checkout_results_under_the_output_env(tmp_pa
         for speed in (2.0, 15.0, 30.0):
             for ay, accel, brake in ((-8.0, 0.0, 0.0), (0.0, 4.0, -8.0), (8.0, 0.0, 0.0)):
                 writer.writerow((speed, ay, accel, brake))
-    # The checked-in config writes to simulations/lap/results. A unique child
+    # The checked-in config writes to bobsim/analyses/lap/results. A unique child
     # keeps a failure from mixing with real results.
-    relative = f"simulations/lap/results/{tmp_path.name}"
+    relative = f"bobsim/analyses/lap/results/{tmp_path.name}"
     config_path = tmp_path / "lap.yml"
     config_path.write_text(
         yaml.safe_dump(
@@ -265,7 +265,7 @@ def test_lap_time_runner_writes_its_checkout_results_under_the_output_env(tmp_pa
                 "engine": "BobLib.LiteDirect",
                 "event": {"name": "endurance"},
                 "track": {
-                    "boundary_csv": "simulations/lap/tracks/endurance_reference.csv",
+                    "boundary_csv": "bobsim/tracks/endurance_reference.csv",
                     "vehicle_width_m": 1.35,
                     "safety_margin_m": 0.15,
                     "sample_step_m": 2.0,

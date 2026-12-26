@@ -1,8 +1,8 @@
 """Require a completed Modelica settling hold before accepting a steady point."""
 import pytest
 
-from simulations.response.mbd._modelica_runner import ModelicaRunner
-from simulations.response.mbd.steady_state.steady_state_eval_sim import SteadyStateEvalSim
+from bobsim.analyses.response.mbd._modelica_runner import ModelicaRunner
+from bobsim.analyses.response.mbd.steady_state.steady_state_eval_sim import SteadyStateEvalSim
 
 
 ACCEPTED = "Reached closed-loop steady-state lateral-acceleration target"

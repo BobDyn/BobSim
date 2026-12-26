@@ -6,9 +6,9 @@ import importlib.util
 import re
 import subprocess
 
-from app import registry, runtime
-from common.deploy import deploy
-from common.vehicle_io import repo_root
+from app.server import registry, runtime
+from app.desktop import deploy
+from bobsim.vehicle.vehicle_io import repo_root
 
 
 def test_make_entrypoints_resolve_to_importable_modules() -> None:

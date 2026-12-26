@@ -14,12 +14,12 @@ from typing import Any
 import pytest
 import yaml
 
-from common.vehicle_io import OUTPUT_ENV, VEHICLE_ENV, load_yaml, repo_root, repo_vehicle_yaml_path
+from bobsim.vehicle.vehicle_io import OUTPUT_ENV, VEHICLE_ENV, load_yaml, repo_root, repo_vehicle_yaml_path
 
 pytest.importorskip("scipy", reason="DOE sampling requires scipy")
 
-from common.modelica_generator import stage_modelica_stack  # noqa: E402
-from optimization.response.pipeline import (  # noqa: E402
+from bobsim.build.modelica_generator import stage_modelica_stack  # noqa: E402
+from bobsim.optimization.response.pipeline import (  # noqa: E402
     _pipeline_hash,
     active_inputs,
     build_pipeline,
@@ -27,10 +27,10 @@ from optimization.response.pipeline import (  # noqa: E402
     generate_configs,
     generator,
 )
-from optimization.response.pipeline.orchestration import ARCHITECTURE_CONFIG, COMPILER_CONFIG  # noqa: E402
-from optimization.response.pipeline.sampler import sample  # noqa: E402
+from bobsim.optimization.response.pipeline.orchestration import ARCHITECTURE_CONFIG, COMPILER_CONFIG  # noqa: E402
+from bobsim.optimization.response.pipeline.sampler import sample  # noqa: E402
 
-PINNED = repo_root() / "engines/boblib/BobLib"
+PINNED = repo_root() / "external/BobLib/BobLib"
 CHECKED_IN_RECORD = "EVBatInvMotDiff_DWBCStabar_DWBCStabarRecord"
 
 
@@ -83,7 +83,7 @@ def test_output_folder_moves_the_sweep_config_out_of_the_checkout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(OUTPUT_ENV, str(tmp_path / "out"))
-    assert active_inputs.active_doe_config() == (tmp_path / "out/optimization/Build/_doe_config.yaml").resolve()
+    assert active_inputs.active_doe_config() == (tmp_path / "out/bobsim/optimization/Build/_doe_config.yaml").resolve()
 
 
 def test_outside_car_never_rewrites_the_committed_sweep_config(
@@ -91,7 +91,7 @@ def test_outside_car_never_rewrites_the_committed_sweep_config(
 ) -> None:
     monkeypatch.setenv(VEHICLE_ENV, str(outside_car))
     path = active_inputs.active_doe_config()
-    assert path == repo_root() / "optimization/Build/_doe_config.yaml"
+    assert path == repo_root() / "bobsim/optimization/Build/_doe_config.yaml"
     assert path != generate_configs.DOE_CONFIG
 
 
@@ -117,7 +117,7 @@ def test_sweep_samples_and_writes_the_outside_car(
     metrics = tmp_path / "four_post_eval_report_metrics.csv"
     metrics.write_text("metric,value,status\nstatic_motion_ratio_front,0.62,ok\nstatic_motion_ratio_rear,0.71,ok\n")
     monkeypatch.setattr(generator, "FOUR_POST_METRICS_CANDIDATES", (metrics,))
-    config = tmp_path / "out/optimization/Build/_doe_config.yaml"
+    config = tmp_path / "out/bobsim/optimization/Build/_doe_config.yaml"
     cfg = _refresh(config)
 
     assert cfg["architecture"]["vehicle"] == "OutsideCar"
@@ -193,7 +193,7 @@ def test_a_repeated_study_with_no_change_stages_only_once(
 ) -> None:
     out = tmp_path / "out"
     _stage_outside(outside_car, out, monkeypatch)
-    import common.modelica_generator as generator_module
+    import bobsim.build.modelica_generator as generator_module
 
     calls: list[tuple] = []
     real = generator_module.stage_modelica_stack
@@ -257,7 +257,7 @@ def test_staged_boblib_hash_follows_its_files_not_the_checkout_commit(
 
 
 def test_variant_store_sweeps_the_outside_car(staged: Path, tmp_path: Path) -> None:
-    from optimization.response.pipeline.variants import VariantStore
+    from bobsim.optimization.response.pipeline.variants import VariantStore
 
     store = VariantStore(tmp_path / "store")
 
@@ -267,7 +267,7 @@ def test_variant_store_sweeps_the_outside_car(staged: Path, tmp_path: Path) -> N
 
 
 def test_variant_store_resolves_the_checked_in_car_from_its_own_folder(tmp_path: Path) -> None:
-    from optimization.response.pipeline.variants import VariantStore
+    from bobsim.optimization.response.pipeline.variants import VariantStore
 
     if not (PINNED / "package.mo").is_file():
         pytest.skip("BobLib submodule is not initialized")
@@ -282,7 +282,7 @@ def test_variant_store_resolves_the_checked_in_car_from_its_own_folder(tmp_path:
 
 
 def test_refined_config_keeps_every_file_reference_working(tmp_path: Path) -> None:
-    from optimization.response.pipeline.refined_response_surface import rebase_refined_paths
+    from bobsim.optimization.response.pipeline.refined_response_surface import rebase_refined_paths
 
     base = tmp_path / "configs/_doe_config.yaml"
     refined = tmp_path / "Build/refined/deeper/_doe_config.yaml"
@@ -302,8 +302,8 @@ def test_refined_config_keeps_every_file_reference_working(tmp_path: Path) -> No
 def test_refined_config_reads_back_from_its_default_folder(tmp_path: Path) -> None:
     # The generator reads the template from the parent of the config's folder.
     # The refined config sits deeper than the sweep config, so without the
-    # rebase opt-refined looked for optimization/vehicle.yml and failed.
-    from optimization.response.pipeline.refined_response_surface import (
+    # rebase opt-refined looked for bobsim/optimization/vehicle.yml and failed.
+    from bobsim.optimization.response.pipeline.refined_response_surface import (
         DEFAULT_REFINED_CONFIG,
         rebase_refined_paths,
     )
@@ -331,7 +331,7 @@ def test_staged_boblib_must_not_be_the_pinned_one(
 
 def test_vet_runtime_reads_the_committed_config_from_any_folder() -> None:
     # The old default was relative, so it worked only from the repo root.
-    from optimization.response.pipeline import vet_runtime
+    from bobsim.optimization.response.pipeline import vet_runtime
 
     assert vet_runtime.DEFAULT_DOE_CONFIG == active_inputs.COMMITTED_DOE_CONFIG
     assert vet_runtime.DEFAULT_DOE_CONFIG.is_absolute()

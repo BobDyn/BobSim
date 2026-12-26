@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from simulations.response.mbd import _modelica_runner as module
+from bobsim.analyses.response.mbd import _modelica_runner as module
 
 
 def supervisor(tmp_path, event):

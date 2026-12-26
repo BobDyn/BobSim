@@ -5,10 +5,10 @@ from types import SimpleNamespace
 import matplotlib.pyplot as plt
 import pytest
 
-from common.plotting.layouts.dual import DualLayout
-from common.plotting.layouts.quad import QuadLayout
-from common.plotting.layouts.single import SingleLayout
-from common.plotting.layouts.triple import TripleLayout
+from bobsim.plotting.layouts.dual import DualLayout
+from bobsim.plotting.layouts.quad import QuadLayout
+from bobsim.plotting.layouts.single import SingleLayout
+from bobsim.plotting.layouts.triple import TripleLayout
 
 
 @pytest.mark.parametrize("layout", [SingleLayout, DualLayout, TripleLayout, QuadLayout])

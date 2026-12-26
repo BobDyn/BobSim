@@ -6,11 +6,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from common import differentials
-from app import data_services
-from simulations.response.native import calibration as native_calibration
-from common.modelica_generator import DRIVELINE_UNBOUND
-from app.registry import VEHICLE_FIELDS
+from bobsim.vehicle import differentials
+from app.server import data_services
+from app.server.registry import VEHICLE_FIELDS
+from bobsim.build.modelica_generator import DRIVELINE_UNBOUND
+from bobsim.interfaces.native import calibration as native_calibration
 
 
 def vehicle(kind, **setup):

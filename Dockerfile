@@ -54,6 +54,6 @@ getErrorString();\n' > /tmp/setup.mos \
     && rm /tmp/setup.mos
 
 RUN git config --global --add safe.directory /workspace \
-    && git config --global --add safe.directory /workspace/engines/boblib
+    && git config --global --add safe.directory /workspace/external/BobLib
 
 CMD ["/bin/bash"]

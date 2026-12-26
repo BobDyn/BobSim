@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from simulations.response.mbd.measurement import window_statistics
+from bobsim.analyses.response.mbd.measurement import window_statistics
 
 
 @pytest.mark.parametrize("time", [np.linspace(0, 2, 31), np.r_[0, 1, 1.7, 1.99, 2]])
@@ -29,7 +29,7 @@ def test_invalid_or_incomplete_window_is_rejected(t, y, d):
 
 def test_runner_preserves_command_defaults_and_failure_status(tmp_path):
     import json
-    from simulations.response.mbd._modelica_runner import ModelicaRunner
+    from bobsim.analyses.response.mbd._modelica_runner import ModelicaRunner
     executable = tmp_path / 'Fixture'
     executable.write_text('''#!/usr/bin/python3
 import sys
@@ -65,7 +65,7 @@ print('| | | Message : Reached closed-loop steady-state lateral-acceleration tar
 
 
 def test_current_driver_alias_and_empty_override_file(tmp_path):
-    from simulations.response.mbd._modelica_runner import ModelicaRunner
+    from bobsim.analyses.response.mbd._modelica_runner import ModelicaRunner
     (tmp_path / 'Native').touch()
     (tmp_path / 'Native_init.xml').write_text('''<fmiModelDescription><ModelVariables>
     <ScalarVariable name="driver.useMode" causality="parameter" isValueChangeable="true"
@@ -82,7 +82,7 @@ def test_current_driver_alias_and_empty_override_file(tmp_path):
 
 def test_steady_window_requires_physical_time():
     import pandas as pd
-    from simulations.response.mbd._modelica_runner import ModelicaRunner
+    from bobsim.analyses.response.mbd._modelica_runner import ModelicaRunner
     runner = ModelicaRunner.__new__(ModelicaRunner)
     runner.simulation = {}
     with pytest.raises(ValueError, match='time column'):
@@ -90,7 +90,7 @@ def test_steady_window_requires_physical_time():
 
 
 def test_step_endpoints_use_time_over_irregular_grid():
-    from simulations.response.mbd.transient.transient_eval_sim import TransientEvalSim
+    from bobsim.analyses.response.mbd.transient.transient_eval_sim import TransientEvalSim
     sim = TransientEvalSim.__new__(TransientEvalSim)
     sim.config = {"simulation": {"measurement_window_s": 0.5}}
     for time in [np.linspace(0, 2, 41), np.array([0.0, 1.0, 1.5, 1.55, 1.99, 2.0])]:

@@ -4,14 +4,14 @@ import numpy as np
 import pytest
 import yaml
 
-from simulations.response.maneuver import mbd_config, steering_degrees, validate_maneuver
+from bobsim.analyses.maneuver.maneuver import mbd_config, steering_degrees, validate_maneuver
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture
 def settings():
-    return yaml.safe_load((ROOT / 'simulations/response/maneuver_config.yml').read_text())
+    return yaml.safe_load((ROOT / 'bobsim/analyses/maneuver/maneuver_config.yml').read_text())
 
 
 @pytest.mark.parametrize('kind', ['ramp', 'step', 'sine'])
@@ -42,9 +42,9 @@ def test_invalid_maneuver(settings, values):
 @pytest.mark.parametrize('kind', ['ramp', 'step', 'sine'])
 @pytest.mark.parametrize('amplitude', [-8., 8.])
 def test_mbd_waveform_mapping(settings, kind, amplitude):
-    from simulations.response.mbd.transient.transient_eval_sim import TransientEvalSim
+    from bobsim.analyses.response.mbd.transient.transient_eval_sim import TransientEvalSim
     settings.update(maneuver=kind, amplitude_deg=amplitude, start_time_s=2., ramp_duration_s=3.)
-    seed = yaml.safe_load((ROOT / 'simulations/response/mbd/transient/transient_eval_config.yml').read_text())
+    seed = yaml.safe_load((ROOT / 'bobsim/analyses/response/mbd/transient/transient_eval_config.yml').read_text())
     config = mbd_config(settings, seed)
     simulator = object.__new__(TransientEvalSim)
     simulator.config = config

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from simulations.response.mbd.four_post import shark_overlay_report as sor
+from bobsim.analyses.four_post import shark_overlay_report as sor
 
 
 def test_stale_binary_is_refused_even_when_the_build_reports_success(
@@ -57,7 +57,7 @@ def test_a_missing_datum_record_withholds_rather_than_publishes(tmp_path: Path) 
     vertical datum, so the z-dependent curves stay withheld. Failing open here would
     publish exactly the curves the datum question puts in doubt.
     """
-    from common.shark_import import datum_gate, write_datum_sidecar
+    from bobsim.vehicle.shark_import import datum_gate, write_datum_sidecar
 
     bare = tmp_path / "vehicle_bare.yml"
     bare.write_text("front: {}\n", encoding="utf-8")
@@ -451,8 +451,8 @@ def test_z_dependent_curves_are_withheld_but_angles_are_not() -> None:
 
 
 def test_native_overlay_compares_only_matching_geometry_grids(monkeypatch):
-    from simulations.response.native import runs as native_runs
-    from common import native_artifacts
+    from bobsim.interfaces.native import runs as native_runs
+    from bobsim.build import native_artifacts
 
     builds = []
     monkeypatch.setattr(native_artifacts, "build", lambda selection, kind: builds.append(kind))

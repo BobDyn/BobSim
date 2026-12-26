@@ -8,7 +8,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from common import lite_build
+from bobsim.build import lite_build
 
 
 def test_recipe_and_study_yaml_are_distinct(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -49,7 +49,7 @@ def test_archive_contract(tmp_path: Path, missing: str) -> None:
 
 @pytest.mark.skipif(lite_build.sys.platform != "linux", reason="Linux translation lock")
 def test_managed_build_reuse_repair_and_failure_recovery(tmp_path, monkeypatch):
-    from common import dae_artifacts
+    from bobsim.build import dae_artifacts
 
     base = tmp_path / "vehicle"
     calls = []
@@ -109,9 +109,10 @@ def test_foreign_export_is_never_replaced(tmp_path, monkeypatch):
 
 def test_frozen_module_flags_and_solver_paths(monkeypatch, tmp_path):
     import sys
-    from app import app, desktop
+    from app.server import app
+    from app.desktop import desktop
 
-    monkeypatch.setattr(sys, "argv", ["BobSim", "--run-module", "app.lite_setup", "--base", "vehicle"])
+    monkeypatch.setattr(sys, "argv", ["BobSim", "--run-module", "app.server.lite_setup", "--base", "vehicle"])
     assert app.parse_args().module_args == ["--base", "vehicle"]
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
     with pytest.raises(SystemExit, match="Unknown compiled"):

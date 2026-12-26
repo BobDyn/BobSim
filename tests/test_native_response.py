@@ -2,13 +2,13 @@
 from pathlib import Path
 import pytest
 
-from app import registry
-from simulations.response.native import maneuver as native_response
-from simulations.response.mbd._modelica_runner import ModelicaRunner
+from app.server import registry
+from bobsim.analyses.maneuver import native as native_response
+from bobsim.analyses.response.mbd._modelica_runner import ModelicaRunner
 
 
 def test_all_failed_transients_preserve_solver_failure_details():
-    from simulations.response.mbd.transient.transient_eval_sim import TransientEvalSim
+    from bobsim.analyses.response.mbd.transient.transient_eval_sim import TransientEvalSim
     simulation = object.__new__(TransientEvalSim)
     failure = {'_status': 'failed', '_case_label': '15 m/s ramp',
                '_error': 'Simulation exceeded wall-clock timeout of 180.0 s. See /runs/abc/run.log'}
@@ -28,7 +28,7 @@ def test_all_response_workflows_are_run_only():
 
 
 def test_configure_preserves_report_and_maps_native_driver(monkeypatch, tmp_path):
-    from simulations.response.native import balance as native_balance
+    from bobsim.interfaces.native import balance as native_balance
     monkeypatch.setattr(native_balance, 'calibrate', lambda vehicle, root: (vehicle, {'verified': True}))
     monkeypatch.setattr(native_response, 'bundle', lambda vehicle:
                         (tmp_path, {'executable': 'Native', 'nonlinear_solver': 'kinsol'}, {'mass': '300'}))
@@ -77,7 +77,7 @@ def test_native_overrides_cannot_be_silently_dropped(tmp_path):
 
 
 def test_ramp_steer_cannot_inherit_closed_loop_mode():
-    from simulations.response.mbd.ramp_steer.ramp_steer_eval_sim import RampSteerEvalSim
+    from bobsim.analyses.response.mbd.ramp_steer.ramp_steer_eval_sim import RampSteerEvalSim
     simulation = object.__new__(RampSteerEvalSim)
     simulation.config = {'sweep': {'testVels': [12.5, 15]},
                          'simulation': {'init_parameters': {'useMode': 3}}}
@@ -91,10 +91,10 @@ def test_ramp_steer_cannot_inherit_closed_loop_mode():
 @pytest.mark.parametrize('failed', [0, 7])
 @pytest.mark.parametrize('report_enabled', [False, True])
 def test_study_completion_requires_all_cases(monkeypatch, tmp_path, workflow, failed, report_enabled):
-    from common.reporting.report_engine import ReportEngine
-    from simulations.response.mbd.ramp_steer.ramp_steer_eval_sim import RampSteerEvalSim
-    from simulations.response.mbd.steady_state.steady_state_eval_sim import SteadyStateEvalSim
-    from simulations.response.mbd.transient.transient_eval_sim import TransientEvalSim
+    from bobsim.reporting.report_engine import ReportEngine
+    from bobsim.analyses.response.mbd.ramp_steer.ramp_steer_eval_sim import RampSteerEvalSim
+    from bobsim.analyses.response.mbd.steady_state.steady_state_eval_sim import SteadyStateEvalSim
+    from bobsim.analyses.response.mbd.transient.transient_eval_sim import TransientEvalSim
     config = {'report': {'enabled': report_enabled}}
     result = {'summary': {'n_cases': 8, 'n_failed_cases': failed}}
     if workflow in ('ramp-steer', 'steady-state'):
@@ -147,7 +147,7 @@ def test_all_default_case_does_not_pass_empty_override_file(tmp_path):
 
 def test_configure_preserves_explicit_nonlinear_solver(monkeypatch, tmp_path):
     """An explicitly chosen solver must not acquire automatic sparse routing."""
-    from simulations.response.native import balance as native_balance
+    from bobsim.interfaces.native import balance as native_balance
     monkeypatch.setattr(native_balance, 'calibrate', lambda vehicle, root: (vehicle, {}))
     monkeypatch.setattr(native_response, 'bundle', lambda vehicle:
                         (tmp_path, {'executable': 'Native'}, {}))
@@ -156,7 +156,7 @@ def test_configure_preserves_explicit_nonlinear_solver(monkeypatch, tmp_path):
 
 
 def test_configure_preserves_explicit_sparse_routing(monkeypatch, tmp_path):
-    from simulations.response.native import balance as native_balance
+    from bobsim.interfaces.native import balance as native_balance
     monkeypatch.setattr(native_balance, 'calibrate', lambda vehicle, root: (vehicle, {}))
     monkeypatch.setattr(native_response, 'bundle', lambda vehicle:
                         (tmp_path, {'executable': 'Native'}, {}))

@@ -3,7 +3,7 @@ import copy
 
 import pytest
 
-from app import operating_points, studies
+from app.server import operating_points, studies
 
 
 @pytest.fixture

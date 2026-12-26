@@ -6,20 +6,20 @@ from pathlib import Path
 import pytest
 import yaml
 
-from common import config_io
-from common.vehicle_io import repo_root
-from optimization.envelope._pipeline import sensitivity
-from simulations.envelope import compiled_case, lite_setup
+from bobsim.studies import config_io
+from bobsim.vehicle.vehicle_io import repo_root
+from bobsim.optimization.envelope._pipeline import sensitivity
+from bobsim.analyses.envelope import compiled_case, lite_setup
 
 
 def test_only_boblib_supplies_vehicle_models():
     root = repo_root()
     for name in ("kinpy", "dynpy"):
-        assert not list((root / "engines" / name).rglob("*.py"))
+        assert not list((root / "external" / name).rglob("*.py"))
 
 
 def test_lap_has_no_legacy_model_or_power_controls():
-    from app.registry import BASE_CONFIG_SPECS
+    from app.server.registry import BASE_CONFIG_SPECS
 
     paths = {field.path for field in BASE_CONFIG_SPECS["lap-qss"].fields}
     assert ("event", "drive_power_limit_w") not in paths

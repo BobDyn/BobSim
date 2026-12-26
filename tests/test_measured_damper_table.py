@@ -2,8 +2,8 @@
 
 import pytest
 
-from common.damper_curves import resolve_damper_curve
-from common.damper_data.fit_table import fit_table
+from bobsim.vehicle.damper_curves import resolve_damper_curve
+from bobsim.vehicle.dampers.fit_table import fit_table
 
 
 def measurements(settings=((0, 0), (10, 0), (0, 2))):

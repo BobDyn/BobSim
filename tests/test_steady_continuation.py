@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from simulations.response.mbd.steady_state.continuation import sequence_cases, extract_points
+from bobsim.analyses.response.mbd.steady_state.continuation import sequence_cases, extract_points
 
 CONTRACT = {'enableSteadyStateSequence': 'false', 'steadyStatePointCount': '1',
             'steadyStateTargets[64]': '0'}
@@ -72,9 +72,9 @@ def test_successful_process_with_unsettled_measurement_is_rejected(tmp_path):
 
 def test_app_marks_partial_study_incomplete_after_retaining_report(monkeypatch, tmp_path):
     from types import SimpleNamespace
-    from simulations.response.native import maneuver as native_response
-    from common.reporting import report_engine
-    from simulations.response.mbd.steady_state import steady_state_eval_sim
+    from bobsim.analyses.maneuver import native as native_response
+    from bobsim.reporting import report_engine
+    from bobsim.analyses.response.mbd.steady_state import steady_state_eval_sim
     result = {'n_failed_cases': 1, 'n_cases': 2}
     reports = []
     config = tmp_path / 'study.yml'

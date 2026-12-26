@@ -5,7 +5,7 @@ import zipfile
 
 import pytest
 
-from common.deploy import deploy
+from app.desktop import deploy
 
 
 @pytest.mark.parametrize("system, executable", [("Linux", "BobSim"), ("Windows", "BobSim.exe")])

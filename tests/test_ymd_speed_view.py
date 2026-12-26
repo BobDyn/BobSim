@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from app.ymd_view import speed_slices
-from simulations.envelope.ymd.ymd_generation import YMDResult, save_ymd_csv
+from app.server.ymd_view import speed_slices
+from bobsim.analyses.ymd.ymd_generation import YMDResult, save_ymd_csv
 
 
 def test_speed_export_retains_slices_and_breaks_invalid_grid_lines(tmp_path):
@@ -27,7 +27,7 @@ def test_speed_export_retains_slices_and_breaks_invalid_grid_lines(tmp_path):
 
 
 def test_ymd_rejects_retired_model_selection():
-    from simulations.envelope.compiled_case import require_current
+    from bobsim.analyses.envelope.compiled_case import require_current
     for dof in (3, 6, 10, 14):
         with pytest.raises(ValueError, match="Archived DynPy"):
             require_current("ymd", {"generation": {"model_dof": dof}})

@@ -2,8 +2,8 @@
 import numpy as np
 import pytest
 
-from simulations.lap.core.qss import GGVMap
-from simulations.lap.core.usage import occupancy, operating_points
+from bobsim.analyses.lap.core.qss import GGVMap
+from bobsim.analyses.lap.core.usage import occupancy, operating_points
 
 
 def test_occupancy_weights_time_not_sample_count():
@@ -37,7 +37,7 @@ def test_empty_time_does_not_invent_frequency():
 
 
 def test_interval_weights_clip_first_finish_and_preserve_partial_run():
-    from simulations.lap.core.usage import interval_durations
+    from bobsim.analyses.lap.core.usage import interval_durations
     times = [0, .1, .3, .6, 1.]
     progress = [0, 4, 8, 12, 9]  # Later progress must not affect the first finish.
     assert interval_durations(times, progress, 10, True) == pytest.approx([.1, .2, .15, 0])
