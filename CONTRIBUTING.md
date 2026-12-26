@@ -70,7 +70,7 @@ the new reports have been reviewed.
    make regression-baseline
    ```
 
-2. Inspect the regenerated artifacts under `bobsim/analyses/mbd/results/`:
+2. Inspect the regenerated artifacts under `bobsim/analyses/mbd/generated_results/`:
 
    - `*_report_metrics.csv`
    - `*_report.pdf`

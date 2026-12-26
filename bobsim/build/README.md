@@ -31,11 +31,5 @@ creates a separate package for a settling start. An intentional record update us
 
 Review local changes with `git -C external/BobLib status` before switching revisions.
 Modelica changes go through BobLib first. A separate BobSim PR updates the gitlink
-and checks the new revision with the [regression procedure](../../CONTRIBUTING.md)
-and runtime override verification.
-
-```sh
-git diff --submodule=log HEAD -- external/BobLib
-python -m bobsim.optimization.response.pipeline.vet_runtime --check
-make regression-baseline
-```
+and checks the new revision with the
+[pin update procedure](../../.agents/skills/bump-boblib/SKILL.md).

@@ -19,5 +19,6 @@ are grouped by workflow.
 | Study migration | [KinPy and DynPy archives](results/archives/README.md) |
 
 [Regression baseline](../.agents/skills/regression-baseline-refresh/SKILL.md) |
+[BobLib pin update](../.agents/skills/bump-boblib/SKILL.md) |
 [SHARK imports](../.agents/skills/shark-import/SKILL.md) |
 [Documentation checks](../tests/doc-checks.md)

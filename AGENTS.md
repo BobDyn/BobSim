@@ -19,8 +19,8 @@ On Git Bash, use `MSYS_NO_PATHCONV=1` if it rewrites Docker paths.
   `make sync-vehicle-write` and review the diff. Change record generation in
   `bobsim/build/modelica_generator.py`. Never hand-edit the generated records.
 - Submit library changes to BobLib first, following its own instructions.
-  Update the submodule pin in a separate BobSim PR. Rebuild and run
-  `python -m bobsim.optimization.response.pipeline.vet_runtime --check` on a new pin.
+  Update the submodule pin in a separate BobSim PR with the
+  [pin update procedure](.agents/skills/bump-boblib/SKILL.md).
 - Only paths in `RUNTIME_SAFE_PATHS` in `bobsim/optimization/response/pipeline/overrides.py`
   have verified runtime behavior. Compile other variants. An accepted override
   can be folded away. Compare against a compiled run before adding a path
