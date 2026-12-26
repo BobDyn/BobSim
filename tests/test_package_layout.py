@@ -3,14 +3,16 @@
 import json
 from pathlib import Path
 
+import pytest
 import yaml
 
 from app.server import studies
 from bobsim.vehicle.vehicle_io import load_yaml
 
 
-def test_old_study_uses_current_bundled_inputs_without_rewriting_archive(tmp_path, monkeypatch):
-    vehicle = {"paths": {"boblib": "engines/boblib/BobLib", "tire_templates": "common/tire_templates"}}
+@pytest.mark.parametrize("saved_root", ["engines/boblib/BobLib", "engines/boblib", "external/BobLib"])
+def test_old_study_uses_current_bundled_inputs_without_rewriting_archive(tmp_path, monkeypatch, saved_root):
+    vehicle = {"paths": {"boblib": saved_root, "tire_templates": "common/tire_templates"}}
     car = {"id": "1", "name": "Baseline", "vehicle": vehicle, "baseline": vehicle}
     analysis = {"id": "1", "name": "Michigan",
                 "config_text": "track:\n  boundary_csv: simulations/lap/tracks/endurance_michigan_2019.csv\n"}

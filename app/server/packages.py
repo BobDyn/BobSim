@@ -13,6 +13,8 @@ import zipfile
 
 import yaml
 
+from bobsim.build.modelica_generator import BUILD_BOBLIB_DIR
+
 from app.server import data_services as data, studies
 from bobsim.vehicle.vehicle_io import dump_vehicle
 
@@ -104,7 +106,7 @@ class Builder:
                 self.file(tire_root / f"{name}.tir")
         paths["tire_templates"] = self.folder(tire_root)
         # BobLib is installed with the recipient's app; it is not a document attachment.
-        paths["boblib"] = "external/BobLib"
+        paths["boblib"] = BUILD_BOBLIB_DIR
         return vehicle
 
     def config(self, text: str, workflow_id: str) -> str:

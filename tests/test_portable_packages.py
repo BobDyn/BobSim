@@ -72,6 +72,7 @@ def test_study_roundtrip_tires_configs_results_and_layout(source, monkeypatch):
     assert loaded['analyses'][0]['config_text'] == study['analyses'][0]['config_text']
     assert loaded['analyses'][0]['vehicle_ids'] == [loaded['vehicles'][0]['id']]
     vehicle = loaded['vehicles'][0]['vehicle']
+    assert vehicle['paths']['boblib'] == 'external/BobLib/BobLib'
     tire_root = target / vehicle['paths']['tire_templates']
     assert list(tire_root.glob('*.tir'))
     saved = loaded['batches'][0]['cases'][0]['result']

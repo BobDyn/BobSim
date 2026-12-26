@@ -213,6 +213,9 @@ def resolve_bundled_inputs(data: dict[str, Any]) -> bool:
     paths = data.get("paths")
     if isinstance(paths, dict):
         for key, old, new in (
+            # Portable packages previously recorded the checkout instead of the Modelica root.
+            ("boblib", "engines/boblib", "external/BobLib/BobLib"),
+            ("boblib", "external/BobLib", "external/BobLib/BobLib"),
             ("boblib", "engines/boblib/BobLib", "external/BobLib/BobLib"),
             ("tire_templates", "common/tire_templates", "bobsim/vehicle/tires"),
         ):
