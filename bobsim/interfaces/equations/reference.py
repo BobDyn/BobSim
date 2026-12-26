@@ -18,7 +18,7 @@ def prepare(root: Path, kind: str) -> Path:
     exporter = native_artifacts.exporter()
     name, source = exporter.vehicle_model("stabar", "stabar", rotor_effects=True,
                                           front_brakes="Outboard", rear_brakes="Outboard")
-    sources = [*dae_artifacts.EXPORT_FILES, "Tests/export_native_ymd.py"]
+    sources = [*dae_artifacts.EXPORT_FILES, dae_artifacts.yaw_exporter(boblib)]
     build = dict(kind=kind, wrapper=cache.key(source), toolchain=dae_artifacts.toolchain(),
                  library=exporter.source_fingerprint(boblib)["sha256"],
                  exporter={f: cache.digest(boblib / f) for f in sources})
@@ -34,7 +34,7 @@ def prepare(root: Path, kind: str) -> Path:
             wrapper.write_text(source)
             target = stage / "system"
             if kind == "ymd":
-                args = [boblib / "Tests/export_native_ymd.py", wrapper, name, target]
+                args = [boblib / dae_artifacts.yaw_exporter(boblib), wrapper, name, target]
             else:
                 args = [boblib / "Tools/export_dae_system.py", name, target, "--source", wrapper, "--lto"]
             subprocess.run([sys.executable, *args], check=True)

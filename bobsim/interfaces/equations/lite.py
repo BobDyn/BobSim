@@ -125,10 +125,17 @@ def compile_reference(source: Path, target: Path, kind: str, boblib: Path) -> No
         # Reuse the BobLib world-Z holding torque component.
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location("yaw_fixture", boblib / "Tests/export_native_ymd.py")
+        spec = importlib.util.spec_from_file_location("yaw_fixture", boblib / dae_artifacts.yaw_exporter(boblib))
         assert spec and spec.loader
         fixture = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(fixture)
+        # Shipped exporters import their neighbouring DAE module. The older
+        # fixture also inserts Tools into sys.path itself.
+        search_path = sys.path[:]
+        try:
+            sys.path.insert(0, str(boblib / "Tools"))
+            spec.loader.exec_module(fixture)
+        finally:
+            sys.path[:] = search_path
         text = fixture.add_yaw_fixture(text, name)
         name = "BobLibYawMomentResearch"
     wrapper = source / "Reference.mo"
@@ -174,7 +181,7 @@ def prepare(fmu: Path, root: Path, kind: str, boblib: Path, source: Path | None 
         adapter=cache.digest(RUNTIME),
         builder=cache.digest(Path(__file__)),
         toolchain=compiler,
-        tools={k: cache.digest(boblib / k) for k in (*dae_artifacts.EXPORT_FILES, "Tests/export_native_ymd.py")},
+        tools={k: cache.digest(boblib / k) for k in (*dae_artifacts.EXPORT_FILES, dae_artifacts.yaw_exporter(boblib))},
     )
     folder = root / "exports" / cache.key(key)
     folder.parent.mkdir(parents=True, exist_ok=True)

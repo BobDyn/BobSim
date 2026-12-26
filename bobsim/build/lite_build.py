@@ -89,8 +89,8 @@ def _source_id() -> str:
 
     lib = repo_root() / "external/BobLib"
     digest = hashlib.sha256(native_artifacts.exporter().source_fingerprint(lib)["sha256"].encode())
-    for folder in ("Tools/native", "Tests"):
-        for path in sorted((lib / folder).iterdir()):
+    for folder in ("Tools/native", "Tests", "Tools/lite"):
+        for path in sorted((lib / folder).glob("*")):
             if path.suffix in (".c", ".h", ".py", ".cpp", ".mo") and path.is_file():
                 digest.update(path.name.encode())
                 digest.update(path.read_bytes())

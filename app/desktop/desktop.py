@@ -180,16 +180,24 @@ def _run_worker(script: Path) -> None:
     from bobsim.vehicle.vehicle_io import repo_root
 
     bundle = Path(getattr(sys, "_MEIPASS")).resolve()
+    # Worker locations follow the bundled library, including the pre-split pin.
+    lite = "external/BobLib/Tools/lite"
+    native = "external/BobLib/Tools/native"
+    older = "external/BobLib/Tests"
     allowed = {
         "bobsim/interfaces/equations": {"section_worker", "ray_retry", "verify_fmu"},
         "external/BobLib/Tools": {"build_lite", "export_dae_system"},
-        "external/BobLib/Tests": {
-            "benchmark_native_ggv_batches", "native_ymd", "build_lite_dae_trial", "optimize_lite_dae_trial",
-            "add_lite_electrical_slice", "build_lite_corner_context_trial", "add_lite_mechanical_slice",
-            "add_lite_driveline_projection", "add_lite_chassis_projection", "build_lite_direct_rhs",
-            "build_lite_electrical_bracket", "build_lite_direct_bridge_optimized", "build_lite_direct_driveline3",
-        },
+        older: {"benchmark_native_ggv_batches"},
     }
+    yaw_dir = native if (bundle / native / "native_ymd.py").is_file() else older
+    allowed.setdefault(yaw_dir, set()).add("native_ymd")
+    lite_dir = lite if (bundle / lite / "build_lite_dae_trial.py").is_file() else older
+    allowed.setdefault(lite_dir, set()).update({
+        "build_lite_dae_trial", "optimize_lite_dae_trial",
+        "add_lite_electrical_slice", "build_lite_corner_context_trial", "add_lite_mechanical_slice",
+        "add_lite_driveline_projection", "add_lite_chassis_projection", "build_lite_direct_rhs",
+        "build_lite_electrical_bracket", "build_lite_direct_bridge_optimized", "build_lite_direct_driveline3",
+    })
     script = script.resolve()
     if script.name == "export_dae_system.py" and script.parent.name == "Tools":
         # The reference assembly uses a source snapshot with its own package root.
