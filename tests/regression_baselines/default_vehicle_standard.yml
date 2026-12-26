@@ -3,7 +3,7 @@ name: default_vehicle_standard
 description: Default vehicle StandardSim baseline metrics from fresh Docker-generated reports.
 provenance:
   boblib_commit: 6152838d47bce58acd94093f0e190f0102f82d97
-  simulation_inputs_digest: 26270298676ec7c033288c485075e0c1794ccdfd246c011e011e83db6db49488
+  simulation_inputs_digest: 318119225453bf1b96f9db56657607b907596f7fc354bf57fdb5d41807953d89
 refresh:
   make_targets:
   - standard-build

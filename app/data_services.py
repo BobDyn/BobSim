@@ -32,7 +32,7 @@ from app import storage as app_storage
 from app import tire_eval as tire_eval_core
 from app import visual as app_visual
 from app.contracts import BuildTargetSpec, ConfigSpec, FieldSpec, PathPart, WorkflowSpec
-from app.modelica_generator import generate_modelica_stack, modelica_generation_payload
+from app.modelica_generator import DRIVELINE_UNBOUND, generate_modelica_stack, modelica_generation_payload
 from app.registry import (
     BASE_CONFIG_SPECS,
     POWERTRAIN_DEFAULTS,
@@ -930,17 +930,14 @@ def _vehicle_config_fields(data: Any) -> list[dict[str, Any]]:
     overrides = {_field_key(field.path): field for field in VEHICLE_FIELDS}
     fields: list[FieldSpec] = []
     seen: set[str] = set()
-    retired_driveline_fields = {
-        "diff_use_lsd", "diff_T_capacity_max", "diff_clutchEffectiveRadius", "diff_w_transition", "diff_c_viscous",
-        "halfshaftLeftJEquivalent", "halfshaftRightJEquivalent", "halfshaftLeftD", "halfshaftRightD",
-    }
+    hidden_driveline_fields = {*DRIVELINE_UNBOUND, "diff_use_lsd", "halfshaftLeftD", "halfshaftRightD"}
     active_diff_fields = differentials.FIELDS[differentials.selected_type(data)]
     for field in _discover_fields(data):
         if (field.path[:2] == ("powertrain", "pDriveline")
                 and field.path[-1] in differentials.DEFAULTS
                 and field.path[-1] not in active_diff_fields):
             continue
-        if field.path[:2] == ("powertrain", "pDriveline") and field.path[-1] in retired_driveline_fields:
+        if field.path[:2] == ("powertrain", "pDriveline") and field.path[-1] in hidden_driveline_fields:
             continue
         if not field.path or field.path[0] in {"schema", "paths"}:
             continue
