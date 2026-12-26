@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import io
+import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -42,6 +44,33 @@ def test_repository_skills() -> None:
         assert fields["name"] == directory.name, skill
         assert fields["description"].strip(), skill
         assert f"](../{skill.relative_to(ROOT).as_posix()})" in index, skill
+
+@pytest.mark.parametrize("guide", [
+    "README.md", "app/README.md", "visualization/README.md", "docs/architecture.md",
+    "docs/simulation-entrypoints.md", "docs/workflows.md", "docs/conventions.md",
+    "docs/lap-time-simulation.md", "docs/example.md",
+])
+def test_current_guides_exclude_retired_workflows(guide: str) -> None:
+    """Keep retired UI instructions out of the current guides, including folded details."""
+    text = " ".join((ROOT / guide).read_text().split())
+    retired = re.compile(
+        r"\b(?:3|6|10|14)[ -]?DOF\b|Write to MBD|Study → LiteDirect studies|"
+        r"Simulation → Captured scenes|YMD Setup offers Quick|automatic nine-speed grid|"
+        r"Simulations → YMD|use DynPy QSS|Build \+ run|Jounce \(mm\)", re.IGNORECASE,
+    )
+    assert not retired.search(text), f"{guide}: retired instructions {retired.findall(text)}"
+
+
+def test_study_guide_covers_the_practice_ev_catalog() -> None:
+    """Check the documented picker against the browser test for the packaged vehicle."""
+    guide = (ROOT / "docs/simulation-entrypoints.md").read_text()
+    catalog = guide.split("## App simulations", 1)[1].split("## CLI workflows", 1)[0]
+    entries = re.findall(r"^\| ([A-Za-z][^|]*?) \|", catalog, re.MULTILINE)[1:]
+    labels = json.loads((ROOT / "tests/fixtures/practice_ev_catalog.json").read_text())
+    assert len(labels) == 6 and sorted(entries) == sorted(labels.values())
+    for path in ["docs/example.md", "app/README.md"]:
+        body = " ".join((ROOT / path).read_text().split())
+        assert "YMD (registered vehicle)" in body and "Michigan driver & advanced studies" in body
 
 
 class DocsCheckTest(unittest.TestCase):

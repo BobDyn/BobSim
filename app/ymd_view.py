@@ -14,6 +14,9 @@ def speed_slices(path: Path) -> dict:
     speeds: dict[float, list[dict]] = defaultdict(list)
     with path.open(newline="") as stream:
         for raw in csv.DictReader(stream):
+            if "yaw_moment_Nm" in raw:
+                raw.update(speed_mps=raw["speed"], hwa_deg=raw["steering_deg"], mz_nm=raw["yaw_moment_Nm"],
+                           ay_g=float(raw["ay"]) / 9.80665, converged=int(0 <= float(raw["residual_max"]) < 1e-6))
             row = {key: float(raw[key]) for key in
                    ("speed_mps", "beta_deg", "hwa_deg", "ay_g", "mz_nm", "converged")}
             for key in ("equilibrium_converged", "tire_state_valid", "tire_load_valid", "actuator_valid",

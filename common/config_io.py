@@ -51,7 +51,19 @@ def seed_only() -> bool:
 def active_config_path(seed_path: str | Path, *, root: str | Path | None = None) -> Path:
     """Where the app's editable copy of ``seed_path`` lives. May not exist yet."""
     base = Path(root) if root is not None else repo_root()
-    return base / ACTIVE_CONFIG_ROOT / Path(seed_path).name
+    name = Path(seed_path).name
+    active = base / ACTIVE_CONFIG_ROOT / name
+    if name in {"lap_time_eval_config.yml", "maneuver_config.yml"}:
+        # The old files can represent roadwheel angles or reduced-model laps.
+        # Preserve them on upgrade and use a separate copy for BobLib.
+        current = active.parent / "boblib" / name
+        if current.exists() or not active.is_file():
+            return current
+        from yaml import safe_load
+        previous = safe_load(active.read_text(encoding="utf-8"))
+        if isinstance(previous, dict) and ("model_dof" in previous or "kinematics_mode" in previous):
+            return current
+    return active
 
 
 def resolve(seed_path: str | Path, *, root: str | Path | None = None) -> Path:

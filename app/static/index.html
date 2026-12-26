@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
     <link rel="stylesheet" href="/static/styles.css">
     <link rel="stylesheet" href="/static/study_workspace.css">
+    <link rel="stylesheet" href="/static/compiled_studies.css">
     <link rel="stylesheet" href="/static/ui/forms.css">
     <link rel="stylesheet" href="/static/ui/tabs.css">
     <link rel="stylesheet" href="/static/ui/result_header.css">
@@ -38,10 +39,11 @@
         <details class="model-menu settings-menu">
           <summary>Settings</summary>
           <div class="model-menu-body">
-            <a href="https://bobdyn.org/bobsim/section-reference#settings-and-files" target="_blank" rel="noopener noreferrer">Settings reference ↗</a><p>Simulation binaries are built and checked in Architecture.</p>
+            <a href="https://bobdyn.org/bobsim/section-reference#settings-and-files" target="_blank" rel="noopener noreferrer">Settings reference ↗</a><p>BobSim checks vehicle compatibility before a run and reuses matching builds.</p>
             <div class="settings-actions">
               <button id="toolchain-settings-btn" class="ghost-button" type="button">OpenModelica</button>
               <button id="theme-toggle-btn" class="ghost-button" type="button">Switch to light theme</button>
+              <button id="theme-browser-btn" class="ghost-button" type="button" hidden>Use browser theme</button>
               <button id="refresh-btn" class="ghost-button" type="button">Refresh</button>
             </div>
           </div>
@@ -62,7 +64,7 @@
               <details class="model-menu">
                 <summary>Files</summary>
                 <div class="model-menu-body">
-                  <button id="rail-secondary-btn" class="ghost-button" type="button">Simulation binaries</button>
+                  <button id="rail-secondary-btn" class="ghost-button" type="button">Vehicle architecture</button>
                   <button id="open-vehicle-start-btn" class="run-button menu-primary" type="button">Open / Create Vehicle</button>
                   <div class="vehicle-source">
                     <select id="vehicle-library-picker" class="config-picker"></select>
@@ -308,13 +310,12 @@
               <details class="model-guide">
                 <summary>Model fidelity</summary>
                 <dl>
-                  <div><dt>3 DOF</dt><dd>Longitudinal, lateral and yaw motion</dd></div>
-                  <div><dt>6 DOF</dt><dd>Adds body heave, roll and pitch</dd></div>
-                  <div><dt>10 DOF</dt><dd>Adds four wheel rotations</dd></div>
-                  <div><dt>14 DOF</dt><dd>Adds four unsprung vertical motions</dd></div>
-                  <div><dt>MBD</dt><dd>BobLib multibody model in OpenModelica</dd></div>
+                  <div><dt>Full MBD</dt><dd>Steering maneuvers integrate the complete BobLib multibody vehicle.</dd></div>
+                  <div><dt>Four Post</dt><dd>Prescribed wheel motion drives the front and rear axle rigs.</dd></div>
+                  <div><dt>Lite</dt><dd>GGV and YMD solve operating points for a compatible compiled vehicle.</dd></div>
+                  <div><dt>Racing line</dt><dd>Track boundaries and vehicle clearance constrain the path.</dd></div>
+                  <div><dt>QSS lap</dt><dd>The linked GGV sets acceleration limits along the racing line.</dd></div>
                 </dl>
-                <p>QSS solves equilibrium points. Transient integrates motion over time.</p>
               </details>
               <div id="workflow-grid" class="workflow-grid"></div>
               <p id="simulation-catalog-status" role="status"></p>
@@ -458,6 +459,7 @@
               <label class="study-switcher"><span>Study</span><select id="study-picker" aria-label="Current study"></select></label>
               <p id="study-subtitle">Vehicle analysis workspace</p>
             </div>
+            <button id="open-lite" type="button" class="ghost-button" aria-haspopup="dialog">Michigan driver &amp; advanced studies</button>
             <details class="study-menu"><summary>Study options</summary><div><button type="button" data-study-action="new">New study</button><button type="button" data-study-action="rename">Rename study</button><button id="export-study-package" type="button">Export study</button><button id="import-study-package" type="button">Import study</button></div></details>
           </div>
           <div id="study-execution-progress" hidden></div>
@@ -501,6 +503,7 @@
             <button id="start-active-btn" class="run-button" type="button" disabled title="The vehicle is still loading.">Open vehicle</button>
           </section>
 
+          <button type="button" class="ghost-button" id="start-example" hidden>Open Michigan example</button>
           <div class="vehicle-start-options">
             <details class="vehicle-start-panel" name="vehicle-source">
               <summary>Load a saved vehicle</summary>
@@ -646,13 +649,13 @@
     <script src="/static/ui/result_chart.js"></script>
     <script src="/static/ui/result_metrics.js"></script>
     <script src="/static/ui/result_catalog.js"></script>
+    <script src="/static/study_plan.js"></script>
     <script src="/static/ui/result_summary.js"></script>
     <script src="/static/ui/study_progress.js"></script>
     <script src="/static/ui/variant_summary.js"></script>
     <script src="/static/app.js"></script>
     <script src="/static/study_insights.js"></script>
     <script src="/static/study_runs.js"></script>
-    <script src="/static/study_plan.js"></script>
     <script src="/static/studies.js"></script>
     <script src="/static/packages.js"></script>
     <script src="/static/report_metrics.js"></script>
@@ -662,5 +665,56 @@
     <script src="/static/operating_plot.js"></script>
     <script src="/static/analyses/native_ymd.js"></script>
     <script src="/static/operating_points.js"></script>
+    <dialog id="lite-studies" aria-labelledby="lite-title">
+      <header><h2 id="lite-title">Michigan driver &amp; advanced studies</h2>
+        <button type="button" class="icon-button" id="lite-close" aria-label="Close advanced studies">×</button>
+      </header>
+      <div class="lite-columns">
+        <form id="lite-form">
+          <strong>New analysis</strong>
+          <label>Compiled vehicle<select name="vehicle" required></select></label>
+          <p id="lite-scope">Loading local builds…</p>
+          <label>Analysis<select name="study">
+            <option value="ggv">GGV envelope</option>
+            <option value="ymd">Yaw moment diagram</option>
+            <option value="lap">QSS lap</option>
+            <option value="driver">Driver-controlled lap</option>
+          </select></label>
+          <label hidden>Michigan cone course<select name="year" required disabled></select></label>
+          <label>Speeds (m/s)<input required name="speeds" value="15"></label>
+          <label>Envelope<select name="method">
+            <option value="fixed_ay">Fixed lateral acceleration</option>
+            <option value="radial">Radial limits</option>
+          </select></label>
+          <div class="lite-pair">
+            <label>± ay (m/s²)<input name="ay_max" type="number" min="0.01" max="40" step="any" required value="14.4"></label>
+            <label>Samples<input name="ay_points" type="number" min="3" max="2001" step="2" required value="321"></label>
+          </div>
+          <label>Directions per speed<input name="directions" type="number" min="4" max="360" step="4" value="8" required></label>
+          <label>Front suspension fit<select name="front_fit">
+            <option value="default">FMU range</option>
+            <option value="wide">Refit to 0.20 rad</option>
+          </select></label>
+          <label>Track<select name="track" required></select></label>
+          <label>Vehicle width (m)<input name="width" type="number" required min="0.01" step="any" placeholder="From vehicle dimensions"></label>
+          <label>Validation<select name="validation">
+            <option value="auto">Use qualification when available</option>
+            <option value="paired">Compare with Full MBD</option>
+            <option value="qualified">Require prior qualification</option>
+          </select></label>
+          <p id="lite-validation"></p>
+          <button class="run-button" type="submit" id="lite-run">Run analysis</button>
+          <button type="button" id="lite-cancel" hidden>Cancel run</button>
+        </form>
+        <section aria-label="Advanced study results">
+          <label>Saved result · independent of the new analysis settings<select id="lite-history"></select></label>
+          <label hidden>Speed (m/s)<select id="lite-speed"></select></label>
+          <p role="status" id="lite-status"></p>
+          <div id="lite-plot" aria-label="Study plot"></div>
+          <footer><span id="lite-metrics"></span><a id="lite-download" hidden>Download CSV</a></footer>
+        </section>
+      </div>
+    </dialog>
+    <script src="/static/compiled_studies.js"></script>
   </body>
 </html>

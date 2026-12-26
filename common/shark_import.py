@@ -224,9 +224,9 @@ GROUND_PLANE_TOLERANCE_MM = 0.05
 # Curves that move with the vertical datum. They are withheld while it is unresolved.
 Z_DEPENDENT_CURVE_IDS = frozenset(
     {
-        "bump_rc_z_mm", "roll_rc_z_mm",
+        "bump_rc_z_mm", "roll_rc_z_mm", "steer_rc_z_mm",
         "bump_front_ic_z_mm", "roll_front_ic_z_mm",
-        "bump_rc_height_mm", "roll_rc_height_mm",
+        "bump_rc_height_mm", "roll_rc_height_mm", "steer_rc_height_mm",
         "bump_rc_migration_mm", "roll_rc_migration_mm",
         "bump_front_swing_arm_mm", "roll_front_swing_arm_mm",
     }

@@ -75,6 +75,10 @@ def build(run: dict, resolve) -> dict:
     if metrics.document['workflow'] == 'ggv':
         for source, rows in raw:
             ggv_metrics(metrics, rows, source)
+    if metrics.document["workflow"] == "ymd" and (run.get("model") or {}).get("engine") == "BobLib.LiteDirect":
+        from common.reporting.envelope_results import compiled_ymd
+        for source, rows in raw:
+            native_ymd_metrics(metrics, compiled_ymd(rows))
     return metrics.finish()
 
 

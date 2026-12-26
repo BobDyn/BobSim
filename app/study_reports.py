@@ -6,6 +6,7 @@ import copy
 from io import BytesIO
 import json
 import re
+import time
 from uuid import uuid4
 
 from app import studies, report_editor as editor
@@ -18,7 +19,9 @@ COLORS = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b",
 
 
 def _runs(body: dict) -> tuple[dict, list[dict]]:
-    batch = studies._find(studies._read(body["id"])["batches"], body["batch"])
+    study = studies._read(body["id"])
+    batch = studies._find(study["batches"], body["batch"])
+    batch.setdefault("study_name", study.get("name", "Study"))
     available = [c for c in batch["cases"] if c["analysis_id"] == body["analysis_id"] and c.get("result")]
     selected = body.get("vehicles", [c["vehicle_id"] for c in available][:12])
     if not isinstance(selected, list) or not 1 <= len(selected) <= 12:
@@ -176,10 +179,58 @@ def report(body: dict) -> dict:
         warnings.extend(_group_notices(input_notices, [case["label"] for case in cases]))
         return {'pages': pages, 'warnings': list(dict.fromkeys(warnings)), 'diagnostics': diagnostics,
                 'reference': cases[0]['label'], 'has_report': bool(pages)}
-    return _render(body, pages, lambda name: comparison_page(batch, cases, name))
+    return _render(body, pages, lambda name: comparison_page(batch, cases, name),
+                   overview=(batch, cases))
 
 
-def _render(body: dict, pages: list[dict], page_inputs, *, description: str = '') -> dict:
+def _overview(pdf, batch: dict, cases: list[dict]) -> None:
+    """Identify the selected archived configurations and key results ahead of the plots."""
+    from matplotlib.figure import Figure
+    from app.study_variants import changes
+
+    vehicles = {v["id"]: v for v in batch.get("vehicles", [])}
+    analysis = next((a["name"] for a in batch.get("analyses", []) if a["id"] == cases[0]["analysis_id"]),
+                    cases[0]["label"].partition(" / ")[2] or "Simulation")
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(batch["created_at"])) if "created_at" in batch else ""
+    for start in range(0, len(cases), 4):
+        fig = Figure(figsize=(11.7, 8.3))
+
+        def line(y, value, size=11, limit=90):
+            text = " ".join(str(value).split())
+            fig.text(.07, y, text if len(text) <= limit else text[:limit-1] + "…",
+                     fontsize=size, color="#152a40", parse_math=False)
+
+        line(.92, f"BobSim    /    Run {batch['id'][:8]}    /    {stamp}", 10)
+        line(.84, batch["study_name"], 20, 45)
+        line(.78, analysis, 14, 64)
+        for index, case in enumerate(cases[start:start + 4]):
+            entry = vehicles.get(case["vehicle_id"], {})
+            vehicle = entry.get("vehicle", {})
+            y = .69 - .17 * index
+            line(y, entry.get("name", case["label"]), 14, 65)
+            details = [vehicle.get("vehicle", {}).get("name", "")]
+            mass = vehicle.get("sprung_mass", {}).get("mass_kg")
+            if mass is not None:
+                details.append(f"Sprung mass {mass} kg")
+            for file in case["result"].get("files", []):
+                if file.get("label") == "Summary":
+                    path = studies.data._safe_repo_path(file["path"])
+                    if path.is_file():
+                        lap = json.loads(path.read_bytes()).get("optimized_qss_lap_time_s")
+                        if isinstance(lap, (int, float)):
+                            details.insert(0, f"QSS lap time {lap:.3f} s")
+                    break
+            line(y - .04, "   ·   ".join(filter(None, details)))
+            delta = changes(entry.get("baseline", vehicle), vehicle)
+            for i, item in enumerate(delta[:2]):
+                field = item["path"].removeprefix("vehicle.")
+                line(y - .078 - .032*i, f"{field}    {item['before']} → {item['after']}", 10)
+            if len(delta) > 2:
+                line(y - .14, f"{len(delta) - 2} additional changes in the archived vehicle", 9)
+        pdf.savefig(fig)
+
+
+def _render(body: dict, pages: list[dict], page_inputs, *, description: str = '', overview=None) -> dict:
     """Render the same selected plot definitions for every result source."""
     from matplotlib import pyplot as plt
     from matplotlib.backends.backend_pdf import PdfPages
@@ -212,6 +263,8 @@ def _render(body: dict, pages: list[dict], page_inputs, *, description: str = ''
             with PdfPages(target) as pdf:
                 pdf.infodict()['Title'] = 'BobSim study results'
                 pdf.infodict()['Subject'] = description
+                if overview:
+                    _overview(pdf, *overview)
                 for _, fig in figures:
                     if description:
                         fig.text(.04, .025, description, fontsize=7, wrap=True)

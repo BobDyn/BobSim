@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from app import studies, study_workers
+from app import native_preparation, studies, study_workers
 from app.jobs import JobStore
 from common import compute_budget
 
@@ -57,6 +57,7 @@ def test_scheduler_overlaps_cases_and_waits_before_shared_work(tmp_path, monkeyp
             'reserved_memory_bytes': 2 * compute_budget.GIB, 'memory_per_worker_bytes': compute_budget.GIB}
     monkeypatch.setattr(studies, 'worker_budget', lambda _: plan)
     monkeypatch.setattr(studies, '_prepare_binary', lambda *args: None)
+    monkeypatch.setattr(native_preparation, 'missing', lambda *args: [])
     barrier = threading.Barrier(2)
     finished = []
     def execute(vehicle, analysis, job_id, label):
@@ -78,6 +79,31 @@ def test_scheduler_overlaps_cases_and_waits_before_shared_work(tmp_path, monkeyp
     assert [c['status'] for c in batch['cases']] == ['succeeded', 'failed', 'succeeded']
     assert 'solver evidence' in batch['cases'][1]['error']
     assert all(c['duration_s'] >= 0 for c in batch['cases'])
+
+
+def test_scheduler_publishes_completed_cases_before_another_binary_build(tmp_path, monkeypatch):
+    jobs = JobStore(1000)
+    job = jobs.create('study', 'study', [])
+    monkeypatch.setattr(studies.actions, 'JOBS', jobs)
+    monkeypatch.setattr(studies, '_write', lambda *args: None)
+    monkeypatch.setattr(studies, '_path', lambda _: tmp_path / 'study.json')
+    plan = {'workers': 2, 'cpu_threads': 8, 'available_memory_bytes': 12 * compute_budget.GIB,
+            'reserved_memory_bytes': 2 * compute_budget.GIB, 'memory_per_worker_bytes': compute_budget.GIB}
+    monkeypatch.setattr(studies, 'worker_budget', lambda _: plan)
+    batch = {'vehicles': [{'id': 'v', 'vehicle': {}}],
+             'analyses': [{'id': 'a', 'workflow_id': 'four-post'},
+                          {'id': 'b', 'workflow_id': 'mbd-maneuver'}],
+             'cases': [{'vehicle_id': 'v', 'analysis_id': a, 'label': a, 'status': 'queued'}
+                       for a in ('a', 'b')]}
+    monkeypatch.setattr(native_preparation, 'missing',
+                        lambda vehicle, action: ['maneuver'] if action == 'run-mbd-maneuver' else [])
+    def prepare(vehicle, workflow, job_id):
+        if workflow == 'mbd-maneuver':
+            assert batch['cases'][0]['status'] == 'succeeded'
+    monkeypatch.setattr(studies, '_prepare_binary', prepare)
+    monkeypatch.setattr(study_workers, 'execute', lambda *args: {'id': args[-1]})
+    studies._run_cases({'id': 'study'}, batch, job['id'])
+    assert [case['status'] for case in batch['cases']] == ['succeeded', 'succeeded']
 
 
 def test_cancellation_does_not_dispatch_queued_cases(tmp_path, monkeypatch):

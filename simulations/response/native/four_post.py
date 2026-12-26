@@ -86,11 +86,13 @@ class AxleRunner:
 
     def run(self, *, signals, mode, cases, execution):
         """Run each static-balance iteration with fresh runtime calibration."""
+        from simulations.response.mbd.four_post.four_post_eval_sim import AXLE_ACTUATION
+
         outputs = []
         for case in cases:
             vehicle = copy.deepcopy(self.vehicle)
-            for side, prefix, bar_prefix in (("front", "pVehicle.pFrAxleDW", "pFrStabar"),
-                                             ("rear", "pVehicle.pRrAxleDW", "pRrStabar")):
+            for side, prefix in AXLE_ACTUATION.items():
+                bar_prefix = "pFrStabar" if side == "front" else "pRrStabar"
                 shock = vehicle[side]["actuation"]["shock"]
                 shock["free_length_m"] = case[prefix + ".springFreeLength"]
                 table = shock["spring_table"]["table"]
@@ -120,15 +122,17 @@ class AxleRunner:
             output = {"time": time, "_status": "ok", "_case_label": case.get("_case_label", "Four Post")}
             for signal in signals:
                 prefix, suffix = signal.split(".", 1)
-                kind = "knc-front" if prefix == "frKnC" else "knc-rear"
+                kind = {"fr": "knc-front", "rr": "knc-rear"}[prefix[:2]]
+                component = {"KnC": "knc", "AxleDW": "axle", "ChassisActuator": "chassisActuator"}[prefix[2:]]
+                channel = f"{component}.{suffix}"
                 frame = frames[kind]
-                values = np.interp(time, frame["time"], frame["knc." + suffix])
+                values = np.interp(time, frame["time"], frame[channel])
                 # Rear anti-squat requires drive torque through the shafts. The
                 # rear braking rig still supplies the roll/load-transfer sweep.
-                if prefix == "rrKnC":
+                if kind == "knc-rear":
                     traction = frames["knc-rear-traction"]
                     values = np.where(time < 60, np.interp(
-                        time, traction["time"], traction["knc." + suffix]), values)
+                        time, traction["time"], traction[channel]), values)
                 output[signal] = values
             directory = self.root / USER_RESULTS_ROOT / "four-post"
             directory.mkdir(parents=True, exist_ok=True)

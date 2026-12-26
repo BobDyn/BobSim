@@ -7,6 +7,13 @@
   const elapsed = seconds => !Number.isFinite(seconds) ? '' : seconds < 60 ? `${Math.floor(seconds)} s`
     : `${Math.floor(seconds / 60)}m ${Math.floor(seconds % 60)}s`;
 
+  function failure(message) {
+    const lines=message.trim().split(/\r?\n/);
+    const reason=lines.filter(line=>/^\w+(Error|Exception):/.test(line)).at(-1) || lines.at(-1);
+    const summary=reason.replace(/^\w+(Error|Exception):\s*/, '') || 'Simulation failed';
+    const details=lines.length>1 ? `<details><summary>Diagnostics</summary><pre>${esc(message)}</pre></details>` : '';
+    return `<small class="study-error">${esc(summary)}</small>${details}`;
+  }
   function groups(batch, now = Date.now() / 1000, workflows = []) {
     const analyses = new Map((batch.analyses || []).map(a => [a.id,a]));
     const names = new Map((batch.vehicles || []).map(v => [v.id,v.name]));
@@ -65,7 +72,7 @@
       <div class="study-execution-groups">${entries.map(group=>`<details data-progress-group="${esc(group.id)}" data-complete="${group.completed===group.total}" data-failed="${Boolean(group.failed)}" ${previous?(openGroups.has(group.id)?'open':''):'open'}>
         <summary><strong>${esc(group.name)}</strong><span>${group.completed} / ${group.total} ${group.unit==='points'?'accepted':'completed'}${group.running?` · ${group.running} running`:''}${group.failed?` · ${group.failed} failed`:''}</span></summary>
         <progress max="${group.total}" value="${group.unit==='points'?group.completed:group.finished}" aria-label="${esc(group.name)} ${group.unit==='points'?'accepted points':'finished cases'}"></progress>
-        <ul>${group.rows.map(row=>`<li data-status="${esc(row.status)}"><span>${esc(row.name)}</span><strong>${esc(statusLabel(row.status))}</strong><span>${esc(row.elapsed)}</span>${row.detail?`<small>${esc(row.detail)}</small>`:''}${row.error?`<small class="study-error">${esc(row.error)}</small>`:''}</li>`).join('')}</ul>
+        <ul>${group.rows.map(row=>`<li data-status="${esc(row.status)}"><span>${esc(row.name)}</span><strong>${esc(statusLabel(row.status))}</strong><span>${esc(row.elapsed)}</span>${row.detail?`<small>${esc(row.detail)}</small>`:''}${row.error?failure(row.error):''}</li>`).join('')}</ul>
       </details>`).join('')}</div>
       ${running && job?.log?`<details class="study-execution-output" ${outputOpen?'open':''}><summary>Latest solver output</summary><pre>${esc(job.log.trim().split('\n').slice(-5).join('\n'))}</pre></details>`:''}</details>`;
     host.querySelector('.study-execution-groups').scrollTop=scroll;

@@ -231,15 +231,15 @@ def test_kinematic_solve_ignores_actuation_entirely() -> None:
     If the solver ever starts reading actuation, dropping the bar by default would
     silently change kinematic results and this test should fail loudly.
     """
-    from engines.kinpy import CornerKinematics
+    from tests.reference_hardpoints import HardpointSweep
 
     baseline = _baseline()
     stripped = load_yaml(repo_root() / "vehicle.yml")
     stripped["rear"].pop("actuation", None)
 
     sweep = (-0.02, 0.0, 0.02)
-    with_actuation = CornerKinematics.from_vehicle(baseline, "rear").solve_sweep(sweep, roll_deg=())
-    without = CornerKinematics.from_vehicle(stripped, "rear").solve_sweep(sweep, roll_deg=())
+    with_actuation = HardpointSweep.from_vehicle(baseline, "rear").solve_sweep(sweep, roll_deg=())
+    without = HardpointSweep.from_vehicle(stripped, "rear").solve_sweep(sweep, roll_deg=())
     assert with_actuation["curves"] == without["curves"]
 
 

@@ -89,19 +89,21 @@ const base = process.env.BOBSIM_URL || 'http://127.0.0.1:8769';
     }
     // Native YMD is added and configured through the same picker and row.
     const retained=structuredClone(fakeStudy.operating_points.run_ids);
-    await page.getByRole('button',{name:'Configure YMD',exact:true}).click();
+    await page.getByRole('button',{name:'Configure YMD (registered vehicle)',exact:true}).click();
     await page.locator('#op-source').waitFor();
     page.once('dialog',dialog=>dialog.accept());
     await page.getByRole('button',{name:'Delete simulation',exact:true}).click();
     await page.locator('.bs-study-overview').waitFor();
-    assert.equal(await page.getByRole('button',{name:'Configure YMD',exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Configure YMD (registered vehicle)',exact:true}).count(),0);
     assert.deepEqual(fakeStudy.operating_points.run_ids,retained);
     await page.getByRole('button',{name:'Add simulation',exact:true}).click();
-    await page.locator('[data-configure-workflow="ymd"]').click();
+    // A registered solver and the calibration-aware Study YMD coexist.
+    await page.locator('[data-configure-workflow="ymd"]').waitFor();
+    await page.locator('[data-configure-workflow="native-ymd"]').click();
     await page.locator('#op-source').waitFor();
     await page.locator('.study-workflow-nav [data-study-tab="vehicles"]').click();
-    await page.getByRole('button',{name:'Configure YMD',exact:true}).waitFor();
-    assert.equal(await page.getByRole('button',{name:'Configure YMD',exact:true}).count(),1);
+    await page.getByRole('button',{name:'Configure YMD (registered vehicle)',exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Configure YMD (registered vehicle)',exact:true}).count(),1);
     assert.deepEqual(rejected,[]);assert.deepEqual(errors,[]);
     console.log('PASS: study switch/recovery, sweep preview, direct picker, intercepted creation into settings, both themes. No simulations or persistent variants created.');
   } catch(error) {

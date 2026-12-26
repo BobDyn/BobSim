@@ -7,7 +7,7 @@ const read = name => fs.readFileSync(`app/static/${name}.js`, 'utf8');
   for (const saved of ['light', 'dark', null, 'unavailable']) {
     let stored = saved, bodyDark;
     const document = {documentElement: {dataset: {}}, body: null};
-    const context = vm.createContext({document, window: {}, localStorage: {
+    const context = vm.createContext({document, Event, window: {dispatchEvent: event => assert.equal(event.type, 'bobsim-palette')}, localStorage: {
       getItem() { if (saved === 'unavailable') throw Error('blocked'); return stored; },
       setItem(key, value) { if (saved === 'unavailable') throw Error('blocked'); stored = value; },
     }});
@@ -22,7 +22,7 @@ const read = name => fs.readFileSync(`app/static/${name}.js`, 'utf8');
 
   // Switching must redraw all painted surfaces without rebuilding forms.
   const calls = [];
-  const context = vm.createContext({state: {dark: true}, window: {BobSimTheme: {apply: value => calls.push(value)}},
+  const context = vm.createContext({state: {dark: true}, window: {BobSimTheme: {apply: value => {context.window.BobSimTheme.dark = value; context.refreshTheme();}}},
     document: {dispatchEvent: event => calls.push(event.type)}, CustomEvent: class {constructor(type) {this.type = type;}}});
   for (const name of ['renderThemeButton', 'drawVehicleFromForm', 'drawSuspensionPlotModal', 'drawGeometryPlotPanel', 'drawArchitectureConnectionCanvas', 'drawResultPlotCanvas']) context[name] = () => calls.push(name);
   const source = read('app');

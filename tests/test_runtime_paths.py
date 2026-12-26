@@ -1,5 +1,4 @@
 from pathlib import Path
-from types import SimpleNamespace
 import sys
 
 import pytest
@@ -61,31 +60,28 @@ def test_frozen_response_reads_edited_inputs_and_writes_runtime_results(monkeypa
     # A different cwd catches accidental dependence on the launch directory.
     monkeypatch.chdir(tmp_path)
     root = vehicle_io.repo_root()
-    active = config_io.active_config_path("reduced_order_eval_config.yml")
+    active = config_io.active_config_path("lap_time_eval_config.yml")
     active.parent.mkdir(parents=True)
-    data = vehicle_io.load_yaml(source / "simulations/response/reduced/reduced_order_eval_config.yml")
-    data.update(model_dof=3, stop_time_s=0.1, sample_period_s=0.01, speed_mps=7.0)
+    data = vehicle_io.load_yaml(source / "simulations/lap/lap_time_eval_config.yml")
+    data["qss"]["max_speed_mps"] = 17
     active.write_text(vehicle_io.dump_vehicle(data))
-    (root / "vehicle.yml").write_text("vehicle:\n  name: Edited vehicle\n")
-    calls = {}
+    (root / "vehicle.yml").write_text("vehicle: {name: Edited}\n")
 
-    def simulate(**kwargs):
-        calls.update(kwargs)
-        return SimpleNamespace(time_s=[0.0, 0.1], signals={"speed": [7.0, 7.0]}, success=True)
+    def simulate(path, scenario):
+        assert path == active and scenario == "qss"
+        assert vehicle_io.load_yaml(path)["qss"]["max_speed_mps"] == 17
+        return dict(model_dof=None, qss_converged=True)
 
     def report(workflow, output, config, summary, *, vehicle_name):
-        assert vehicle_name == "Edited vehicle"
-        assert output == root / "app/user_data/results/reduced-step-steer"
-        (output / "report.pdf").write_bytes(b"report fixture")
+        assert vehicle_name == "Edited"
+        assert output == root / "simulations/lap/results"
+        output.mkdir(parents=True)
+        (output / "qss_report.pdf").write_bytes(b"report fixture")
 
-    monkeypatch.setattr(python_simulations, "run_step_steer", simulate)
-    monkeypatch.setattr(python_simulations, "build_dynpy_report", report)
-    python_simulations.run("reduced-step-steer")
-    assert calls["vehicle_path"] == root / "vehicle.yml"
-    assert calls["speed_mps"] == 7.0
-    assert calls["stop_time_s"] == 0.1
-    output = root / "app/user_data/results/reduced-step-steer"
-    assert {path.name for path in output.iterdir()} == {"signals.csv", "summary.json", "report.pdf"}
+    monkeypatch.setattr(python_simulations, "run_lap_time_evaluation", simulate)
+    monkeypatch.setattr(python_simulations, "build_lap_report", report)
+    python_simulations.run("lap-qss")
+    assert (root / "simulations/lap/results/qss_report.pdf").is_file()
     assert not (tmp_path / "legacy").exists()
 
 
@@ -127,3 +123,18 @@ for name, attributes in {checks!r}.items():
         cwd=vehicle_io.repo_root(), env={**os.environ, "BOBSIM_HOME": str(tmp_path)},
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_frozen_worker_stays_in_staged_case(monkeypatch, tmp_path):
+    from app import app
+
+    case = tmp_path / "case"
+    case.mkdir()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "argv", ["BobSim", "--run-module", "app.study_workers"])
+    monkeypatch.setenv("BOBSIM_HOME", str(tmp_path / "shared"))
+    monkeypatch.setenv("BOBSIM_RUN_ROOT", str(case))
+    monkeypatch.setattr(app, "_seed_runtime_root", lambda root: pytest.fail("unexpected reseed"))
+    assert app._prepare_runtime_root() == Path.cwd() == vehicle_io.repo_root() == case
+    assert not (tmp_path / "shared").exists()

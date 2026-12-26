@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from common.vehicle_io import parse_tir, repo_root
-from engines.dynpy.tire import MF52_COEFFICIENTS, MF52Tire
+from common.mf52 import MF52_COEFFICIENTS, MF52Tire
 
 
 @pytest.fixture

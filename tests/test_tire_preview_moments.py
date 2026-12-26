@@ -7,7 +7,7 @@ import pytest
 
 from app.tire_eval import _mf52_curves
 from common.vehicle_io import parse_tir, repo_root
-from engines.dynpy.tire import MF52Tire
+from common.mf52 import MF52Tire
 
 
 def test_preview_moments_match_dynamics_evaluator():

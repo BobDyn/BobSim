@@ -74,7 +74,9 @@ def run(vehicle: dict, kind: str, settings: dict | None = None, *, neutral_setup
         step = 0.1
         signals = ("time|knc.*|inputs.steer|steerPosition.flange.tau|chassisActuator.rollDOF.tau|"
                    "leftLoad.worldForce.force.*|rightLoad.worldForce.force.*|axle.(left|right)CP.r_0.*|"
-                   "brakes.*|chassisActuator.chassisFrame.r_0.*|"
+                   "brakes.*|chassisActuator.chassisFrame.r_0.*|chassisActuator.sprungLoads.frame_a.(f|t).*|"
+                   "axle.(left|right)CP.(f|t).*|axle.(left|right)Tire.chassisFrame.r_0.*|"
+                   "axle.(left|right)ShockLinkage.TabularSpring.force.f|"
                    "axle.(left|right)WishboneUprightLoop.(upper|lower)Frame_(i|o).r_0.*")
     else:
         stop = float(settings.pop("duration", 10.0))

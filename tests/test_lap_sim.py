@@ -2,21 +2,17 @@ from __future__ import annotations
 
 import csv
 import shutil
-from typing import cast
 
 import numpy as np
 import pytest
 import yaml
 
-from engines.dynpy import DOFModel, create_model, load_reduced_vehicle_parameters
 from simulations.lap.core import (
     GGVMap,
     TrackCorridor,
     optimize_racing_line,
-    simulate_transient_lap,
     solve_qss_lap,
 )
-from simulations.lap.lap_time_eval_sim import run_lap_time_evaluation
 
 
 @pytest.fixture(scope="module")
@@ -242,112 +238,14 @@ def test_minimum_time_line_keeps_best_qss_candidate(
     assert result.centerline_lap_time_s > 0.0
 
 
-@pytest.mark.parametrize("dof", (3, 6, 10, 14))
-def test_forward_transient_executes_against_same_qss_reference(
-    circular_corridor: TrackCorridor,
-    synthetic_ggv: GGVMap,
-    dof: int,
-) -> None:
-    line = circular_corridor.line_from_offsets(
-        np.zeros(circular_corridor.gate_count),
-        sample_step_m=2.0,
-    )
-    qss = solve_qss_lap(line, synthetic_ggv, max_speed_mps=12.0)
-    model = create_model(cast(DOFModel, dof), load_reduced_vehicle_parameters())
-    result = simulate_transient_lap(
-        model,
-        qss,
-        sample_period_s=0.05,
-        stop_time_s=0.1,
-        steering_trim_step_m=20.0,
-    )
-
-    assert result.transient.success, result.transient.message
-    assert result.qss_reference is qss
-    assert result.transient.time_s[-1] == pytest.approx(0.1)
-    assert result.unwrapped_progress_m[-1] > 0.0
-    assert np.all(np.isfinite(result.lateral_error_m))
-
-
-@pytest.mark.parametrize("scenario", ("qss", "transient"))
-def test_lap_time_runner_writes_qss_artifacts(tmp_path, monkeypatch, scenario) -> None:
-    from simulations.lap import lap_time_eval_sim as runner
-    original = runner.simulate_transient_lap
-
-    def short_lap(*args, **kwargs):
-        return original(*args, **kwargs, stop_time_s=0.1)
-
-    monkeypatch.setattr(runner, "simulate_transient_lap", short_lap)
-    ggv_path = tmp_path / "ggv.csv"
-    with ggv_path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(("speed_mps", "ay_mps2", "ax_accel_mps2", "ax_brake_mps2"))
-        for speed in (2.0, 15.0, 30.0):
-            for ay, accel, brake in ((-8.0, 0.0, 0.0), (0.0, 4.0, -8.0), (8.0, 0.0, 0.0)):
-                writer.writerow((speed, ay, accel, brake))
-
-    output_path = tmp_path / "results"
-    config_path = tmp_path / "lap.yml"
-    config_path.write_text(
-        yaml.safe_dump(
-            {
-                "schema": "bobsim.lap-time.v1",
-                "vehicle": "vehicle.yml",
-                "model_dof": 3,
-                "event": {"name": "endurance", "drive_power_limit_w": 32_000.0},
-                "track": {
-                    "boundary_csv": "simulations/lap/tracks/endurance_reference.csv",
-                    "vehicle_width_m": 1.35,
-                    "safety_margin_m": 0.15,
-                    "sample_step_m": 2.0,
-                },
-                "racing_line": {"mode": "centerline"},
-                "qss": {"ggv_csv": ggv_path.as_posix(), "generate_if_missing": False},
-                "transient": {},
-                "output": {"directory": output_path.as_posix()},
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    summary = run_lap_time_evaluation(config_path, scenario=scenario)
-
-    assert summary["ggv_speed_min_mps"] == 2.
-    assert summary["ggv_speed_max_mps"] == 30.
-    assert summary["ggv_range_limited"] == (summary["qss_max_speed_mps"] >= 30. - 1e-6)
-    assert summary["model_dof"] == 3
-    assert summary["effective_drive_power_limit_w"] == pytest.approx(32_000.0)
-    assert summary["ggv_provenance"]["status"] == "supplied_unverified"
-    assert not summary["study_scope"]["competition_points_supported"]
-    assert summary["qss_converged"]
-    assert summary["optimized_qss_lap_time_s"] > 0.0
-    assert (output_path / "qss_lap.csv").is_file()
-    assert (output_path / "summary.json").is_file()
-    import pandas as pd
-    usage = pd.read_csv(output_path / "qss_operating_states.csv")
-    frequency = pd.read_csv(output_path / "qss_state_frequency.csv")
-    assert usage.duration_s.sum() == pytest.approx(summary["optimized_qss_lap_time_s"])
-    assert frequency.time_percent.sum() == pytest.approx(100.)
-    assert (output_path / "usage_ggv.csv").read_bytes() == ggv_path.read_bytes()
-    assert (output_path / "qss_ggv_usage.png").is_file()
-    if scenario == "transient":
-        actual = pd.read_csv(output_path / "transient_operating_states.csv")
-        assert actual.duration_s.sum() == pytest.approx(.1)
-        assert actual.time_percent.sum() == pytest.approx(100.)
-    assert (output_path / "transient_lap.csv").exists() == (scenario == "transient")
-    if scenario == "transient":
-        from app.visual import reduced_scene_payload
-        from common.vehicle_io import repo_root
-        path = output_path / "transient_signals.csv"
-        assert path.is_file()
-        replay = reduced_scene_payload(repo_root() / "vehicle.yml", path, 3)
-        assert replay.header["frames"] > 1
-
-
 def test_lap_time_runner_writes_its_checkout_results_under_the_output_env(tmp_path, monkeypatch) -> None:
     from simulations.lap import lap_time_eval_sim as runner
     from common.vehicle_io import OUTPUT_ENV, repo_root
 
+    def prepared(path, **kwargs):
+        return GGVMap.from_csv(path), path, {"status": "linked"}
+
+    monkeypatch.setattr(runner, "_compiled_map", prepared)
     ggv_path = tmp_path / "ggv.csv"
     with ggv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
@@ -364,8 +262,8 @@ def test_lap_time_runner_writes_its_checkout_results_under_the_output_env(tmp_pa
             {
                 "schema": "bobsim.lap-time.v1",
                 "vehicle": "vehicle.yml",
-                "model_dof": 3,
-                "event": {"name": "endurance", "drive_power_limit_w": 32_000.0},
+                "engine": "BobLib.LiteDirect",
+                "event": {"name": "endurance"},
                 "track": {
                     "boundary_csv": "simulations/lap/tracks/endurance_reference.csv",
                     "vehicle_width_m": 1.35,
@@ -408,3 +306,12 @@ def test_signed_csv_preserves_turn_capability_and_lap_direction(tmp_path, circul
     right = solve_qss_lap(replace(line, curvature_per_m=-line.curvature_per_m), ggv)
     assert left.converged and right.converged
     assert right.lap_time_s > left.lap_time_s
+
+
+def test_single_speed_signed_scalar_lookup():
+    table = GGVMap.from_arrays([12.], [-3., 0., 5.], [[0., 6., 0.]], [[-1., -9., 0.]])
+    for speed in (8., 12., 18.):
+        assert table.longitudinal_limit(speed, -1.5, "brake") == -5.
+        assert table.longitudinal_limit(speed, 2.5, "drive") == 3.
+        assert np.isnan(table.longitudinal_limit(speed, -4., "drive"))
+    assert np.isnan(table.longitudinal_limit(12., np.nan, "drive"))

@@ -140,6 +140,13 @@ def _read_inputs(ds: Any, run: dict | None, sim: dict | None) -> tuple[dict, dic
             if workflow in {'lap-qss', 'lap-transient', 'racing-line'} and file['label'] in {
                     'QSS lap', 'Transient lap', 'Signals'}:
                 lap_tables[file['label']] = frame.apply(pd.to_numeric, errors='coerce').to_dict('records')
+            if (workflow == "ymd" and file["label"] == "Raw CSV"
+                    and (run.get("model") or {}).get("engine") == "BobLib.LiteDirect"):
+                from common.reporting.envelope_results import compiled_ymd, ymd
+                plots, native_grid = ymd(compiled_ymd(frame.to_dict("records")))
+                config["plots"] = {**plots, **config.get("plots", {})}
+                result["series"].update(native_grid["series"])
+                warnings = []
             if workflow == 'ggv' and file['label'] == 'Raw CSV':
                 envelope_rows = frame.apply(pd.to_numeric, errors='coerce').to_dict('records')
             numeric = frame.apply(pd.to_numeric, errors="coerce").dropna(axis=1, how="all")

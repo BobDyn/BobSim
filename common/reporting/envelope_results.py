@@ -60,6 +60,25 @@ def ggv(rows: list[dict]) -> tuple[dict, dict]:
     return pages, {'series': series, 'envelope_topology': topology}
 
 
+def compiled_ymd(rows: list[dict]) -> dict:
+    """Recover native grid coordinates and validity from a published LiteDirect CSV."""
+    from common.reporting.metrics import scalar
+
+    cells = {}
+    speeds = set()
+    for source in rows:
+        row = {key: scalar(value) for key, value in source.items()}
+        speed, beta, steering = (row.get(k) for k in ("speed", "beta_deg", "steering_deg"))
+        if not all(_finite(v) for v in (speed, beta, steering)):
+            continue
+        residual = row.get("residual_max")
+        row["accepted"] = (_finite(residual) and 0 <= residual < 1e-6
+                           and _finite(row.get("ay")) and _finite(row.get("yaw_moment_Nm")))
+        speeds.add(speed)
+        cells[f"{speed:g}/{beta:g}/{steering:g}"] = row
+    return dict(cells=cells, speeds=sorted(speeds))
+
+
 def ymd(run: dict) -> tuple[dict, dict]:
     """Describe accepted native YMD grid curves using the recorded grid adjacency."""
     series: dict = {}

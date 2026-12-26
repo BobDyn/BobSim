@@ -4,6 +4,8 @@
   const esc = BobSimForms.escape;
   const format = value => value === null || value === undefined ? 'Unavailable' :
     typeof value === 'number' ? value.toLocaleString(undefined, {maximumSignificantDigits:4}) : String(value);
+  const quantity = row => row.units==='s' && typeof row.value==='number' && /lap.time/i.test(row.display?.label||'')
+    ? row.value.toFixed(3) : format(row.value);
   const displayObservation = row => row.units==='g' && typeof row.value==='number'
     ? {...row,value:row.value*9.80665,units:'m/s²'} : row;
   const condition = values => Object.entries(values || {}).map(([key,value]) => {
@@ -29,7 +31,8 @@
     let views=options.views||base.results.views||[],group=options.group||'',tablePage=0;
     const pageSize=25;
     const models = [...new Set(cases.map(c => {
-      const {basis,model}=c.results.method,fidelity=model.fidelity;
+      const {basis,model}=c.results.method;
+      const fidelity=globalThis.BobSimStudyPlan?.displayModel(model,c.workflow_id)?.fidelity ?? model.fidelity;
       return fidelity&&!basis.toLowerCase().includes(fidelity.toLowerCase())?`${basis} · ${fidelity}`:basis;
     }))];
     host.classList.add('result-summary');
@@ -84,12 +87,12 @@
       find('[data-range]').textContent=filtered.length?`${start+1}–${start+rows.length} of ${filtered.length}`:'0 results';
       // Explicit case rows preserve different conditions/units/methods. No implicit
       // averaging, interpolation or subtraction between incompatible results.
-      find('[data-table]').innerHTML=`<table><thead><tr><th>Quantity</th>${cases.length>1?'<th>Vehicle</th>':''}<th>Condition</th><th>Value</th><th>Acceptance</th></tr></thead><tbody>${rows.map((r,i)=>`<tr><th scope="row"><button type="button" class="result-quantity-link" data-result="${i}">${esc(r.display.label)}</button></th>${cases.length>1?`<td>${esc(r.vehicle)}</td>`:''}<td>${esc(condition(r.conditions)||'Report summary')}</td><td>${esc(format(displayObservation(r).value))}${r.value!==null?' '+esc(displayObservation(r).units):''}</td><td>${esc(acceptance(r))}</td></tr>`).join('')}</tbody></table>${rows.length?'':'<p>No matching results at this condition.</p>'}`;
+      find('[data-table]').innerHTML=`<table><thead><tr><th>Quantity</th>${cases.length>1?'<th>Vehicle</th>':''}<th>Condition</th><th>Value</th><th>Acceptance</th></tr></thead><tbody>${rows.map((r,i)=>`<tr><th scope="row"><button type="button" class="result-quantity-link" data-result="${i}">${esc(r.display.label)}</button></th>${cases.length>1?`<td>${esc(r.vehicle)}</td>`:''}<td>${esc(condition(r.conditions)||'Report summary')}</td><td>${esc(quantity(displayObservation(r)))}${r.value!==null?' '+esc(displayObservation(r).units):''}</td><td>${esc(acceptance(r))}</td></tr>`).join('')}</tbody></table>${rows.length?'':'<p>No matching results at this condition.</p>'}`;
       find('[data-table]').onclick=e=>{const button=e.target.closest('[data-result]');if(button)inspect(rows[Number(button.dataset.result)]);};
     }
     function draw() {
       const cards=catalog.headlines(all,cases,selected,group),inspectRows=[];
-      const valueHtml=stored=>{const row=displayObservation(stored);return `${esc(format(row.value))}${row.value!==null?` <small>${esc(row.units)}</small>`:''}`;};
+      const valueHtml=stored=>{const row=displayObservation(stored);return `${esc(quantity(row))}${row.value!==null?` <small>${esc(row.units)}</small>`:''}`;};
       host.querySelector('[data-values]').innerHTML=cards.map(card=>{
         if(cases.length===1){
           const row=card.values[0].row,index=inspectRows.push(row)-1;

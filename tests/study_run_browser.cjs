@@ -61,10 +61,10 @@ const base=process.env.BOBSIM_URL||'http://127.0.0.1:8768';
   await page.locator('.study-dashboard').waitFor();await page.locator('#study-run').click();
   await page.locator('.study-run-review').waitFor();
   for(const checkbox of await page.locator('[data-run-analysis]:not([data-run-analysis="native-ymd"])').all())await checkbox.locator('..').click();
-  if(study.operating_points)await page.getByText('YMD',{exact:true}).filter({has:page.locator('input[type="checkbox"]')}).click();
+  if(study.operating_points?.enabled)await page.locator('[data-run-analysis="native-ymd"]').locator('..').click();
   assert(await page.locator('[data-study-action="launch-study"]').isDisabled());
   for(const checkbox of await page.locator('[data-run-analysis]:not([data-run-analysis="native-ymd"])').all())await checkbox.locator('..').click();
-  if(study.operating_points)await page.getByText('YMD',{exact:true}).filter({has:page.locator('input[type="checkbox"]')}).click();
+  if(study.operating_points?.enabled)await page.locator('[data-run-analysis="native-ymd"]').locator('..').click();
   for(const dark of [false,true]){
     await page.evaluate(dark=>{if(state.dark!==dark)toggleTheme();},dark);
     await page.screenshot({path:`/tmp/bobsim-run-review-${dark?'dark':'light'}.png`});

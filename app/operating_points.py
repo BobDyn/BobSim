@@ -82,7 +82,7 @@ def validate_settings(speeds: list | None, workers: int) -> tuple[list[float], i
     if not isinstance(speeds, list) or not 1 <= len(speeds) <= 16:
         raise ValueError('Choose 1–16 speeds')
     speeds = [float(v) for v in speeds]
-    if any(not math.isfinite(v) or not 0 < v <= 100 for v in speeds) or len(set(speeds)) != len(speeds):
+    if any(not math.isfinite(v) or not 0 < v <= 100 for v in speeds) or len({f"{v:g}" for v in speeds}) != len(speeds):
         raise ValueError('Speeds must be distinct finite values between 0 and 100 m/s')
     if type(workers) is not int or workers not in (1, 2, 3, 4):
         raise ValueError('Choose 1–4 workers')
