@@ -32,6 +32,19 @@ RUN cd /tmp/bobsim \
     && uv sync --locked --no-cache \
     && rm -rf /tmp/bobsim
 
+# Lite's solver needs the SUNDIALS 7 API. The base image has 5.4, inside OpenModelica.
+# This is Ubuntu's own source package, because its binary package for this release is 5.8.
+ARG SUNDIALS_SHA256=8ed409272af77e958d0ac02fd72199d8643063faf2aa61811e5c615d7db5cf8e
+RUN curl -fL --retry 10 --retry-delay 5 -o /tmp/sundials.tar.xz \
+        https://archive.ubuntu.com/ubuntu/pool/universe/s/sundials/sundials_7.1.1+dfsg1.orig.tar.xz \
+    && echo "${SUNDIALS_SHA256}  /tmp/sundials.tar.xz" | sha256sum -c - \
+    && mkdir /tmp/sundials && tar -xf /tmp/sundials.tar.xz -C /tmp/sundials --strip-components=1 \
+    && cmake -S /tmp/sundials -B /tmp/sundials/build -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_STATIC_LIBS=OFF -DEXAMPLES_ENABLE_C=OFF -DEXAMPLES_INSTALL=OFF \
+        -DBUILD_ARKODE=OFF -DBUILD_CVODES=OFF -DBUILD_IDA=OFF -DBUILD_IDAS=OFF -DBUILD_KINSOL=OFF \
+    && cmake --build /tmp/sundials/build -j"$(nproc)" --target install \
+    && ldconfig && rm -rf /tmp/sundials /tmp/sundials.tar.xz
+
 # Pre-download the OpenModelica package index with a longer curl timeout.
 # This avoids relying on OpenModelica's shorter internal curl timeout.
 RUN mkdir -p /root/.openmodelica/libraries \
