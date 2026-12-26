@@ -42,8 +42,6 @@ def _field(
 
 # Historical outputs need their original workflow and steering metadata.
 LEGACY_RESPONSE_WORKFLOWS = frozenset({"lap-transient", "maneuver", "reduced-ramp-steer", "reduced-step-steer"})
-LEGACY_RESPONSE_ACTIONS = frozenset({"run-lap-transient", "run-maneuver",
-                                     "run-reduced-ramp-steer", "run-reduced-step-steer"})
 MODELICA_RESPONSE_REASON = "Vehicle response uses Modelica. Create a new maneuver with handwheel-angle inputs."
 
 ARCHITECTURE_CHOICES = ("direct", "bellcrank", "bellcrank_stabar")
@@ -572,24 +570,22 @@ BASE_CONFIG_SPECS: dict[str, ConfigSpec] = {
             _field("test.directions", "Directions", kind="list", group="Input", choices=DIRECTION_CHOICES),
         ),
     ),
-    **{
-        name: ConfigSpec(id=name, group="response", label="Maneuver",
-            path="bobsim/analyses/maneuver/maneuver_config.yml", workflow_id=name, relocatable=True,
-            fields=(
-                *((_field("model_dof", "Fidelity", kind="select", group="Model",
-                          choices=("3", "6", "10", "14")),) if name == "maneuver" else ()),
-                _field("maneuver", "Maneuver", kind="select", group="Input", choices=("ramp", "step", "sine")),
-                _field("speed_mps", "Target speed", kind="number", group="Run", unit="m/s"),
-                _field("amplitude_deg", "Handwheel magnitude" if name == "mbd-maneuver" else "Roadwheel magnitude",
-                       kind="number", group="Input", unit="deg"),
-                _field("start_time_s", "Start time", kind="number", group="Input", unit="s"),
-                _field("ramp_duration_s", "Ramp duration", kind="number", group="Input", unit="s"),
-                _field("rise_time_s", "Rise time", kind="number", group="Input", unit="s"),
-                _field("frequency_hz", "Frequency", kind="number", group="Input", unit="Hz"),
-                _field("stop_time_s", "Simulation end", kind="number", group="Run", unit="s"),
-                _field("sample_period_s", "Sample period", kind="number", group="Run", unit="s"),
-            )) for name in ("maneuver", "mbd-maneuver")
-    },
+    "mbd-maneuver": ConfigSpec(
+        id="mbd-maneuver", group="response", label="Maneuver",
+        path="bobsim/analyses/maneuver/maneuver_config.yml", workflow_id="mbd-maneuver", relocatable=True,
+        fields=(
+            _field("maneuver", "Maneuver", kind="select", group="Input", choices=("ramp", "step", "sine")),
+            _field("speed_mps", "Target speed", kind="number", group="Run", unit="m/s"),
+            _field("amplitude_deg", "Handwheel magnitude",
+                   kind="number", group="Input", unit="deg"),
+            _field("start_time_s", "Start time", kind="number", group="Input", unit="s"),
+            _field("ramp_duration_s", "Ramp duration", kind="number", group="Input", unit="s"),
+            _field("rise_time_s", "Rise time", kind="number", group="Input", unit="s"),
+            _field("frequency_hz", "Frequency", kind="number", group="Input", unit="Hz"),
+            _field("stop_time_s", "Simulation end", kind="number", group="Run", unit="s"),
+            _field("sample_period_s", "Sample period", kind="number", group="Run", unit="s"),
+        ),
+    ),
     "racing-line": ConfigSpec(
         id="racing-line", group="track", label="Racing line",
         path="bobsim/analyses/racing_line/racing_line_config.yml", workflow_id="racing-line", relocatable=True,
@@ -603,65 +599,11 @@ BASE_CONFIG_SPECS: dict[str, ConfigSpec] = {
                              "Wheelbase places gates along interpolated boundaries. Clearance applies at gates."),
         ),
     ),
-    "reduced-ramp-steer": ConfigSpec(
-        id="reduced-ramp-steer", group="response", label="Ramp steer",
-        path="bobsim/results/archives/ramp_steer_config.yml",
-        workflow_id="reduced-ramp-steer", relocatable=True,
-        fields=(
-            _field("model_dof", "Model DOF", kind="select", group="Model", choices=("3", "6", "10", "14")),
-            _field("speed_mps", "Target speed", kind="number", group="Input", unit="m/s"),
-            _field("roadwheel_rate_deg_s", "Roadwheel steer rate", kind="number", group="Input", unit="deg/s"),
-            _field("start_time_s", "Ramp start", kind="number", group="Input", unit="s"),
-            _field("ramp_end_time_s", "Ramp end (then hold)", kind="number", group="Input", unit="s"),
-            _field("stop_time_s", "Simulation end", kind="number", group="Run", unit="s"),
-            _field("sample_period_s", "Sample period", kind="number", group="Run", unit="s"),
-        ),
+    "lap-qss": ConfigSpec(
+        id="lap-qss", group="lap", label="QSS lap",
+        path="bobsim/analyses/lap/lap_time_eval_config.yml", workflow_id="lap-qss",
+        relocatable=True, fields=(),
     ),
-    "reduced-step-steer": ConfigSpec(
-        id="reduced-step-steer",
-        group="response",
-        label="Step steer",
-        path="bobsim/results/archives/reduced_order_eval_config.yml",
-        workflow_id="reduced-step-steer",
-        relocatable=True,
-        fields=(
-            _field("model_dof", "Model DOF", kind="select", group="Model", choices=("3", "6", "10", "14")),
-            _field("speed_mps", "Target speed", kind="number", group="Input", unit="m/s"),
-            _field("roadwheel_step_deg", "Roadwheel steer step", kind="number", group="Input", unit="deg"),
-            _field("step_time_s", "Step time", kind="number", group="Input", unit="s"),
-            _field("rise_time_s", "Rise time", kind="number", group="Input", unit="s"),
-            _field("stop_time_s", "Duration", kind="number", group="Run", unit="s"),
-            _field("sample_period_s", "Sample period", kind="number", group="Run", unit="s"),
-        ),
-    ),
-    **{
-        name: ConfigSpec(
-            id=name,
-            group="lap",
-            label=label,
-            path="bobsim/analyses/lap/lap_time_eval_config.yml",
-            workflow_id=name,
-            relocatable=True,
-            fields=(
-                _field("model_dof", "Model DOF", kind="select", group="Model", choices=("3", "6", "10", "14")),
-                _field("track.boundary_csv", "Track CSV", kind="string", group="Track"),
-                _field("track.safety_margin_m", "Edge clearance", kind="number", group="Track", unit="m"),
-                _field("track.sample_step_m", "Track sample spacing", kind="number", group="Track", unit="m"),
-                _field("racing_line.mode", "Racing line", kind="select", group="Track",
-                       choices=("centerline", "minimum_curvature")),
-                _field("event.drive_power_limit_w", "Power cap", kind="number", group="Run", unit="W"),
-                _field("qss.regenerate", "Rebuild GGV", kind="boolean", group="Envelope"),
-                *(
-                    (
-                        _field("transient.sample_period_s", "Sample period",
-                               kind="number", group="Transient", unit="s"),
-                        _field("transient.lookahead_m", "Driver lookahead", kind="number", group="Transient", unit="m"),
-                    ) if name == "lap-transient" else ()
-                ),
-            ) if name == "lap-transient" else (),
-        )
-        for name, label in (("lap-qss", "QSS lap"), ("lap-transient", "Transient lap"))
-    },
     "ggv": ConfigSpec(
         id="ggv",
         group="envelope",
@@ -669,9 +611,6 @@ BASE_CONFIG_SPECS: dict[str, ConfigSpec] = {
         path="bobsim/analyses/ggv/ggv_config.yml",
         workflow_id="ggv",
         fields=(
-            _field("generation.model_dof", "Model DOF", kind="select", group="Model",
-                   choices=("3", "6", "10", "14"),
-                   help_text="DynPy generalized coordinates: 3, 6, 10, or 14."),
             _field("report.reference_speed_mps", "Reference speed", kind="number", group="Summary", unit="m/s",
                    help_text="Speed for reference metrics; does not change the automatic speed grid."),
         ),
@@ -834,14 +773,7 @@ def build_action_specs(root: Path, python: str, python_module_arg: str) -> dict[
                 label=f"Run {name}",
                 argv=(*_python_module_argv(python, python_module_arg, "app.server.python_simulations"), name),
             )
-            for name in (
-                "reduced-step-steer",
-                "reduced-ramp-steer",
-                "lap-qss",
-                "lap-transient",
-                "racing-line",
-                "maneuver",
-            )
+            for name in ("lap-qss", "racing-line")
         },
         "run-ggv": ActionSpec(
             id="run-ggv",
@@ -980,29 +912,15 @@ def build_workflows() -> tuple[WorkflowSpec, ...]:
                 OutputSpec("Metrics", "bobsim/analyses/mbd/generated_results/step_steer_report_metrics.csv", "csv"),
             ),
         ),
-        *(
-            WorkflowSpec(
-                id=name,
-                group="response",
-                label="Maneuver",
-                engine="BobLib" if name == "mbd-maneuver" else "DynPy",
-                fidelity="MBD" if name == "mbd-maneuver" else "Transient",
-                runtime="OpenModelica compiled executable" if name == "mbd-maneuver" else "Python",
-                config="bobsim/analyses/maneuver/maneuver_config.yml",
-                actions=("run-mbd-maneuver",) if name == "mbd-maneuver" else ("run-maneuver",),
-                outputs=(
-                    OutputSpec("Report", f"app/user_data/results/{name}/report.pdf", "pdf"),
-                    *(
-                        (OutputSpec("Metrics", f"app/user_data/results/{name}/report_metrics.csv", "csv"),)
-                        if name == "mbd-maneuver"
-                        else (
-                            OutputSpec("Signals", f"app/user_data/results/{name}/signals.csv", "csv"),
-                            OutputSpec("Summary", f"app/user_data/results/{name}/summary.json", "json"),
-                        )
-                    ),
-                ),
-            )
-            for name in ("maneuver", "mbd-maneuver")
+        WorkflowSpec(
+            id="mbd-maneuver", group="response", label="Maneuver",
+            engine="BobLib", fidelity="MBD", runtime="OpenModelica compiled executable",
+            config="bobsim/analyses/maneuver/maneuver_config.yml",
+            actions=("run-mbd-maneuver",),
+            outputs=(
+                OutputSpec("Report", "app/user_data/results/mbd-maneuver/report.pdf", "pdf"),
+                OutputSpec("Metrics", "app/user_data/results/mbd-maneuver/report_metrics.csv", "csv"),
+            ),
         ),
         WorkflowSpec(
             id="racing-line",
@@ -1020,73 +938,19 @@ def build_workflows() -> tuple[WorkflowSpec, ...]:
             ),
         ),
         WorkflowSpec(
-            id="reduced-ramp-steer",
-            group="response",
-            label="Ramp steer",
-            engine="DynPy",
-            fidelity="Transient",
-            runtime="Python",
-            config="bobsim/results/archives/ramp_steer_config.yml",
-            actions=("run-reduced-ramp-steer",),
+            id="lap-qss", group="lap", label="QSS lap", engine="BobLib.LiteDirect",
+            fidelity="QSS", runtime="Native envelope / Python QSS",
+            config="bobsim/analyses/lap/lap_time_eval_config.yml",
+            actions=("run-lap-qss",),
             outputs=(
-                OutputSpec("Report", "app/user_data/results/reduced-ramp-steer/report.pdf", "pdf"),
-                OutputSpec("Signals", "app/user_data/results/reduced-ramp-steer/signals.csv", "csv"),
-                OutputSpec("Summary", "app/user_data/results/reduced-ramp-steer/summary.json", "json"),
+                OutputSpec("Report", "bobsim/analyses/lap/results/qss_report.pdf", "pdf"),
+                OutputSpec("QSS lap", "bobsim/analyses/lap/results/qss_lap.csv", "csv"),
+                OutputSpec("GGV used", "bobsim/analyses/lap/results/usage_ggv.csv", "csv"),
+                OutputSpec("QSS GGV usage", "bobsim/analyses/lap/results/qss_ggv_usage.png", "image"),
+                OutputSpec("QSS operating states", "bobsim/analyses/lap/results/qss_operating_states.csv", "csv"),
+                OutputSpec("QSS state frequency", "bobsim/analyses/lap/results/qss_state_frequency.csv", "csv"),
+                OutputSpec("Summary", "bobsim/analyses/lap/results/summary.json", "json"),
             ),
-        ),
-        WorkflowSpec(
-            id="reduced-step-steer",
-            engine="DynPy",
-            fidelity="Transient",
-            runtime="Python",
-            group="response",
-            label="Step steer",
-            config="bobsim/results/archives/reduced_order_eval_config.yml",
-            actions=("run-reduced-step-steer",),
-            outputs=(
-                OutputSpec("Report", "app/user_data/results/reduced-step-steer/report.pdf", "pdf"),
-                OutputSpec("Signals", "app/user_data/results/reduced-step-steer/signals.csv", "csv"),
-                OutputSpec("Summary", "app/user_data/results/reduced-step-steer/summary.json", "json"),
-            ),
-        ),
-        *(
-            WorkflowSpec(
-                id=name,
-                engine="BobLib.LiteDirect" if name == "lap-qss" else "DynPy",
-                fidelity=method,
-                runtime="Native envelope / Python QSS" if name == "lap-qss" else "Python",
-                group="lap",
-                label=label,
-                config="bobsim/analyses/lap/lap_time_eval_config.yml",
-                actions=(f"run-{name}",),
-                outputs=(
-                    OutputSpec("Report", f"bobsim/analyses/lap/results/{name.removeprefix('lap-')}_report.pdf", "pdf"),
-                    OutputSpec("QSS lap", "bobsim/analyses/lap/results/qss_lap.csv", "csv"),
-                    OutputSpec("GGV used", "bobsim/analyses/lap/results/usage_ggv.csv", "csv"),
-                    *(
-                        OutputSpec(label, f"bobsim/analyses/lap/results/{prefix}_{suffix}", kind)
-                        for prefix in (("qss", "transient") if name == "lap-transient" else ("qss",))
-                        for label, suffix, kind in (
-                            (f"{prefix.upper()} GGV usage", "ggv_usage.png", "image"),
-                            (f"{prefix.upper()} operating states", "operating_states.csv", "csv"),
-                            (f"{prefix.upper()} state frequency", "state_frequency.csv", "csv"),
-                        )
-                    ),
-                    OutputSpec("Summary", "bobsim/analyses/lap/results/summary.json", "json"),
-                    *(
-                        (
-                            OutputSpec("Transient lap", "bobsim/analyses/lap/results/transient_lap.csv", "csv"),
-                            OutputSpec("Signals", "bobsim/analyses/lap/results/transient_signals.csv", "csv"),
-                        )
-                        if name == "lap-transient"
-                        else ()
-                    ),
-                ),
-            )
-            for name, label, method in (
-                ("lap-qss", "QSS lap", "QSS"),
-                ("lap-transient", "Transient lap", "Transient with QSS reference"),
-            )
         ),
         WorkflowSpec(
             id="ggv",

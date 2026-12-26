@@ -1891,7 +1891,7 @@ def main() -> None:
     path = DEFAULT_GGV_CONFIG
     config = load_ggv_config(path)
     if config.get("engine") != ENGINE:
-        raise ValueError("Retired GGV settings. Create a new LiteDirect study or use legacy-python-2026.12.20.")
+        raise ValueError("Retired GGV settings. Create a new LiteDirect study or use BobSim revision 12c824b.")
     vehicle = active_vehicle(resolve_ggv_output_path(path, config["vehicle_template"]))
     execute("ggv", config, vehicle)
 

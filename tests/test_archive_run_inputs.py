@@ -701,8 +701,8 @@ def test_qss_setup_has_no_independent_vehicle_or_envelope_settings():
     from app.server.registry import BASE_CONFIG_SPECS
 
     assert BASE_CONFIG_SPECS['lap-qss'].fields == ()
-    assert any(field.path == ('event', 'drive_power_limit_w')
-               for field in BASE_CONFIG_SPECS['lap-transient'].fields)
+    assert 'lap-transient' not in BASE_CONFIG_SPECS
+    assert all('model_dof' not in field.path for spec in BASE_CONFIG_SPECS.values() for field in spec.fields)
 
 
 @pytest.mark.parametrize('parameters,status', [

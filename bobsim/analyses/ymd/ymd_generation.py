@@ -2231,7 +2231,7 @@ def main() -> None:
     path = DEFAULT_YMD_CONFIG
     config = load_ymd_config(path)
     if config.get("engine") != ENGINE:
-        raise ValueError("Retired YMD settings. Create a new LiteDirect study or use legacy-python-2026.12.20.")
+        raise ValueError("Retired YMD settings. Create a new LiteDirect study or use BobSim revision 12c824b.")
     vehicle = active_vehicle(resolve_ymd_output_path(path, config["vehicle_template"]))
     execute("ymd", config, vehicle)
 

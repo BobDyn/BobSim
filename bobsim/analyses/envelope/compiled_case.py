@@ -54,7 +54,7 @@ def require_current(kind: str, config: dict) -> None:
     """Keep saved legacy settings readable without silently changing their equations."""
     if (config.get("engine") != ENGINE or "model_dof" in config
             or "model_dof" in config.get("generation", {})):
-        raise ValueError("Archived DynPy settings. Create a new Lite study or use legacy-python-2026.12.20.")
+        raise ValueError("Archived DynPy settings. Create a new Lite study or use BobSim revision 12c824b.")
     if kind in {"ggv", "ymd"}:
         settings(kind, config)
 

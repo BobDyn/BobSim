@@ -47,7 +47,7 @@ ifeq ($(strip $(FMU)),)
 $(error FMU= requested a retired workflow. Use FMU=setup or an explicit LiteDirect archive)
 endif
 ifneq ($(strip $(LAP_DOF) $(LAP_CONFIG) $(REDUCED_DOF)),)
-$(error Legacy settings require legacy-python-2026.12.20. Use TRACK and NATIVE_WIDTH for QSS)
+$(error Legacy settings require BobSim revision 12c824b. Use TRACK and NATIVE_WIDTH for QSS)
 endif
 endif
 DRIVER_YEAR ?= 2019
@@ -147,9 +147,8 @@ in_workspace = $(if $(filter /%,$(1)),$(1),$(WORKSPACE)/$(1))
 	lint typecheck test regression-invariants regression-baseline ci \
 	shell shell-bobsim shell-standard shell-envelope shell-opt \
 	sync-vehicle sync-vehicle-write standard-build standard-build-four-post standard-regression-four-post \
-	standard-eval-ramp-steer standard-eval-steady-state standard-eval-transient standard-eval-four-post standard-eval-all reduced-eval reduced-fidelity-suite reduced-suspension-correlation reduced-kinematics-benchmark \
-	lap-eval lap-eval-qss lap-eval-transient lap-eval-all-dof \
-	lap-validation-visuals \
+	standard-eval-ramp-steer standard-eval-steady-state standard-eval-transient standard-eval-four-post standard-eval-all \
+	lap-eval lap-eval-qss lap-eval-transient \
 	envelope-ggv envelope-ymd envelope-all native-ggv native-ymd native-lap \
 	opt-standard opt-standard-setup opt-standard-architecture \
 	opt-envelope opt-refined opt-search opt-solve opt-trade opt-doe-smoke \
@@ -458,9 +457,6 @@ standard-eval-four-post: standard-build-four-post
 	$(RUN) $(PYTHON) -m bobsim.analyses.four_post.four_post_eval_sim
 
 standard-eval-all: standard-eval-ramp-steer standard-eval-steady-state standard-eval-transient standard-eval-four-post
-
-reduced-eval reduced-fidelity-suite reduced-suspension-correlation reduced-kinematics-benchmark lap-eval-all-dof lap-validation-visuals:
-	$(error $@ retired with DynPy. See legacy-python-2026.12.20 or use the BobLib study targets)
 
 lap-eval:
 	$(if $(filter-out qss transient both,$(LAP_SCENARIO)),$(error Use LAP_SCENARIO=qss, transient or both))

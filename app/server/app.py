@@ -292,8 +292,7 @@ def action_available(action: ActionSpec) -> bool:
     from bobsim.analyses.maneuver.native import ACTIONS
     if action.id == "run-four-post" or action.id in ACTIONS:
         return not unavailable_action_reason(action)
-    return (action.id not in app_registry.LEGACY_RESPONSE_ACTIONS
-            and (not action.requires_external_toolchain or external_toolchain_available()))
+    return not action.requires_external_toolchain or external_toolchain_available()
 
 
 _STATUS_CHECKS: ContextVar[dict | None] = ContextVar("status_checks", default=None)
@@ -337,10 +336,6 @@ def _unavailable_action_reason(action: ActionSpec) -> str:
             )
         except (OSError, ValueError, TypeError, KeyError) as exc:
             return f"Save a valid vehicle configuration before running: {exc}"
-    if action.id == "run-lap-transient":
-        return "Archived lap. Open Michigan driver & advanced studies."
-    if action.id in app_registry.LEGACY_RESPONSE_ACTIONS:
-        return app_registry.MODELICA_RESPONSE_REASON
     if action_available(action):
         return ""
     return external_toolchain_payload()["reason"]
@@ -988,10 +983,8 @@ def _status_payload() -> dict[str, Any]:
         "external_toolchain": external_toolchain_payload(),
         "modelica": modelica,
         "vehicle_workspace": vehicle_workspace_payload(stack=modelica),
-        "workflows": [workflow_payload(workflow) for workflow in WORKFLOWS
-                      if workflow.id not in app_registry.LEGACY_RESPONSE_WORKFLOWS],
-        "configs": [config_summary(spec) for spec in config_specs().values()
-                    if spec.id not in app_registry.LEGACY_RESPONSE_WORKFLOWS],
+        "workflows": [workflow_payload(workflow) for workflow in WORKFLOWS],
+        "configs": [config_summary(spec) for spec in config_specs().values()],
         "jobs": JOBS.list()[:8],
     }
 
