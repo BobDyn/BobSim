@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const source = fs.readFileSync('app/static/simulation_diagrams.js', 'utf8') + '\n' + fs.readFileSync('app/static/vendor/katex/katex.min.js', 'utf8') + '\n' + fs.readFileSync('app/static/app.js', 'utf8').split('\nwireEvents();')[0];
 const ctx = vm.createContext({window:{},localStorage:{getItem:()=>null}, console, assert,
   document:{compatMode:"CSS1Compat",body:{append(dialog){assert.ok(dialog);},classList:{toggle(){}}}}});
+vm.runInContext(fs.readFileSync('app/static/study_plan.js','utf8'), ctx);
 vm.runInContext(source, ctx);
 vm.runInContext(`
 (async () => {
@@ -27,6 +28,7 @@ vm.runInContext(`
     {id:'four-post'}, {id:'ggv'}, {id:'lap-qss'}, {id:'ramp-steer'},
     {id:'reduced-ramp-steer',model:{model_dofs:[6]}}, {id:'maneuver',model:{model_dofs:[6]}}, {id:'mbd-maneuver'}, {id:'lap-transient'},
   ];
+  const renderCard = workflowCard;
   workflowCard = workflow => '<article data-workflow="'+workflow.id+'"></article>';
   wireSimulationCatalog();
   await showSimulationCatalog('transient');
@@ -75,11 +77,35 @@ vm.runInContext(`
   assert.equal(calls[0][1].workflow_id,'mbd-maneuver');
   assert.equal(overview,'new-sim');
   assert.equal(element('simulation-catalog').open,false);
+  const lite = Object.freeze({engine:'BobLib.LiteDirect',fidelity:'LiteDirect QSS'});
+  const mbd = {engine:'BobLib',fidelity:'MBD'};
+  const {displayModel} = BobSimStudyPlan;
+  assert.equal(displayModel(lite,'ymd').fidelity,'Lite');
+  assert.equal(displayModel(lite,'lap-qss').fidelity,'Linked GGV');
+  assert.equal(displayModel(mbd,'four-post').fidelity,'Axle rigs');
+  assert.equal(displayModel(mbd,'mbd-maneuver').fidelity,'Full MBD');
+  const yaw = {id:'ymd',config_id:'ymd',model:lite};
+  let registered = false;
+  window.BobSimStudies = {
+    simulationScope:()=> 'example', configureSimulation:id=>{overview=id;},
+    hasRegisteredYmd:()=>registered, addNativeYmd:()=>{overview='registered';}
+  };
+  standardWorkflows = () => [yaw];
+  activeSimulationGroup = 'all';
+  assert.doesNotMatch(renderCard(yaw), /native-ymd/);
+  registered = true;
+  assert.match(renderCard(yaw), /native-ymd/);
+  overview = null;
+  await configureSimulationWorkflow('ymd');
+  assert.equal(overview,'new-sim');
+  assert.equal(calls.at(-1)[1].workflow_id,'ymd');
+  await configureSimulationWorkflow('native-ymd');
+  assert.equal(overview,'registered');
   console.log('Analysis picker checks passed');
 })()
 `, ctx).catch(error => {console.error(error);process.exitCode=1;});
 
-for (const id of ['four-post', 'steady-state', 'transient', 'ramp-steer', 'mbd-step-steer', 'reduced-ramp-steer', 'reduced-step-steer', 'ggv', 'ymd', 'lap-qss', 'lap-transient']) {
+for (const id of ['four-post', 'steady-state', 'transient', 'ramp-steer', 'mbd-step-steer', 'ggv', 'ymd', 'lap-qss']) {
   const guide = vm.runInContext(`simulationMethodGuide(${JSON.stringify(id)})`, ctx);
   for (const key of ['method', 'inputs', 'outputs', 'limits']) assert.ok(guide[key].length >= 3, `${id}: ${key}`);
   for (const path of guide.sources) assert.ok(fs.existsSync(path), `${id}: missing source ${path}`);
@@ -96,7 +122,7 @@ const markup = fs.readFileSync('app/static/index.html', 'utf8');
 assert.doesNotMatch(markup, /simulation-tree-toolbar[^\n]*add-simulation-btn/);
 assert.doesNotMatch(source, /add-simulation-btn|showAnalysisPicker/);
 
-for (const id of ['four-post','steady-state','transient','ramp-steer','mbd-step-steer','reduced-ramp-steer','reduced-step-steer','ggv','ymd','lap-qss','lap-transient']) {
+for (const id of ['four-post','steady-state','transient','ramp-steer','mbd-step-steer','mbd-maneuver','ggv','ymd','lap-qss']) {
   const math = vm.runInContext(`simulationMathHtml(${JSON.stringify(id)})`,ctx);
   assert.match(math,/class="katex"/);
   assert.match(math,/<math /);
@@ -127,10 +153,12 @@ assert.ok(markup.indexOf('/static/simulation_diagrams.js') < markup.indexOf('/st
 assert.equal(vm.runInContext("simulationDiagramHtml('unsupported')", ctx), '');
 assert.match(vm.runInContext("simulationDiagramHtml('ggv')", ctx), /V.*tangent|tangent.*velocity/);
 assert.match(vm.runInContext("simulationDiagramHtml('four-post')", ctx), /Contact height is fixed/);
-assert.match(vm.runInContext("simulationDiagramHtml('reduced-ramp-steer')", ctx), /t_\{\\mathrm\{end\}\}/);
+for (const id of ['maneuver', 'reduced-ramp-steer', 'reduced-step-steer', 'lap-transient']) {
+  assert.equal(vm.runInContext(`simulationMathHtml(${JSON.stringify(id)})`, ctx), '');
+}
 assert.doesNotMatch(vm.runInContext("simulationDiagramHtml('ramp-steer')", ctx), />Hold</);
 
-for (const id of ['maneuver','mbd-maneuver']) {
+for (const id of ['mbd-maneuver']) {
   const html = vm.runInContext(`simulationMethodHtml({id:${JSON.stringify(id)}})`,ctx);
   assert.match(html,/Steering waveform/);
   assert.match(html,/class="katex"/);
@@ -150,6 +178,6 @@ assert.doesNotMatch(racingLine, /katex-error|undefined|NaN/);
 const lapGuide = vm.runInContext("simulationMethodHtml({id:'lap-qss'})", ctx);
 assert.match(lapGuide, /inherited from the linked GGV/);
 assert.doesNotMatch(lapGuide, /envelope-generation settings|minimum-time result/);
-assert.match(vm.runInContext("simulationMethodHtml({id:'maneuver'})", ctx), /DynPy vehicle/);
+assert.doesNotMatch(vm.runInContext("simulationMethodHtml({id:'maneuver'})", ctx), /DynPy|KinPy/);
 assert.match(vm.runInContext("simulationMethodHtml({id:'mbd-maneuver'})", ctx), /BobLib vehicle/);
-assert.match(vm.runInContext("simulationMethodHtml({id:'ymd'})", ctx), /nominal roadwheel-angle grid/);
+assert.match(vm.runInContext("simulationMethodHtml({id:'ymd'})", ctx), /sideslip and steering grid/);

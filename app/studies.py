@@ -61,6 +61,12 @@ def _find(items: list, identity: str) -> dict:
     raise ValueError("Item no longer exists. Reopen the study.")
 
 
+def saved_vehicle(study_id: str, vehicle_id: str) -> dict:
+    """Read one persisted Study variant without changing the active Setup."""
+    with _LOCK:
+        return _find(_read(study_id)["vehicles"], vehicle_id)
+
+
 def fields(vehicle: dict) -> list[dict]:
     """Expose scalar leaves, including vector components, with registry metadata."""
     metadata = {tuple(f["path"]): f for f in data._vehicle_config_fields(vehicle)}
@@ -163,6 +169,49 @@ def _new_vehicle(name: str, vehicle: dict, baseline: dict | None = None, parent_
             "baseline": copy.deepcopy(baseline if baseline is not None else vehicle)}
 
 
+def _case_issues(cases: list[tuple[dict, dict]]) -> dict[str, str]:
+    """Check each assigned calibration once, including the dependencies of selected laps."""
+    from xml.etree.ElementTree import ParseError
+    from zipfile import BadZipFile
+    from app import compiled_studies
+    from simulations.envelope import compiled_case, lite_setup
+    from common.lite_build import base_directory
+
+    issues: dict[str, str] = {}
+    checks: dict[tuple[str, str], str] = {}
+    configs: dict[str, dict] = {}
+    for vehicle, analysis in cases:
+        if analysis["workflow_id"] not in {"ggv", "ymd"}:
+            continue
+        if analysis["id"] not in configs:
+            configs[analysis["id"]] = yaml.safe_load(analysis["config_text"]) or {}
+        config = configs[analysis["id"]]
+        if config.get("engine") != compiled_case.ENGINE:
+            issues[analysis["id"]] = "Archived settings. Create a new compiled simulation."
+            continue
+        key = (vehicle["id"], config.get("base", "auto"))
+        if key not in checks:
+            try:
+                base = base_directory()
+                if key[1] != "auto":
+                    source = compiled_studies.sources().get(key[1])
+                    if source is None:
+                        raise ValueError("The saved build is unavailable. Select the current Setup.")
+                    base = source.parent
+                if (base / "LiteDirect.fmu").is_file():
+                    lite_setup.plan(base, vehicle["vehicle"])
+                else:
+                    lite_setup.inputs(vehicle["vehicle"])
+                checks[key] = ""
+            except KeyError as exc:
+                checks[key] = f"{vehicle['name']} needs {exc} settings for compiled studies. Try Practice EV."
+            except (ValueError, TypeError, OSError, BadZipFile, ParseError) as exc:
+                checks[key] = f"{vehicle['name']} · {exc}"
+        if checks[key]:
+            issues.setdefault(analysis["id"], checks[key])
+    return issues
+
+
 def _view(study: dict, vehicle_id: str | None = None) -> dict:
     result = copy.deepcopy(study)
     for index, vehicle in enumerate(result["vehicles"]):
@@ -186,8 +235,11 @@ def _view(study: dict, vehicle_id: str | None = None) -> dict:
         cases = ordered_cases(study, strict=True)
         if len(cases) > 1000:
             raise ValueError('Limit a batch to 1,000 runs')
+        issues = _case_issues(cases)
         result['run_plan'] = dict(cases=[dict(vehicle_id=v['id'], analysis_id=a['id']) for v, a in cases],
                                   error='')
+        if issues:
+            result['run_plan']['issues'] = issues
     except ValueError as error:
         result['run_plan'] = dict(cases=[], error=str(error))
     from app.study_status import coverage
@@ -279,11 +331,10 @@ def request(payload: dict) -> dict:
             study["vehicles"].append(_new_vehicle(str(payload.get("name") or choices[source]["label"]), vehicle))
         elif action == "load-setup":
             variant = _find(study["vehicles"], payload["vehicle_id"])
-            return data.save_raw_config("vehicle", dump_vehicle(variant["vehicle"]))
+            return data.snapshot_config(variant["vehicle"], _path(study["id"]), {})
         elif action == "save-loaded-setup":
             variant = _find(study["vehicles"], payload["vehicle_id"])
-            config = (data.save_raw_config("vehicle", payload["raw"]) if "raw" in payload else
-                      data.patch_config("vehicle", payload.get("values", {})))
+            config = data.snapshot_config(variant["vehicle"], _path(study["id"]), payload)
             variant["vehicle"] = copy.deepcopy(config["data"])
             _write(_path(study["id"]), study)
             return config
@@ -405,7 +456,12 @@ def request(payload: dict) -> dict:
                                       "config_text": simulation["config_text"],
                                       "vehicle_ids": _targets(study, payload.get("vehicle_ids"))})
             from app.study_dependencies import ensure_inputs
-            ensure_inputs(study["analyses"], study["analyses"][-1])
+            from simulations.envelope.compiled_case import select
+            targets = study["analyses"][-1]["vehicle_ids"]
+            vehicles = [v["vehicle"] for v in study["vehicles"] if targets is None or v["id"] in targets]
+            if payload.get("workflow_id"):
+                select(study["analyses"][-1], vehicles)
+            ensure_inputs(study["analyses"], study["analyses"][-1], vehicles)
             data._inherit_ggv_fidelity(study["analyses"])
         elif action == "edit-analysis":
             analysis = _find(study["analyses"], payload["analysis_id"])
@@ -432,9 +488,8 @@ def request(payload: dict) -> dict:
                     raise ValueError("Simulation setting type cannot change")
                 data._set_nested(config, tuple(field["path"]), value)
             data._validate_model_dof(config)
-            if analysis["workflow_id"] == "ymd":
-                from simulations.envelope.ymd.ymd_generation import config_to_ymd_config
-                config_to_ymd_config(config)
+            if analysis["workflow_id"] in {"ggv", "ymd", "lap-qss"}:
+                data.compiled_case.require_current(analysis["workflow_id"], config)
             analysis["config_text"] = yaml.safe_dump(config, sort_keys=False)
             analysis["name"] = str(payload.get("name") or analysis["name"])[:120]
         elif action == "add-operating-analysis":
@@ -601,9 +656,13 @@ def start(identity: str, selected_cases: list | None = None) -> dict:
                 cases = ordered_cases(study, keys, strict=True)
             if not cases:
                 raise ValueError("Assign at least one vehicle to a simulation")
+            issues = _case_issues(cases)
+            if issues:
+                raise ValueError(next(iter(issues.values())))
             if len(cases) > 1000:
                 raise ValueError("Limit a batch to 1,000 runs")
             batch = {"id": uuid4().hex, "created_at": time.time(), "status": "queued", "cases": [],
+                     "study_name": study["name"],
                      "vehicles": copy.deepcopy(study["vehicles"]), "analyses": copy.deepcopy(study["analyses"])}
             for v, a in cases:
                 batch["cases"].append({"vehicle_id": v["id"], "analysis_id": a["id"],
@@ -639,7 +698,7 @@ def _serial_case(batch: dict, case: dict, job_id: str) -> dict:
 
 def _run_cases(study: dict, batch: dict, job_id: str) -> None:
     """Dispatch isolated native cases; shared-file workflows remain exclusive."""
-    from app import study_workers
+    from app import native_preparation, study_workers
 
     plan = worker_budget(len(batch["cases"]))
     batch["compute"] = plan
@@ -676,6 +735,12 @@ def _run_cases(study: dict, batch: dict, job_id: str) -> None:
                 parallel = plan['workers'] > 1 and analysis['workflow_id'] in study_workers.NATIVE_WORKFLOWS
                 if not parallel and running:
                     break
+                if parallel and running:
+                    vehicle = _find(batch['vehicles'], case['vehicle_id'])['vehicle']
+                    if native_preparation.missing(vehicle, 'run-' + analysis['workflow_id']):
+                        # Compilation is synchronous. Publish completed cases before
+                        # preparing another architecture or workflow's binaries.
+                        break
                 # Recheck headroom before launching another process as other apps grow.
                 free = worker_budget(1)['available_memory_bytes'] if running else None
                 if free is not None:
@@ -738,10 +803,16 @@ def _run(study: dict, batch: dict, job_id: str) -> None:
             batch["ended_at"] = time.time()
             batch["duration_s"] = time.monotonic() - batch_clock
             actions.JOBS.finish_execution(job_id)
-            actions.JOBS.update(job_id, status=batch["status"], returncode=0 if batch["status"] == "succeeded" else 1,
-                                ended_at=time.time())
             try:
-                _write(_path(study["id"]), study)
+                # Observers may read the batch as soon as the job reports completion.
+                try:
+                    _write(_path(study["id"]), study)
+                except Exception as exc:
+                    batch["status"] = "failed"
+                    batch["error"] = "Saving the completed study failed: " + str(exc)
+                    actions.JOBS.append_log(job_id, batch["error"] + "\n")
+                actions.JOBS.update(job_id, status=batch["status"], ended_at=time.time(),
+                                    returncode=0 if batch["status"] == "succeeded" else 1)
             finally:
                 execution.LOCK.release()
 

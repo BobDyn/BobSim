@@ -15,6 +15,7 @@
   let comparisonVehicles = [], resultType = '', resultAnalysis = '', resultView = 'plot';
   let resultTabs = null;
   let nativeProgress = null;
+  let registeredYmd = false;
   let runReview=null,overview=null,launchPending=false;
   const disposeOverview=()=>{overview?.dispose();overview=null;};
   const disposeRunReview=()=>{runReview?.dispose();runReview=null;};
@@ -34,7 +35,7 @@
   function resultAnalyses() {
     const entries=new Map();
     for(const batch of study.batches)for(const analysis of batch.analyses)entries.set(analysis.id,analysis);
-    if(study.operating_points)entries.set('native-ymd',{id:'native-ymd',name:'YMD',workflow_id:'ymd'});
+    if(study.operating_points)entries.set('native-ymd',{id:'native-ymd',name:'YMD (registered vehicle)',workflow_id:'ymd'});
     return [...entries.values()];
   }
   function resultsPreference() {
@@ -67,7 +68,19 @@
     await saveSimulationEdits();
     await window.BobSimOperatingPoints?.save();
   }
+  let workspaceVehicle = null;
+  function closeVehicleEditor() {
+    editingVehicle = null;
+    if (!workspaceVehicle) return;
+    state.vehiclePayload = workspaceVehicle.payload;
+    state.selectedVehicleSource = workspaceVehicle.source;
+    state.vehiclePreviewFit = null;
+    workspaceVehicle = null;
+    acceptCleanVehiclePayload();
+    renderSetup();
+  }
   function editorView(view) {
+    if (view !== 'setup') closeVehicleEditor();
     if(view!=='study')disposeOverview();
     window.BobSimOperatingPoints?.hide();
     switchingEditor=true;
@@ -81,7 +94,7 @@
     disposeRunReview();disposeOverview();
     for(const [id,marker] of homes){marker.replaceWith(document.getElementById(id));}
     window.BobSimOperatingPoints?.hide();
-    homes.clear();docked=false;editingVehicle=null;simulationScope=null;
+    homes.clear();docked=false;closeVehicleEditor();simulationScope=null;
     document.body.classList.remove('study-docked','study-library-open');
     state.selectedSimulationId=null;state.simModalOpen=false;
     state.simulationWorkspace=await savedSimulationWorkspace();
@@ -91,6 +104,7 @@
     await saveEditors();
     if(state.dirtyVehicle)throw Error('Save your current vehicle before opening a study vehicle.');
     const payload=await api('/api/studies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:study.id,vehicle_id:id,action:'load-setup'})});
+    workspaceVehicle ??= {payload:state.vehiclePayload,source:state.selectedVehicleSource};
     state.vehiclePayload=payload;acceptCleanVehiclePayload();state.vehiclePreviewFit=null;state.selectedVehicleSource='active';
     state.vehicleReadinessPending=true;
     refreshStatus().then(() => {
@@ -135,11 +149,15 @@
     $('#study-message').textContent = 'Apply or discard your edits first.';
     return false;
   }
-  async function open() {
+  async function open(exampleId = null) {
     mountWorkspace();
     $('#study-message').textContent = 'Loading studies…';
     catalog = await api('/api/studies');
-    if (study) study = await api('/api/studies?id=' + study.id + (vehicleId ? '&vehicle_id=' + vehicleId : ''));
+    if (exampleId && catalog.studies.some(s => s.id === exampleId)) {
+      study = await api('/api/studies?id=' + encodeURIComponent(exampleId));
+      vehicleId = null; selectedBatch = null; resultType = ''; resultAnalysis = '';
+      creating = false; tab = 'run';
+    } else if (study) study = await api('/api/studies?id=' + study.id + (vehicleId ? '&vehicle_id=' + vehicleId : ''));
     else if (catalog.studies.length) study = await api('/api/studies?id=' + catalog.studies[0].id);
     render(); $('#study-message').textContent = '';
     clearInterval(polling);
@@ -154,6 +172,13 @@
     try {
       const updated = await api('/api/studies?id=' + identity + (vehicleId ? '&vehicle_id=' + vehicleId : ''), {activity:false});
       if (!docked || study.id !== identity) return;
+      const completed=updated.batches.find(b=>b.status==='succeeded' &&
+        study.batches.some(previous=>previous.id===b.id && ['queued','running'].includes(previous.status)));
+      if (completed) {
+        selectedBatch=completed.id;
+        resultAnalysis='';
+        resultType='';
+      }
       study = updated;
       if(nativeActive){
         const run=await api('/api/operating-points/status?id='+encodeURIComponent(nativeActive.id),{activity:false});
@@ -246,6 +271,10 @@
     finally{
       launchPending=false;
       study=await api('/api/studies?id='+identity);
+      const launched = study.batches.find(b=>b.job_id===state.selectedJobId);
+      if (started.includes('Vehicle simulations') && launched) {
+        selectedBatch=launched.id;resultType='';resultAnalysis='';
+      }
       const jobs=await api('/api/jobs',{activity:false});state.status.jobs=jobs.jobs;renderRunLog();renderRunState();
     }
   }
@@ -265,7 +294,7 @@
     if(tab==='run')runReview?.update({active:executionActive(),submitting:launchPending});
     const batch=study?.batches.find(b=>['queued','running'].includes(b.status)) || study?.batches.at(-1);
     const mounted=window.BobSimOperatingPoints?.progressState(study?.id);
-    const tracked=nativeProgress?.studyId===study?.id?nativeProgress.run:null;
+    const tracked=study && nativeProgress?.studyId===study.id?nativeProgress.run:null;
     const native=tracked && (tracked.status==='running' || tracked.id===mounted?.id)?tracked:mounted || tracked;
     BobSimStudyProgress.render($('#study-execution-progress'),{
       batch:creating||(!executionActive()&&tab!=='run')?null:batch,native:creating||(!executionActive()&&tab!=='run')?null:native,
@@ -276,7 +305,7 @@
   function renderCreate() {
     $('#study-body').innerHTML = `<section class="study-create"><h2>New study</h2>
       <label>Study name<input id="study-new-name" placeholder="e.g. Roll stiffness study"></label>
-      <label>Source vehicle<select id="study-create-source">${options(catalog.sources.map(v => [v.id,v.label]),'active')}</select></label>
+      <label>Source vehicle<select id="study-create-source">${options(catalog.sources.map(v => [v.id,({active:'Current Setup',saved:'Saved',template:'Template'}[v.type]||'Vehicle')+' · '+v.label]),'active')}</select></label>
       <div class="study-toolbar"><button type="button" data-study-action="create">Create study</button>${study ? '<button type="button" data-study-action="cancel-create">Cancel</button>' : ''}</div></section>`;
   }
   function renderOutline() {
@@ -365,9 +394,21 @@
   async function openLibrary(id = null) {
     if(id===BobSimStudyPlan.nativeId){await showStudyTab('operating');return;}
     await saveEditors();
+    closeVehicleEditor();
     if(!id){
       simulationScope=study.id;
       state.simulationWorkspace=await savedSimulationWorkspace();
+      // A registered solver has an independent calibration. It is only
+      // relevant when the user has registered one on this machine.
+      registeredYmd = false;
+      if (!study.operating_points?.enabled) {
+        try {
+          const {sources} = await api('/api/operating-points',{activity:false});
+          registeredYmd = sources.length > 0;
+        } catch (error) {
+          console.warn('Registered YMD sources unavailable', error);
+        }
+      }
       await showSimulationCatalog('all');
       return;
     }
@@ -408,7 +449,10 @@
       status:selected?`${selected.status} · ${runtimeLabel(selected)}`:''});
     const wire=()=>{
       $('#study-result-run').onchange=()=>{
-        selectedBatch=$('#study-result-run').value;resultAnalysis='';resultView='plot';$('#study-body').scrollTop=0;
+        selectedBatch=$('#study-result-run').value;
+        const next=study.result_sets.find(run=>run.id===selectedBatch);
+        if (!next?.workflow_ids.includes(resultType)) resultType='';
+        resultAnalysis='';resultView='plot';$('#study-body').scrollTop=0;
         perform(()=>renderResults());
       };
       if($('#study-result-variant'))$('#study-result-variant').onchange=()=>{
@@ -454,6 +498,10 @@
   async function updateRunLog(batch) {
     const target=$('#study-run-log');
     if(!target)return;
+    if (!['queued','running'].includes(batch.status) && !state.status?.jobs?.some(job=>job.id===batch.job_id)) {
+      target.textContent='This run is archived. Case details are available above.';
+      return;
+    }
     try {
       const job=await api('/api/jobs/'+encodeURIComponent(batch.job_id),{activity:false});
       if(selectedBatch!==batch.id || !target.isConnected)return;
@@ -495,18 +543,22 @@
     $('[data-study-action="report-export"]').disabled=!successful.length;
     const names=new Map(comparison.sensitivity.vehicles.map(v=>[v.id,v.name]));
     if(!ids.includes(prefs.reference))prefs.reference=ids[0];
-    prefs.vehicles=(prefs.vehicles||[prefs.reference]).filter(id=>ids.includes(id));
+    prefs.vehicles=(prefs.vehicles ?? (ids.length === 2 ? ids : [prefs.reference])).filter(id=>ids.includes(id));
     if(prefs.reference&&!prefs.vehicles.includes(prefs.reference))prefs.vehicles=[prefs.reference,...prefs.vehicles].slice(0,12);
     $('#study-result-variant').value=prefs.reference||'';
     const sourceLabels=[...new Set(cases.flatMap(c=>c.sources.map(s=>s.label)))];
+    const modelLabel=c=>{
+      const model=BobSimStudyPlan.displayModel(c.model,resultType);
+      return [model?.engine,model?.fidelity].filter(Boolean).join(' · ');
+    };
     $('#study-comparison').innerHTML=`<details id="study-visible-vehicles" class="study-comparison-options" ${prefs.comparisonOpen?'open':''} ${successful.length<2?'hidden':''}>
       <summary>Compare vehicles · <span id="study-compared-count">${prefs.vehicles.length}</span> shown</summary>
       <div class="study-comparison-controls"><label>Reference vehicle<select id="study-reference">${options(successful.map(c=>[c.vehicle_id,names.get(c.vehicle_id)||c.label]),prefs.reference)}</select></label>
       <div class="study-case-options">${successful.map(c=>`<label><input type="checkbox" data-report-case="${c.vehicle_id}" ${prefs.vehicles.includes(c.vehicle_id)?'checked':''} ${c.vehicle_id===prefs.reference?'disabled':''}>${esc(BobSimVariantSummary.label(comparison.sensitivity.vehicles.find(v=>v.id===c.vehicle_id)||{name:c.label}))}</label>`).join('')}</div></div>
       <p class="study-hint">Maximum 12 vehicles · Reference included</p></details>
-      <details class="study-result-diagnostics" ${cases.some(c=>c.status==='failed')?'open':''}><summary>Diagnostics${cases.some(c=>c.status==='failed')?` · ${cases.filter(c=>c.status==='failed').length} failed`:''}</summary><p>${successful.length}/${cases.length} completed · ${esc([...new Set(successful.map(c=>[c.model?.engine,c.model?.fidelity].filter(Boolean).join(' · ')).filter(Boolean))].join(' / '))}<span id="study-acceptance-status"></span></p><div id="study-validation-summary"></div><details ${cases.some(c=>c.status==='failed')?'open':''}><summary>Case diagnostics and archived reports</summary>${cases.map(c=>{
+      <details class="study-result-diagnostics" ${cases.some(c=>c.status==='failed')?'open':''}><summary>Diagnostics${cases.some(c=>c.status==='failed')?` · ${cases.filter(c=>c.status==='failed').length} failed`:''}</summary><p>${successful.length}/${cases.length} completed · ${esc([...new Set(successful.map(modelLabel).filter(Boolean))].join(' / '))}<span id="study-acceptance-status"></span></p><div id="study-validation-summary"></div><details ${cases.some(c=>c.status==='failed')?'open':''}><summary>Case diagnostics and archived reports</summary>${cases.map(c=>{
         const diagnostics=Object.entries(c.metrics).filter(([key])=>/settled|converg|residual|accept|reject|fail|contact|valid/i.test(key));
-        return `<div class="study-case-diagnostic"><strong>${esc(names.get(c.vehicle_id)||c.label)} · ${esc(c.status)}</strong><p>${esc([c.model?.engine,c.model?.fidelity].filter(Boolean).join(' · '))}</p>${c.error?`<p class="study-error">${esc(c.error)}</p>`:''}${diagnostics.length?`<dl>${diagnostics.map(([key,value])=>`<dt>${esc(window.BobSimStudyInsights.title(key))}</dt><dd>${window.BobSimStudyInsights.number(value)}</dd>`).join('')}</dl>`:'<p class="study-hint">No acceptance metrics recorded.</p>'}${c.reports.map(f=>`<a href="/files/${encodeURIComponent(f.path)}" target="_blank" rel="noreferrer">Archived report ↗</a>`).join('')}</div>`;
+        return `<div class="study-case-diagnostic"><strong>${esc(names.get(c.vehicle_id)||c.label)} · ${esc(c.status)}</strong><p>${esc(modelLabel(c))}</p>${c.error?`<p class="study-error">${esc(c.error)}</p>`:''}${diagnostics.length?`<dl>${diagnostics.map(([key,value])=>`<dt>${esc(window.BobSimStudyInsights.title(key))}</dt><dd>${window.BobSimStudyInsights.number(value)}</dd>`).join('')}</dl>`:'<p class="study-hint">No acceptance metrics recorded.</p>'}${c.reports.map(f=>`<a href="/files/${encodeURIComponent(f.path)}" target="_blank" rel="noreferrer">Archived report ↗</a>`).join('')}</div>`;
       }).join('')}</details></details>
       <div id="study-result-views"><div class="ui-tabs" ${successful.length<2?'hidden':''} role="tablist" aria-label="Result view">
         <button type="button" role="tab" id="study-tab-plot" data-tab="plot" aria-controls="study-report-details">Results</button>
@@ -754,7 +806,7 @@
       if(action==='new'){await saveEditors();creating=true;editorView('study');render();return;}
       if(action==='cancel-create'){creating=false;render();return;}
       if(action==='sweep'){tab='sweep';render();return;}
-      if (action==='create') {const source=$('#study-create-source').value;if(source==='active'&&state.dirtyVehicle)throw Error('Save the active vehicle in Setup before taking its snapshot.');const name=$('#study-new-name').value;vehicleId=null;dimensions=[];selectedBatch=null;tab='vehicles';await post('create',{name:name||'Vehicle study',source_id:source});creating=false;render();return;}
+      if (action==='create') {const source=$('#study-create-source').value;if(source==='active'&&state.dirtyVehicle)throw Error('Save the active vehicle in Setup before taking its snapshot.');const name=$('#study-new-name').value;vehicleId=null;dimensions=[];selectedBatch=null;resultType='';resultAnalysis='';tab='vehicles';await post('create',{name:name||'Vehicle study',source_id:source});creating=false;render();return;}
       if (action==='duplicate') {await post('duplicate',{vehicle_id:vehicleId});await selectVehicle(study.vehicles.at(-1).id);render();}
       if (action==='add-vehicle') {if($('#study-source').value==='active'&&state.dirtyVehicle)throw Error('Save the active vehicle in Setup before taking its snapshot.');await post('add-vehicle',{source_id:$('#study-source').value});await selectVehicle(study.vehicles.at(-1).id);render();}
       if (action==='remove') await removeVehicles('remove-vehicle',{vehicle_id:vehicleId});
@@ -772,12 +824,12 @@
         const result=await api('/api/studies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:identity,action:'preview',...payload})});
         if(request!==sweepRequest||tab!=='sweep'||study.id!==identity)return;
         preview=result;preview.payload=payload;
-        $('#study-sweep-preview').innerHTML=`<div class="study-preview-summary"><strong>${preview.generated} new variants</strong><span>${preview.additional_runs ?? '—'} additional cases</span><span>${preview.total_runs} total cases</span></div>
+        $('#study-sweep-preview').innerHTML=`<div class="study-preview-summary"><strong>${preview.generated} new variant${preview.generated === 1 ? "" : "s"}</strong><span>${preview.additional_runs ?? '—'} additional cases</span><span>${preview.total_runs} total cases</span></div>
           ${preview.excluded_analyses?.length?`<p class="study-hint">New variants excluded from: ${esc(preview.excluded_analyses.join(', '))}.</p>`:''}
           ${!preview.total_runs?'<p class="study-hint">No simulations assigned.</p>':''}
           <details><summary>Generated configurations</summary><ol>${preview.vehicles.map(v=>`<li><strong>${esc(v.name)}</strong> · ${v.changes.map(c=>{const d=dimensions.find(d=>JSON.stringify(d.path)===JSON.stringify(c.path));return esc(`${d?.label||c.path.join('.')} = ${c.value} ${d?.unit||''}`);}).join(' · ')}</li>`).join('')}</ol></details>`;
         $('[data-study-action="generate"]').disabled=false;$('[data-study-action="generate"]').hidden=false;
-        $('[data-study-action="generate"]').textContent=`Create ${preview.generated} variants`;
+        $('[data-study-action="generate"]').textContent=`Create ${preview.generated} variant${preview.generated === 1 ? "" : "s"}`;
       }
       if (action==='generate'&&preview) {const payload=preview.payload;tab='vehicles';await post('generate',payload);}
       if (action==='run'||action==='run-selected') {
@@ -809,7 +861,7 @@
         await saveEditors();
         const next=await api('/api/studies?id='+encodeURIComponent(identity));
         disposeRunReview();disposeOverview();
-        study=next;creating=false;tab='vehicles';vehicleId=null;dimensions=[];selectedBatch=null;
+        study=next;creating=false;tab='vehicles';vehicleId=null;dimensions=[];selectedBatch=null;resultType='';resultAnalysis='';
         editingVehicle=null;simulationScope=null;state.selectedSimulationId=null;
         editorView('study');$('#study-body').scrollTop=0;
       } finally {$('#study-picker').value=study?.id||'';}
@@ -817,7 +869,10 @@
   };
   document.getElementById('back-to-study').onclick=()=>perform(returnFromLibrary);
   window.BobSimStudies = {
+    compiledSelection: () => study && current()
+      ? {study_id: study.id, variant_id: current().id, dirty: Boolean(dirty.size)} : null,
     open, safeToLeave,
+    supports: id => catalog?.supported?.includes(id) ?? id !== 'lap-transient',
     updateRunState: renderRunState,
     openOperatingRun: async runId => {
       await open();
@@ -841,6 +896,7 @@
     },
     returnFromLibrary,
     configureSimulation: openLibrary,
+    hasRegisteredYmd: () => Boolean(simulationScope && registeredYmd),
     addNativeYmd: async () => {
       await saveEditors();
       study=await api('/api/studies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:study.id,action:'add-operating-analysis'})});
@@ -849,7 +905,7 @@
       return BobSimStudyPlan.nativeId;
     },
     editingVehicle: () => editingVehicle,
-    clearVehicle: () => {editingVehicle=null;},
+    clearVehicle: closeVehicleEditor,
     saveVehicle: async body => {
       if(!editingVehicle)throw Error('No study vehicle is open.');
       return api('/api/studies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'save-loaded-setup',id:editingVehicle.studyId,vehicle_id:editingVehicle.vehicleId,...body})});

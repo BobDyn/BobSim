@@ -6,7 +6,7 @@ from uuid import uuid4
 INPUTS = (("ggv_source_id", "ggv", "GGV"), ("racing_line_source_id", "racing-line", "Racing line"))
 
 
-def ensure_inputs(items: list[dict], lap: dict) -> None:
+def ensure_inputs(items: list[dict], lap: dict, vehicles: list[dict] | None = None) -> None:
     """Attach existing dedicated inputs, creating owned inputs when necessary."""
     from app import data_services as data
     if lap["workflow_id"] != "lap-qss":
@@ -23,6 +23,16 @@ def ensure_inputs(items: list[dict], lap: dict) -> None:
                       "parent_analysis_id": lap["id"],
                       "config_text": data._config_file_path(data._sim_config_spec(workflow)).read_text(),
                       "model": data.workflow_model(data._workflow_by_id(workflow), root=data.ROOT)}
+            from simulations.envelope.compiled_case import select
+            select(source, vehicles or [])
+            if workflow == "racing-line":
+                import yaml
+                from simulations.envelope.compiled_case import ENGINE
+                envelope = next((entry for entry in items if entry["id"] == lap.get("ggv_source_id")), None)
+                if envelope and yaml.safe_load(envelope["config_text"]).get("engine") == ENGINE:
+                    config = yaml.safe_load(source["config_text"])
+                    config["gate_sampling"] = "track_rows"
+                    source["config_text"] = yaml.safe_dump(config, sort_keys=False)
             items.append(source)
         lap[field] = source["id"]
 

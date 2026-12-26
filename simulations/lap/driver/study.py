@@ -144,7 +144,7 @@ def calibrate(args, course, line, distance):
     )
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """Use the Michigan driving calibration on a trusted BobLib LiteDirect build."""
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("course", "line", "build", "output"):
@@ -159,7 +159,7 @@ def main() -> None:
     parser.add_argument("--repeat", action="store_true", help="Reproduce the approach and first lap in a fresh FMU")
     parser.add_argument("--controller", type=Path, help="Use local JSON settings instead of fitting a speed cap")
     parser.add_argument("--profile", type=Path, help="Local station and speed rows (.npy) for a saved controller")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.controller and any(x is not None for x in (args.rate, args.baseline_rate, args.pace, args.baseline_pace)):
         parser.error("Choose either saved settings or two-pass pace and steering options")
     if args.profile and not args.controller:

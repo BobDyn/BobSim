@@ -36,7 +36,7 @@ def stage(vehicle: dict, analysis: dict) -> Path:
 
     work = data.ROOT / 'app/user_data/workspaces/study-runs' / uuid4().hex
     work.mkdir(parents=True)
-    for name in (*APP_SEED_RUNTIME_PATHS, 'engines/boblib/Tools', 'engines/boblib/boblib',
+    for name in (*APP_SEED_RUNTIME_PATHS, 'engines/boblib/boblib',
                  'app/user_data/config/app'):
         source = data.ROOT / name
         if source.exists():

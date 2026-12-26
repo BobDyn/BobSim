@@ -97,7 +97,7 @@ def point_frames(axle: str, architecture: str) -> dict[str, str]:
                   "upper-o": "WishboneUprightLoop.upperFrame_o",
                   "tie-o": "TieRod.frame_b", "rack": "TieRod.frame_a",
                   "wheel-center": "Bearing", "shock-mount": "ShockLinkage.frame_b",
-                  "rod": "Pushrod.frame_b" if "bellcrank" in architecture else "ShockLinkage.frame_a"}
+                  "rod": "Bellcrank.rodFrame" if "bellcrank" in architecture else "ShockLinkage.frame_a"}
         if "bellcrank" in architecture:
             frames.update({"bellcrank-pivot": "Bellcrank.mountFrame",
                            "bellcrank-rod": "Bellcrank.pickupFrame1",
@@ -107,7 +107,7 @@ def point_frames(axle: str, architecture: str) -> dict[str, str]:
         for name, frame in frames.items():
             result[f"{axle}-{side}-{name}"] = f"axle.{side}{frame}.r_0"
         if "stabar" in architecture:
-            result[f"{axle}-{side}-stabar-arm"] = f"axle.stabar.{side}ArmFrame.r_0"
+            result[f"{axle}-{side}-stabar-arm"] = f"axle.stabar.to{side.title()}ArmEnd.frame_b.r_0"
             result[f"{axle}-{side}-stabar-bar"] = f"axle.stabar.to{side.title()}BarEnd.frame_b.r_0"
     return result
 

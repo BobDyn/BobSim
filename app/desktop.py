@@ -174,10 +174,48 @@ def _open_browser_and_wait(url: str, server_thread: threading.Thread) -> None:
         return
 
 
+def _run_worker(script: Path) -> None:
+    """Resolve solver subprocesses against the packaged, read-only worker set."""
+    import runpy
+    from common.vehicle_io import repo_root
+
+    bundle = Path(getattr(sys, "_MEIPASS")).resolve()
+    allowed = {
+        "simulations/envelope/native": {"section_worker", "ray_retry", "verify_fmu"},
+        "engines/boblib/Tools": {"build_lite", "export_dae_system"},
+        "engines/boblib/Tests": {
+            "benchmark_native_ggv_batches", "native_ymd", "build_lite_dae_trial", "optimize_lite_dae_trial",
+            "add_lite_electrical_slice", "build_lite_corner_context_trial", "add_lite_mechanical_slice",
+            "add_lite_driveline_projection", "add_lite_chassis_projection", "build_lite_direct_rhs",
+            "build_lite_electrical_bracket", "build_lite_direct_bridge_optimized", "build_lite_direct_driveline3",
+        },
+    }
+    script = script.resolve()
+    if script.name == "export_dae_system.py" and script.parent.name == "Tools":
+        # The reference assembly uses a source snapshot with its own package root.
+        original = bundle / "engines/boblib/Tools" / script.name
+        if original.read_bytes() == script.read_bytes():
+            sys.argv = [str(script), *sys.argv[2:]]
+            runpy.run_path(str(script), run_name="__main__")
+            return
+    for folder, names in allowed.items():
+        if (script.stem in names and script.suffix == ".py"
+                and script.parent in {bundle / folder, repo_root() / folder}):
+            source = bundle / folder / script.name
+            sys.argv = [str(source), *sys.argv[2:]]
+            sys.path.insert(0, str(source.parent))
+            runpy.run_path(str(source), run_name="__main__")
+            return
+    raise SystemExit("Unknown compiled study worker")
+
+
 def main() -> None:
     _configure_stdio()
     multiprocessing.freeze_support()
 
+    if getattr(sys, "frozen", False) and len(sys.argv) > 1 and sys.argv[1].endswith(".py"):
+        _run_worker(Path(sys.argv[1]))
+        return
     sys.argv = _normalize_module_args(sys.argv)
     if "--run-module" in sys.argv[1:]:
         _bobsim_app().main()

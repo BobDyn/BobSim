@@ -17,9 +17,8 @@ from typing import Any
 
 import yaml
 
-from simulations.envelope.ggv.ggv_generation import VehicleParams as GGVVehicleParams
-from simulations.envelope.ymd.ymd_generation import VehicleParams as YMDVehicleParams
-from engines.dynpy.parameters import project_powertrain_limits
+from simulations.envelope.parameters import GGVVehicleParams, YMDVehicleParams
+from common.powertrain import project_powertrain_limits
 
 
 from common.metrics_csv import read_metrics

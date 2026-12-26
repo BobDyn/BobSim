@@ -40,11 +40,10 @@ def _field(
     )
 
 
-# Retain legacy definitions for archived results and CLI workflows, but the app's
-# vehicle-response workspace runs Modelica only. Angle conventions differ, so
-# old reduced-model configurations must not be silently converted.
-LEGACY_RESPONSE_WORKFLOWS = frozenset({"maneuver", "reduced-ramp-steer", "reduced-step-steer"})
-LEGACY_RESPONSE_ACTIONS = frozenset({"run-maneuver", "run-reduced-ramp-steer", "run-reduced-step-steer"})
+# Historical outputs need their original workflow and steering metadata.
+LEGACY_RESPONSE_WORKFLOWS = frozenset({"lap-transient", "maneuver", "reduced-ramp-steer", "reduced-step-steer"})
+LEGACY_RESPONSE_ACTIONS = frozenset({"run-lap-transient", "run-maneuver",
+                                     "run-reduced-ramp-steer", "run-reduced-step-steer"})
 MODELICA_RESPONSE_REASON = "Vehicle response uses Modelica. Create a new maneuver with handwheel-angle inputs."
 
 ARCHITECTURE_CHOICES = ("direct", "bellcrank", "bellcrank_stabar")
@@ -598,6 +597,10 @@ BASE_CONFIG_SPECS: dict[str, ConfigSpec] = {
             _field("track.boundary_csv", "Track", kind="string", group="Track"),
             _field("track.safety_margin_m", "Edge clearance", kind="number", group="Track", unit="m"),
             _field("mode", "Line", kind="select", group="Track", choices=("minimum_curvature", "centerline")),
+            _field("gate_sampling", "Gate sampling", kind="select", group="Track",
+                   choices=("wheelbase", "track_rows"),
+                   help_text="Track rows use each supplied gate pair, as in the compiled lap study. "
+                             "Wheelbase places gates along interpolated boundaries. Clearance applies at gates."),
         ),
     ),
     "reduced-ramp-steer": ConfigSpec(
@@ -1006,9 +1009,9 @@ def build_workflows() -> tuple[WorkflowSpec, ...]:
         *(
             WorkflowSpec(
                 id=name,
-                engine="DynPy",
+                engine="BobLib.LiteDirect" if name == "lap-qss" else "DynPy",
                 fidelity=method,
-                runtime="Python",
+                runtime="Native envelope / Python QSS" if name == "lap-qss" else "Python",
                 group="lap",
                 label=label,
                 config="simulations/lap/lap_time_eval_config.yml",
@@ -1036,9 +1039,9 @@ def build_workflows() -> tuple[WorkflowSpec, ...]:
         ),
         WorkflowSpec(
             id="ggv",
-            engine="DynPy",
-            fidelity="QSS",
-            runtime="Python",
+            engine="BobLib.LiteDirect",
+            fidelity="LiteDirect QSS",
+            runtime="Native",
             group="envelope",
             label="GGV",
             config="simulations/envelope/ggv/ggv_config.yml",
@@ -1046,14 +1049,15 @@ def build_workflows() -> tuple[WorkflowSpec, ...]:
             outputs=(
                 OutputSpec("Report", "simulations/envelope/results/ggv_report.pdf", "pdf"),
                 OutputSpec("Metrics", "simulations/envelope/results/ggv_report_metrics.csv", "csv"),
+                OutputSpec("Qualification", "simulations/envelope/results/ggv_compiled.json", "json"),
                 OutputSpec("Raw CSV", "simulations/envelope/Build/GGV/ggv_first_principles.csv", "csv"),
             ),
         ),
         WorkflowSpec(
             id="ymd",
-            engine="DynPy",
-            fidelity="QSS",
-            runtime="Python",
+            engine="BobLib.LiteDirect",
+            fidelity="LiteDirect QSS",
+            runtime="Native",
             group="envelope",
             label="YMD",
             config="simulations/envelope/ymd/ymd_config.yml",
@@ -1061,6 +1065,7 @@ def build_workflows() -> tuple[WorkflowSpec, ...]:
             outputs=(
                 OutputSpec("Report", "simulations/envelope/results/ymd_report.pdf", "pdf"),
                 OutputSpec("Metrics", "simulations/envelope/results/ymd_report_metrics.csv", "csv"),
+                OutputSpec("Qualification", "simulations/envelope/results/ymd_compiled.json", "json"),
                 OutputSpec("Raw CSV", "simulations/envelope/Build/YMD/ymd_first_principles.csv", "csv"),
                 OutputSpec("Limit surface", "simulations/envelope/Build/YMD/ymd_limit_surface.csv", "csv"),
                 OutputSpec("Limit surface plot", "simulations/envelope/Build/YMD/ymd_limit_surface.png", "image"),
@@ -1069,7 +1074,7 @@ def build_workflows() -> tuple[WorkflowSpec, ...]:
         ),
         WorkflowSpec(
             id="vehicle-review",
-            engine="DynPy + recorded BobLib",
+            engine="BobLib.LiteDirect + recorded BobLib",
             fidelity="QSS + MBD reports",
             runtime="Python report",
             group="report",
@@ -1096,9 +1101,9 @@ def build_workflows() -> tuple[WorkflowSpec, ...]:
         ),
         WorkflowSpec(
             id="envelope-sens",
-            engine="Legacy envelope",
-            fidelity="QSS",
-            runtime="Python",
+            engine="BobLib.LiteDirect",
+            fidelity="Lite QSS",
+            runtime="Native",
             group="opt",
             label="EnvelopeSens",
             config="optimization/envelope/config.yml",

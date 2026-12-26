@@ -5,7 +5,7 @@ const vm=require('node:vm');
  const app=fs.readFileSync('app/static/app.js','utf8'), studies=fs.readFileSync('app/static/studies.js','utf8');
  let finishStatus,setupDraws=0;
  const payload={data:{},vehicle_workspace:{key:'new-vehicle',config:{exists:true}}};
- const context=vm.createContext({state:{status:{vehicle_workspace:{key:'old-vehicle'}}},study:{id:'study',vehicles:[{id:'new',name:'New vehicle'}]},
+ const context=vm.createContext({workspaceVehicle:null,state:{status:{vehicle_workspace:{key:'old-vehicle'}}},study:{id:'study',vehicles:[{id:'new',name:'New vehicle'}]},
   saveEditors:async()=>{},acceptCleanVehiclePayload:()=>{},renderSetup:()=>setupDraws++,editorView:()=>{},renderOutline:()=>{},renderRunState:()=>{},renderTopbar:()=>{},
   api:path=>path==='/api/status'?new Promise(resolve=>{finishStatus=resolve;}):Promise.resolve(payload), $:()=>({})});
  vm.runInContext(app.slice(app.indexOf('let statusRefreshVersion'),app.indexOf('function render()')),context);

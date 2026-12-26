@@ -8,6 +8,21 @@ import re
 import sys
 
 GGV_PHYSICS_DIGEST_FILE = "ggv-physics.sha256"
+GGV_SOURCES = (
+    "simulations/lap/lap_time_eval_sim.py",
+    "simulations/envelope/ggv/ggv_generation.py",
+    "simulations/envelope/compiled_case.py",
+    "simulations/envelope/catalog.py",
+    "simulations/envelope/lite_setup.py",
+    "simulations/response/native/calibration.py",
+    "common/vehicle_io.py",
+    "common/differentials.py",
+    "common/modelica_generator.py",
+    "common/lite_build.py",
+    "common/native_artifacts.py",
+    "common/dae_artifacts.py",
+    "common/physics_provenance.py",
+)
 
 
 def ggv_physics_sha256(source_root: Path) -> str:
@@ -30,15 +45,8 @@ def ggv_physics_sha256(source_root: Path) -> str:
             raise ValueError("Invalid bundled GGV physics fingerprint. Rebuild or reinstall BobSim.")
         return digest
 
-    inputs = [
-        source_root / "simulations/lap/lap_time_eval_sim.py",
-        source_root / "simulations/envelope/ggv/ggv_generation.py",
-        source_root / "simulations/envelope/ggv/parallel.py",
-        source_root / "simulations/envelope/vehicle_yaml.py",
-        source_root / "common/vehicle_io.py",
-        source_root / "common/physics_provenance.py",
-    ]
-    for relative in ("engines/dynpy", "engines/kinpy"):
+    inputs = [source_root / path for path in GGV_SOURCES]
+    for relative in ("simulations/envelope/native", "simulations/lap/core"):
         sources = sorted((source_root / relative).rglob("*.py"))
         if not sources:
             raise FileNotFoundError(f"Missing physics sources: {source_root / relative}")

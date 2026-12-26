@@ -266,3 +266,13 @@ body.study-docked .study-head { padding:8px 16px; }
 
 .study-run-launch { position:sticky; bottom:-16px; z-index:3; background:var(--surface); margin-top:16px; padding:14px 0; }
 .study-run-review { padding-bottom:0; }
+
+/* Keep the reviewed selection and its launch action together on short displays. */
+#study-body .bs-run-launch {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--surface);
+}
+.study-execution-groups li details { grid-column: 1 / -1; min-width: 0; }
+.study-execution-groups li pre { white-space: pre-wrap; overflow-wrap: anywhere; }

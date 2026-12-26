@@ -314,8 +314,19 @@ def parameter_contract(xml: Path) -> dict:
 def build(selection: dict, kind: str) -> Path:
     """Compile into a temporary bundle and publish only after initialization."""
     selection, kind = canonical_request(selection, kind)
-    expected = identity(selection, kind)
     destination = artifact_dir(selection, kind)
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with (CACHE / (destination.name + ".lock")).open("a") as lock:
+        if platform.system() != "Windows":
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        return _build_locked(selection, kind, destination)
+
+
+def _build_locked(selection: dict, kind: str, destination: Path) -> Path:
+    expected = identity(selection, kind)
+    if destination.is_symlink():
+        raise ValueError("Invalid native cache path")
     if destination.exists():
         try:
             cached = checked_manifest(destination)
@@ -385,6 +396,10 @@ getErrorString();
                     shutil.rmtree(p)
                 else:
                     p.unlink()
+        if identity(selection, kind) != expected or destination != artifact_dir(selection, kind):
+            raise RuntimeError("BobLib inputs changed during native preparation")
+        if destination.exists() and checked_manifest(destination)["identity"] == expected:
+            return destination
         work.rename(destination)
     return destination
 

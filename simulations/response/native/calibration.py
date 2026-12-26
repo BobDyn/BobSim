@@ -36,9 +36,8 @@ def assignments(prefix: str, values) -> dict:
     return result
 
 
-def vehicle_overrides(vehicle: dict, manifest: dict, root: Path) -> dict:
-    """Convert relevant setup inputs, rejecting setters absent from the contract."""
-    kind = manifest["identity"]["kind"]
+def calibration_fields(vehicle: dict, kind: str, root: Path) -> dict:
+    """Map Setup values to individual BobLib record fields before checking an export."""
     if kind == "maneuver" and "pTransmission" in vehicle.get("powertrain", {}):
         raise ValueError("Scheduled gears require a vehicle-specific VehicleSim build. "
                          "The reusable native binary has a fixed transmission.")
@@ -125,6 +124,13 @@ def vehicle_overrides(vehicle: dict, manifest: dict, root: Path) -> dict:
             requested["pVehicle.aero." + side + "Points"] = count
             requested.update(flatten(f"pVehicle.chassis.{side}Axle.rideHeightReference",
                                      aero[side + "_left_ride_height_ref_m"]))
+    return requested
+
+
+def vehicle_overrides(vehicle: dict, manifest: dict, root: Path) -> dict:
+    """Convert relevant setup inputs, rejecting setters absent from the contract."""
+    kind = manifest["identity"]["kind"]
+    requested = calibration_fields(vehicle, kind, root)
     overrides = {}
     for name, value in requested.items():
         if name in manifest["parameters"]:

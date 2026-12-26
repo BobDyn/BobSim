@@ -19,7 +19,7 @@
         <button type="button" data-study-action="result-export" ${['queued','running'].includes(selected.status)?'disabled':''}>Archive package</button>
         <button type="button" data-study-action="report-export" ${!reportAvailable || ['queued','running'].includes(selected.status)?'disabled':''}>Report PDF</button></div></details>` : ''}</div></div>
       <div class="study-toolbar study-result-selection ${analyses.length > 1 ? 'has-analysis' : ''}">
-        <label>Result set<select id="study-result-run" ${savedRuns.length?'':'disabled'}>${choices(savedRuns.map(r=>[r.id,r.selector_label]),selected?.id)||'<option>No saved runs</option>'}</select></label>
+        <label>Result set<select id="study-result-run" ${savedRuns.length?'':'disabled'}>${choices(savedRuns.map(r=>[r.id,r.selector_label+(r.created?' · '+new Date(r.created*1000).toLocaleString():'')]),selected?.id)||'<option>No saved runs</option>'}</select></label>
         <label>Simulation<select id="study-result-type">${choices(types.length?types:[['','No simulations']],type)}</select></label>
         ${selected ? `<label ${runs.length===1?'class="study-single-result"':''}>Vehicle${runs.length===1?`<span class="study-result-value">${esc(runs[0].selector_label)}</span>`:''}<select ${runs.length===1?'hidden':''} id="study-result-variant" ${runs.length>1?'':'disabled'}>${runs.length?choices(runs.map(r=>[r.id,r.selector_label]),selectedResult):'<option>No completed results</option>'}</select></label>` : ''}
         ${analyses.length ? `<label ${analyses.length === 1 ? 'hidden' : ''}>Analysis<select id="study-compare-analysis">${choices(analyses.map(a=>[a.id,a.name]),analysis)}</select></label>` : ''}

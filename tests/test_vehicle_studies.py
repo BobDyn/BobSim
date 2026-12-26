@@ -430,7 +430,7 @@ def test_legacy_sweep_tree_infers_parent_without_mutating_document(runtime):
     assert 'parent_id' not in child
 
 
-def test_study_vehicle_uses_active_setup_and_saves_to_its_snapshot(runtime):
+def test_study_vehicle_never_overwrites_active_setup(runtime):
     import json
     study = create()
     parent = study['vehicles'][0]['id']
@@ -438,13 +438,15 @@ def test_study_vehicle_uses_active_setup_and_saves_to_its_snapshot(runtime):
     child = study['vehicles'][-1]['id']
     studies.request({'action': 'edit', 'id': study['id'], 'vehicle_id': child,
                      'changes': [{'path': ['brake', 'front_bias'], 'value': .42}]})
+    active = (runtime / 'vehicle.yml').read_bytes()
     payload = studies.request({'action': 'load-setup', 'id': study['id'], 'vehicle_id': child})
     assert payload['data']['brake']['front_bias'] == .42
     assert payload['vehicle_workspace']['key'] == studies.data._vehicle_workspace_key_from_data(payload['data'])
-    assert yaml.safe_load((runtime / 'vehicle.yml').read_text())['brake']['front_bias'] == .42
+    assert (runtime / 'vehicle.yml').read_bytes() == active
     saved = studies.request({'action': 'save-loaded-setup', 'id': study['id'], 'vehicle_id': child,
                              'values': {json.dumps(['brake', 'front_bias']): .55}})
     document = studies._read(study['id'])
+    assert (runtime / 'vehicle.yml').read_bytes() == active
     assert saved['data']['brake']['front_bias'] == .55
     assert document['vehicles'][-1]['vehicle']['brake']['front_bias'] == .55
     assert document['vehicles'][0]['vehicle']['brake']['front_bias'] != .55
@@ -647,7 +649,12 @@ def test_lap_batch_archive_binding_integration(runtime, monkeypatch):
         workflow = studies.data._workflow_by_id(kind)
         config = yaml.safe_load(studies._config_path({'workflow_id': kind}).read_text())
         if kind == 'ggv':
+            import hashlib
             label, content = 'Raw CSV', 'speed_mps,ay_mps2,ax_accel_mps2,ax_brake_mps2\n5,0,10,-10\n'
+            proof = runtime / next(o.path for o in workflow.outputs if o.label == 'Qualification')
+            proof.parent.mkdir(parents=True, exist_ok=True)
+            proof.write_text(json.dumps(dict(id='ggv-probe', csv_sha256=hashlib.sha256(content.encode()).hexdigest())))
+            monkeypatch.setattr(studies.data.compiled_case, 'verify', lambda *args: None)
         elif kind == 'racing-line':
             label, content = 'Racing line', json.dumps({'signature': line_signature(config, runtime)})
         else:
@@ -808,3 +815,82 @@ def test_remove_all_vehicles_and_running_guard(runtime):
     result = studies.request({'action': 'remove-vehicles', 'id': study['id'], 'vehicle_ids': [base]})
     assert result['vehicles'] == []
     assert result['run_count'] == 0
+
+
+def test_compiled_selection_only_considers_assigned_vehicles(runtime, monkeypatch):
+    from app import compiled_studies
+
+    repo = Path(__file__).parents[1]
+    for kind in ("ggv", "ymd", "lap-qss", "racing-line"):
+        path = runtime / studies.data._sim_config_spec(kind).path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((repo / path.relative_to(runtime)).read_bytes())
+    study = create()
+    first = study["vehicles"][0]["id"]
+    study = studies.request(dict(action="duplicate", id=study["id"], vehicle_id=first))
+    study = studies._read(study["id"])
+    study["vehicles"][1]["vehicle"]["unsupported"] = True
+    studies._write(studies._path(study["id"]), study)
+
+    def plan(base, vehicle):
+        if vehicle.get("unsupported"):
+            raise ValueError("Unsupported vehicle")
+
+    monkeypatch.setattr(compiled_studies, "sources", lambda: {"base": runtime / "LiteDirect.fmu"})
+    monkeypatch.setattr(compiled_studies.lite_setup, "plan", plan)
+    monkeypatch.setattr(compiled_studies.sys, "platform", "linux")
+    for kind in ("ymd", "lap-qss"):
+        study = studies.request(dict(action="add-analysis", id=study["id"], workflow_id=kind, vehicle_ids=[first]))
+    configs = {a["workflow_id"]: yaml.safe_load(a["config_text"]) for a in study["analyses"]}
+    for name in ("ggv", "ymd", "lap-qss"):
+        assert configs[name]["engine"] == "BobLib.LiteDirect"
+    assert configs["racing-line"]["gate_sampling"] == "track_rows"
+    assert {v["id"] for v, a in studies.planned_cases(study)} == {first}
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_study_publishes_batch_before_terminal_job_status(runtime, monkeypatch, failure):
+    study = create()
+    job = studies.actions.JOBS.create("study", "test", [])
+    batch = {"vehicles": study["vehicles"], "analyses": [], "cases": []}
+    study["batches"] = [batch]
+    observed = []
+    original = studies._write
+
+    def publish(path, document):
+        if document is study and "duration_s" in batch:
+            observed.append(studies.actions.JOBS.get(job["id"])["status"])
+            if failure:
+                raise OSError("Could not write study")
+        original(path, document)
+
+    monkeypatch.setattr(studies, "_write", publish)
+    studies.execution.reserve()
+    studies._run(study, batch, job["id"])
+    assert observed == ["running"]
+    assert not studies.execution.LOCK.locked()
+    assert studies.actions.JOBS.get(job["id"])["status"] == ("failed" if failure else "succeeded")
+    if not failure:
+        assert studies._read(study["id"])["batches"][-1]["duration_s"] >= 0
+
+
+def test_incompatible_compiled_cases_block_launch_before_any_job(runtime, monkeypatch):
+    from simulations.envelope import lite_setup
+
+    study = create()
+    vehicle = study["vehicles"][0]
+    config = yaml.safe_dump({"engine": "BobLib.LiteDirect", "base": "auto"})
+    analysis = dict(id="map", name="Map", workflow_id="ggv", config_text=config)
+    study = studies._read(study["id"])
+    study["analyses"] = [analysis]
+    studies._write(studies._path(study["id"]), study)
+
+    def invalid(*_):
+        raise ValueError("Incompatible suspension")
+
+    monkeypatch.setattr(lite_setup, "inputs", invalid)
+    issues = studies._case_issues([(vehicle, analysis)])
+    assert "Incompatible suspension" in issues["map"]
+    with pytest.raises(ValueError, match="Incompatible suspension"):
+        studies.start(study["id"])
+    assert not studies._read(study["id"])["batches"]

@@ -22,7 +22,8 @@ def test_direct_and_bellcrank_use_connected_rod_frames():
     direct = point_frames("front", "direct")
     bellcrank = point_frames("front", "bellcrank_stabar")
     assert direct["front-left-rod"] == "axle.leftShockLinkage.frame_a.r_0"
-    assert bellcrank["front-left-rod"] == "axle.leftPushrod.frame_b.r_0"
+    assert bellcrank["front-left-rod"] == "axle.leftBellcrank.rodFrame.r_0"
+    assert bellcrank["front-right-stabar-arm"] == "axle.stabar.toRightArmEnd.frame_b.r_0"
     assert bellcrank["front-right-bellcrank-rod"] == "axle.rightBellcrank.pickupFrame1.r_0"
     assert not any("bellcrank" in key for key in direct)
 
@@ -40,7 +41,8 @@ def test_native_combined_travel_preserves_links_and_calibration():
             for side in ("left", "right"):
                 prefix = f"{axle}-{side}-"
                 for a, b in (("lower-fore-i", "lower-o"), ("upper-aft-i", "upper-o"),
-                             ("rack", "tie-o"), ("rod", "bellcrank-rod")):
+                             ("rack", "tie-o"), ("rod", "bellcrank-rod"),
+                             ("stabar-bar", "stabar-arm"), ("stabar-arm", "bellcrank-stabar")):
                     before = math.dist(base["points"][prefix + a], base["points"][prefix + b])
                     after = math.dist(moved["points"][prefix + a], moved["points"][prefix + b])
                     assert after == pytest.approx(before, abs=1e-7)

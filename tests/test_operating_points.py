@@ -17,7 +17,7 @@ def test_identifiers_cannot_select_arbitrary_paths(identity):
 
 
 @pytest.mark.parametrize('speeds,workers', [([], 2), ([0], 2), ([float('nan')], 2),
-                                          ([15, 15], 2), ([15], 8), ([15], True)])
+                                          ([15, 15], 2), ([15, 15.000001], 2), ([15], 8), ([15], True)])
 def test_invalid_work_rejected_before_loading_code(speeds, workers):
     with pytest.raises(ValueError):
         op.start('a' * 32, speeds, workers)

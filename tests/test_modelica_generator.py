@@ -760,3 +760,21 @@ def test_controller_final_drive_ratio_comes_from_the_transmission(tmp_path: Path
 
     with pytest.raises(ValueError, match="pVCU.finalDriveRatio cannot be set"):
         generate_modelica_stack(vehicle_path, root=tmp_path)
+
+
+def test_settling_start_is_only_available_in_a_separate_package(tmp_path):
+    from common.modelica_generator import main
+    root = Path(__file__).resolve().parents[1]
+    source = root / "engines/boblib/BobLib/Experiments/Standards/VehicleSim.mo"
+    original = source.read_bytes()
+    package = tmp_path / "BobLib"
+    args = ["--root", str(root), "--stage", str(package)]
+    assert main(args) == 2
+    assert not package.exists()
+    with pytest.raises(SystemExit):
+        main(["--write", "--settle"])
+    assert main([*args, "--settle"]) == 0
+    entry = package / "Experiments/Standards/VehicleSim.mo"
+    assert "pInitialization" not in entry.read_text()
+    assert source.read_bytes() == original
+    assert plan_modelica_stack(root / "vehicle.yml", root=root).initialization_error

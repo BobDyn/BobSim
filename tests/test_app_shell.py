@@ -16,7 +16,7 @@ import pytest
 import yaml
 
 from common.deploy import deploy
-from engines.kinpy import KINEMATIC_CURVE_META
+from tests.reference_hardpoints import KINEMATIC_CURVE_META
 from simulations.response.mbd import _modelica_runner
 from simulations.response.mbd._modelica_runner import ModelicaRunner
 from app import app
@@ -101,6 +101,12 @@ def test_app_status_exposes_bobsim_workflows_and_boblib_state() -> None:
 
     workflow_ids = {workflow["id"] for workflow in payload["workflows"]}
     config_ids = {config["id"] for config in payload["configs"]}
+    retired = {"reduced-ramp-steer", "reduced-step-steer", "lap-transient", "maneuver"}
+    assert not retired.intersection(workflow_ids | config_ids)
+    for workflow in payload["workflows"]:
+        if workflow["id"] in {"ggv", "ymd", "lap-qss", "envelope-sens"}:
+            assert workflow["model"]["engine"] == "BobLib.LiteDirect"
+            assert not workflow["model"]["model_dofs"]
     assert {
         "ramp-steer",
         "steady-state",
@@ -526,6 +532,8 @@ def test_deploy_does_not_bundle_generated_modelica_binaries() -> None:
 
     assert "simulations/response/mbd/build_vehicle_sim.mos" in data_paths
     assert "simulations/response/mbd/build_four_post_sim.mos" in data_paths
+    assert {"simulations/response/native/runs.py", "simulations/response/native/knc.py",
+            "engines/boblib/Tools"} <= data_paths
     assert "simulations/mbd/BuildBobLib" not in data_paths
     assert app.BUILD_ARCHIVE_ROOT.as_posix() not in data_paths
 
@@ -1486,6 +1494,7 @@ def test_app_can_save_and_load_named_vehicle_configs(tmp_path: Path, monkeypatch
 
     library = app.save_active_vehicle("My Saved Vehicle")
     saved = library["saved"]
+    assert yaml.safe_load(active.read_text())["vehicle"]["name"] == "My Saved Vehicle"
     assert saved["id"] == "saved:my-saved-vehicle"
     assert any(vehicle["id"] == saved["id"] for vehicle in library["vehicles"])
     workspace_vehicle = tmp_path / app.VEHICLE_WORKSPACE_ROOT / "my-saved-vehicle/config/vehicle.yml"
@@ -1495,6 +1504,10 @@ def test_app_can_save_and_load_named_vehicle_configs(tmp_path: Path, monkeypatch
 
     app.load_vehicle_source("template:TemplateVehicle")
     assert yaml.safe_load(active.read_text(encoding="utf-8"))["vehicle"]["name"] == "TemplateVehicle"
+    before = active.read_bytes()
+    with pytest.raises(ValueError, match="already uses"):
+        app.save_active_vehicle("My Saved Vehicle")
+    assert active.read_bytes() == before
 
     app.load_vehicle_source("saved:my-saved-vehicle")
     assert yaml.safe_load(active.read_text(encoding="utf-8"))["vehicle"]["name"] == "My Saved Vehicle"
@@ -2204,11 +2217,30 @@ def test_result_series_carries_known_units_without_guessing_unknown_channels(tmp
     assert [series['unit'] for series in payload['series']] == ['m/s²', 'rad', 'rad/s', None]
 
 
-def test_envelope_sensitivity_identifies_legacy_model(tmp_path: Path) -> None:
+def test_envelope_sensitivity_identifies_compiled_model(tmp_path: Path) -> None:
     workflow = next(item for item in app.WORKFLOWS if item.id == "envelope-sens")
     from app.data_services import workflow_model
 
     model = workflow_model(workflow, root=tmp_path)
-    assert model["engine"] == "Legacy envelope"
+    assert model["engine"] == "BobLib.LiteDirect"
     assert model["model_dofs"] == []
-    assert model["fidelity"] == "QSS"
+    assert model["fidelity"] == "Lite QSS"
+
+
+def test_desktop_server_keeps_requested_port_and_single_app_instance(monkeypatch):
+    calls = []
+    monkeypatch.setattr(sys, "argv", ["BobSim", "--run-module", "app.app", "--port", "18765"])
+    monkeypatch.setattr(app, "run", lambda host, port: calls.append((host, port)))
+    app.main()
+    assert calls == [("127.0.0.1", 18765)]
+
+
+def test_desktop_study_uses_loaded_setup_module(monkeypatch):
+    from app import lite_setup
+
+    args = ["app.lite_setup", "--base", "Build/driving", "--study", "lap"]
+    monkeypatch.setattr(sys, "argv", ["BobSim", "--run-module", *args])
+    calls = []
+    monkeypatch.setattr(lite_setup, "main", lambda: calls.append(sys.argv[:]))
+    app.main()
+    assert calls == [args]

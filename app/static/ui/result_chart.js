@@ -30,7 +30,20 @@
       legend:[...groups.values()],xLabel:panel.x_label,yLabel:panel.y_label,
       xRange:panel.xlim||BobSimEnvelopePlot.extent(points,'x'),yRange:panel.ylim||BobSimEnvelopePlot.extent(points,'y')};
   }
+  // Plotly receives plain text. Convert math spans from the shared PDF layout.
+  function plotLabel(text) {
+    const symbols={delta:'δ',kappa:'κ',phi:'φ',alpha:'α',beta:'β',theta:'θ',omega:'ω',mu:'μ',psi:'ψ',
+      gamma:'γ',Delta:'Δ',rho:'ρ',circ:'°',cdot:'·',times:'×'};
+    return String(text ?? '').replace(/\$([^\$]+)\$/g, (_,math)=>math
+      .replace(/\\(?:mathrm|text|operatorname)\{([^{}]*)\}/g,'$1')
+      .replace(/\\([a-zA-Z]+)/g,(_,name)=>symbols[name] || name)
+      .replace(/\^\{?2\}?/g,'²').replace(/\^\{?3\}?/g,'³').replace(/\^°/g,'°')
+      .replace(/[{}]/g,'').replace(/\\[, ]/g,' '));
+  }
   function mount(host,data,Plotly,options={}) {
+    data={...data,panels:data.panels.map(panel=>({...panel,title:plotLabel(panel.title),
+      x_label:plotLabel(panel.x_label),y_label:plotLabel(panel.y_label),
+      traces:panel.traces.map(trace=>({...trace,label:plotLabel(trace.label)}))}))};
     let mode=options.mode||(data.spatial&&data.title==='GGV envelope'?'3d':'2d'),disposed=false;
     const charts=[], observers=[], resizeHandlers=[];
     const theme=getComputedStyle(host);

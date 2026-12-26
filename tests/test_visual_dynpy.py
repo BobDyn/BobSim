@@ -8,8 +8,8 @@ import pytest
 import yaml
 
 from app import visual
-from visualization.dynpy import build_scene
-from engines.dynpy.parameters import _combine_mass_properties, _mass_components
+from visualization.archived_response import build_scene
+from common.rigid_body import combine_mass_properties as _combine_mass_properties, mass_components as _mass_components
 
 
 @pytest.mark.parametrize("dof", [3, 6, 10, 14])

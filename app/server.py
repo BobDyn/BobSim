@@ -21,7 +21,7 @@ from app import native_service
 from app import studies
 from app import packages
 from app import study_runs
-from app import operating_points
+from app import operating_points, compiled_studies
 
 
 ROOT = Path.cwd()
@@ -121,6 +121,12 @@ class BobSimHandler(BaseHTTPRequestHandler):
                 self._send_static(_safe_static_path(rel))
             elif parsed.path == "/media/bob.png":
                 self._send_static(ROOT / "common/reporting/media/bob.png")
+            elif parsed.path == "/api/compiled-studies":
+                query = parse_qs(parsed.query)
+                self._send_json(compiled_studies.catalog(
+                    query.get("study_id", [""])[0], query.get("variant_id", [""])[0]))
+            elif parsed.path == "/api/compiled-studies/table":
+                self._send_file(compiled_studies.result(_query_one(parsed.query, "id")))
             elif parsed.path == "/api/operating-points":
                 self._send_json(operating_points.catalog())
             elif parsed.path == "/api/operating-points/status":
@@ -239,7 +245,9 @@ class BobSimHandler(BaseHTTPRequestHandler):
             self._send_error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "API requests require application/json")
             return
         path = urlparse(self.path).path
-        launches_job = path in {"/api/jobs", "/api/native/build", "/api/native/run", "/api/studies/run"} or (
+        launches_job = path in {
+            "/api/jobs", "/api/compiled-studies/run", "/api/native/build", "/api/native/run", "/api/studies/run"
+        } or (
             path.startswith("/api/workflows/") and path.endswith("/run"))
         read_only = path in {"/api/reports/editor", "/api/kinematics/travel", "/api/native/status",
                              "/api/studies/series", "/api/studies/report",
@@ -282,7 +290,9 @@ class BobSimHandler(BaseHTTPRequestHandler):
                         parse_qs(parsed.query).get('study_id', [None])[0]))
                 return
             body = self._read_json_body()
-            if parsed.path == "/api/operating-points/start":
+            if parsed.path == "/api/compiled-studies/run":
+                self._send_json(compiled_studies.start(body), status=HTTPStatus.CREATED)
+            elif parsed.path == "/api/operating-points/start":
                 self._send_json(operating_points.start(str(body.get("source_id", "")),
                     body.get("speeds"), body.get("workers", 2), body.get("study_id")), status=HTTPStatus.CREATED)
             elif parsed.path == "/api/operating-points/cancel":

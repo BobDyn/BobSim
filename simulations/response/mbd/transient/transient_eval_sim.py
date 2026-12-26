@@ -1025,7 +1025,12 @@ class TransientEvalSim:
             )
 
         if not successful_results:
-            raise RuntimeError("TransientEval had no successful cases to summarize")
+            details = "\n".join(
+                f"{result.get('_case_label', 'Case')}: {result.get('_error', 'No time-series output')}"
+                for result in failed_results
+            )
+            raise RuntimeError("TransientEval had no successful cases to summarize" +
+                               ("\n" + details if details else ""))
 
         velocity_groups = self._group_results_by_velocity(successful_results)
         if not velocity_groups:

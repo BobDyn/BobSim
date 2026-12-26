@@ -108,3 +108,102 @@ class DriveEnvelope:
         """Ratio of the gear that gives ``force(speed)``. The lowest gear wins a tie."""
         rpm = abs(speed) * 30 / (math.pi * self.radius_m)
         return max(self.ratios, key=lambda ratio: self.torque(rpm * ratio) * ratio)
+
+
+# Default of BobLib.Records.VehicleRecord.Controllers.VCURecord.mechanicalBrakeTorqueLimit.
+DEFAULT_BRAKE_TORQUE_LIMIT_NM = 1500.0
+
+
+@dataclass(frozen=True)
+class PowertrainLimits:
+    """Peak and continuous contact-patch limits projected from the EV driveline."""
+
+    peak_power_w: float
+    continuous_power_w: float
+    hardware_peak_power_w: float
+    controller_power_limit_w: float
+    peak_motor_torque_nm: float
+    continuous_motor_torque_nm: float
+    final_drive_ratio: float
+    peak_drive_force_n: float
+    continuous_drive_force_n: float
+    maximum_vehicle_speed_mps: float
+    drive_envelope: DriveEnvelope | None = None
+    # Tractive force that a full accelerator pedal requests before motor limits.
+    pedal_drive_force_n: float = math.inf
+    # Total wheel brake torque that a full brake pedal requests.
+    brake_torque_limit_nm: float = DEFAULT_BRAKE_TORQUE_LIMIT_NM
+
+
+def project_powertrain_limits(
+    data: Mapping[str, Any],
+    *,
+    driven_wheel_radius_m: float,
+) -> PowertrainLimits:
+    """Project motor, inverter, VCU, gearing, and rpm limits to the road."""
+
+    powertrain = data.get("powertrain")
+    if not isinstance(powertrain, Mapping):
+        return PowertrainLimits(
+            peak_power_w=math.inf,
+            continuous_power_w=math.inf,
+            hardware_peak_power_w=math.inf,
+            controller_power_limit_w=math.inf,
+            peak_motor_torque_nm=math.inf,
+            continuous_motor_torque_nm=math.inf,
+            final_drive_ratio=1.0,
+            peak_drive_force_n=math.inf,
+            continuous_drive_force_n=math.inf,
+            maximum_vehicle_speed_mps=math.inf,
+        )
+    motor = powertrain["pMotor"]
+    inverter = powertrain["pInverter"]
+    vcu = powertrain["pVCU"]
+    driveline = powertrain["pDriveline"]
+    ratio = abs(float(driveline["finalDriveRatio"]))
+    radius = float(driven_wheel_radius_m)
+    if ratio <= 0.0 or radius <= 0.0:
+        raise ValueError("Powertrain projection requires positive gearing and wheel radius.")
+
+    brake_torque_limit = float(vcu.get("mechanicalBrakeTorqueLimit", DEFAULT_BRAKE_TORQUE_LIMIT_NM))
+    if not (math.isfinite(brake_torque_limit) and brake_torque_limit > 0.0):
+        raise ValueError("powertrain.pVCU.mechanicalBrakeTorqueLimit must be finite and positive.")
+    peak_torque = min(float(motor["T_peak"]), float(vcu["tau_max"]))
+    continuous_torque = min(float(motor["T_cont"]), float(vcu["tau_max"]))
+    hardware_peak_power = min(
+        float(motor["P_mech_peak"]),
+        float(inverter["P_max_mot"]),
+    )
+    controller_power_limit = float(vcu.get("P_max_mot", math.inf))
+    peak_power = min(hardware_peak_power, controller_power_limit)
+    continuous_power = min(
+        float(motor["P_cont_low"]),
+        float(motor["P_cont_high"]),
+        float(inverter["P_max_mot"]),
+        controller_power_limit,
+    )
+    maximum_motor_speed_radps = (
+        float(motor["rpm_max_peak"]) * 2.0 * math.pi / 60.0
+    )
+    schedule = gear_schedule(data)
+    curve = motor_curve(motor)
+    ratios = tuple(ratio * gear for gear in schedule.get("gearRatios", (1.0,)))
+    envelope = None
+    if schedule or curve:
+        peak_torque = min(peak_torque, float(motor["I_peak_2min"]) * float(motor["Kt_Nm_per_A"]))
+        envelope = DriveEnvelope(curve, ratios, radius, peak_torque, float(motor["rpm_max_peak"]))
+    return PowertrainLimits(
+        drive_envelope=envelope,
+        peak_power_w=peak_power,
+        continuous_power_w=continuous_power,
+        hardware_peak_power_w=hardware_peak_power,
+        controller_power_limit_w=controller_power_limit,
+        peak_motor_torque_nm=peak_torque,
+        continuous_motor_torque_nm=continuous_torque,
+        final_drive_ratio=ratio,
+        peak_drive_force_n=peak_torque * ratios[0] / radius,
+        pedal_drive_force_n=float(vcu["tau_max"]) * ratios[0] / radius,
+        brake_torque_limit_nm=brake_torque_limit,
+        continuous_drive_force_n=continuous_torque * ratios[0] / radius,
+        maximum_vehicle_speed_mps=maximum_motor_speed_radps * radius / ratios[-1],
+    )

@@ -33,9 +33,17 @@ LOGO_PATH = ROOT / "engines" / "boblib" / "BobLib" / "Resources" / "Images" / "b
 FALLBACK_LOGO_PATH = ROOT / "common" / "reporting" / "media" / "bob.png"
 
 DATA_PATHS = (
+    # Native run cache keys include the exact adapter implementations.
+    "simulations/envelope/lite_setup.py",
+    "simulations/envelope/native",
+    "simulations/lap/core",
+    "engines/boblib/development/prototypes",
+    "simulations/response/native/runs.py",
+    "simulations/response/native/knc.py",
     "vehicle.yml",
     "common/damper_data/ttx25_mkii_c12_r12_pdf_v1.json",
     "engines/boblib/BobLib",
+    "engines/boblib/Tools",
     "common/plotting",
     "common/reporting",
     "common/tire_templates",
@@ -46,7 +54,6 @@ DATA_PATHS = (
     "simulations/lap/lap_time_eval_config.yml",
     "simulations/lap/racing_line_config.yml",
     "simulations/response/maneuver_config.yml",
-    "simulations/lap/lap_validation_config.yml",
     "simulations/lap/tracks",
     "simulations/envelope/ggv/ggv_config.yml",
     "simulations/envelope/ymd/ymd_config.yml",
@@ -65,8 +72,6 @@ DATA_PATHS = (
 
 MODULE_ROOTS = (
     "common",
-    "engines/kinpy",
-    "engines/dynpy",
     "visualization",
     "simulations",
     "optimization",
@@ -387,7 +392,7 @@ def clean_generated_artifacts(include_deploy: bool = True) -> None:
 def _module_name_from_path(path: Path) -> str | None:
     if path.name != "__init__.py" and path.suffix != ".py":
         return None
-    if "__pycache__" in path.parts or "external" in path.parts:
+    if any(part in path.parts for part in ("__pycache__", "external", "Build", "build")):
         return None
     if path.is_relative_to(ROOT / "app" / "user_data"):
         return None
@@ -492,6 +497,16 @@ def build_pyinstaller(mode: str, install_deps: bool, skip_conflict_check: bool) 
     if mode == "onefile":
         cmd.append("--onefile")
 
+    import fmpy
+    log_dir = Path(fmpy.__file__).parent / "logging" / fmpy.platform
+    logger = log_dir / ("logging" + fmpy.sharedLibraryExtension)
+    if logger.is_file():
+        cmd.extend(["--add-binary", _data_arg(logger, f"fmpy/logging/{fmpy.platform}")])
+    for package in ("numpy", "scipy"):
+        cmd.extend(["--copy-metadata", package])
+    for script in sorted((ROOT / "engines/boblib/Tests").glob("*")):
+        if script.is_file() and script.suffix in {".py", ".mo", ".h", ".c", ".cpp"}:
+            cmd.extend(["--add-data", _data_arg(script, "engines/boblib/Tests")])
     for module in EXCLUDED_MODULES:
         cmd.extend(["--exclude-module", module])
 
@@ -664,7 +679,10 @@ def package_release(mode: str, version: str | None) -> tuple[Path, Path]:
         shutil.rmtree(release_dir)
     release_dir.mkdir(parents=True)
 
-    copied_artifact = _copy_release_artifact(artifact, release_dir)
+    # A PyInstaller directory build needs the runtime beside the launcher.
+    # macOS already supplies the complete .app directory as the artifact.
+    package = artifact.parent if mode == "onedir" and artifact.is_file() else artifact
+    copied_artifact = _copy_release_artifact(package, release_dir)
     manifest = output_root / "manifest.json"
     if manifest.is_file():
         shutil.copy2(manifest, release_dir / "manifest.json")
@@ -730,6 +748,23 @@ def upload_github_release(version: str | None, tag: str | None, files: Iterable[
     )
 
 
+def _stage_native_smoke(home: Path) -> None:
+    """Stage local, verified runtimes only in the temporary release test home."""
+    from common import native_artifacts as native
+    from common.vehicle_io import load_yaml
+
+    selection = native.architecture(load_yaml(ROOT / "vehicle.yml"))
+    for kind in native.KINDS:
+        source = native.build(selection, kind)
+        manifest = native.checked_manifest(source)
+        if manifest["identity"] != native.identity(selection, kind):
+            raise ValueError("Wrong native architecture for the release smoke test")
+        destination = home / "app/user_data/cache/native" / source.name
+        destination.mkdir(parents=True)
+        for name in ("manifest.json", *manifest["runtime_file_sha256"]):
+            shutil.copy2(source / name, destination / name)
+
+
 def check_bundle(mode: str) -> None:
     """## Bundled Workflow Check
 
@@ -743,6 +778,16 @@ def check_bundle(mode: str) -> None:
         executable /= "Contents/MacOS/BobSim"
     with tempfile.TemporaryDirectory(prefix="bobsim-bundle-smoke-") as directory:
         env = {**os.environ, "BOBSIM_HOME": directory, "BOBSIM_BUNDLE_SMOKE": "1"}
+        if "BOBSIM_NATIVE_SMOKE" not in env:
+            from common import native_artifacts
+            from common.vehicle_io import load_yaml
+
+            artifacts = native_artifacts.status(load_yaml(ROOT / "vehicle.yml"))["artifacts"]
+            ready = {item["kind"] for item in artifacts if item["ready"]}
+            if {"knc-front", "knc-rear", "maneuver"} <= ready:
+                env["BOBSIM_NATIVE_SMOKE"] = "1"
+        if env.get("BOBSIM_NATIVE_SMOKE") == "1":
+            _stage_native_smoke(Path(directory))
         subprocess.run([str(executable), "--run-module", "app.bundle_smoke"],
                        cwd=directory, env=env, check=True, timeout=300)
         if not (Path(directory) / "bundle-smoke-passed.json").is_file():

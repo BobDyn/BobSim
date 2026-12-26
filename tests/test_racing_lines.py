@@ -158,6 +158,7 @@ def test_lap_rejects_track_clearance_before_building_vehicle(track_workspace, mo
 
     root, _, config = track_workspace
     monkeypatch.setattr(lap, "repo_root", lambda: root)
+    config["engine"] = "BobLib.LiteDirect"
     config["track"]["safety_margin_m"] = 4.
     path = root / "lap.yml"
     path.write_text(yaml.safe_dump(config))
@@ -165,7 +166,7 @@ def test_lap_rejects_track_clearance_before_building_vehicle(track_workspace, mo
     def unexpected_vehicle(*args, **kwargs):
         pytest.fail("Invalid track reached the dynamics model")
 
-    monkeypatch.setattr(lap.Vehicle, "from_yaml", unexpected_vehicle)
+    monkeypatch.setattr(lap, "_compiled_map", unexpected_vehicle)
     with pytest.raises(ValueError, match="Track gate .* require"):
         lap.run_lap_time_evaluation(path, scenario="qss")
 

@@ -18,6 +18,12 @@ def specification(analysis: dict) -> list[list[str]]:
     if not isinstance(config, dict):
         return [['Setup', 'Invalid configuration']]
     workflow = analysis.get('workflow_id')
+    if config.get("engine") == "BobLib.LiteDirect" and workflow in {"ggv", "ymd"}:
+        generation = config["generation"]
+        sampling = (f"{generation['directions']} directions" if workflow == "ggv"
+                    else "9 sideslips × 13 steering angles")
+        return [["Speeds", ", ".join(map(str, generation["speeds_mps"])) + " m/s"],
+                ["Sampling", sampling]]
     if workflow == 'ggv':
         try:
             reference = f"{float(config.get('report', {}).get('reference_speed_mps', 15)):g} m/s"

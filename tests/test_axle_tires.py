@@ -1,15 +1,11 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
 
-import numpy as np
 import pytest
 import yaml
 
 from app.tire_eval import _tire_template_for_side
 from common.vehicle_io import load_yaml, repo_root, tire_template_name, vehicle_yaml_path
-from engines.dynpy import ModelInputs, Vehicle
-from simulations.envelope.ggv.ggv_generation import _trim_above_tire_load_range
 
 
 @pytest.fixture(scope="module")
@@ -26,7 +22,7 @@ def mixed_vehicle(tmp_path_factory):
     data["aero"]["tire_template"] = "missing-global"
     path = root / "vehicle.yml"
     path.write_text(yaml.safe_dump(data))
-    return Vehicle.from_yaml(path)
+    return load_yaml(path)
 
 
 def test_explicit_axle_selection_and_legacy_fallback():
@@ -46,33 +42,11 @@ def test_explicit_axle_selection_and_legacy_fallback():
         tire_template_name(data, data["rear"])
 
 
-@pytest.mark.parametrize("dof", [3, 6, 10, 14])
-def test_each_axle_uses_its_own_force_fit(mixed_vehicle, dof):
-    model = mixed_vehicle.model(dof)
-    loads = np.full(4, 650.0)
-    alpha = np.full(4, 0.1)
-    gamma = np.zeros(4)
-    controls = ModelInputs(wheel_torques_nm=(5.0, 5.0, 5.0, 5.0))
-    fx, fy, slips, moments = model._tire_wrench(loads, alpha, np.full(4, 0.02), gamma, controls)
-    for corner, tire in enumerate(mixed_vehicle.parameters.tires):
-        expected = tire.evaluate(loads[corner], alpha[corner], slips[corner], gamma[corner])
-        np.testing.assert_allclose([fx[corner], fy[corner], *moments[corner]], expected, rtol=1e-12)
-    assert max(abs(fy[2:])) < min(abs(fy[:2])) * 0.4
-    if dof < 10:
-        np.testing.assert_allclose(
-            fx, np.asarray(controls.wheel_torques_nm) / model.parameters.wheel_radius_m, atol=1e-7
-        )
-    else:
-        assert max(abs(fx[2:])) < min(abs(fx[:2]))
+def test_axles_use_independent_fits_and_load_domains(mixed_vehicle):
+    from common.mf52 import axle_tire
 
-
-def test_tire_load_validity_uses_each_corners_fit(mixed_vehicle):
-    model = mixed_vehicle.model(14)
-
-    def outside(loads):
-        trim = SimpleNamespace(output=SimpleNamespace(normal_loads_n=np.asarray(loads)))
-        return _trim_above_tire_load_range(trim, model)
-
-    assert not outside([150, 1200, 300, 700])
-    assert outside([150, 1200, 300, 900])
-    assert not outside([150, 1200, 150, 700])
+    front, rear = (axle_tire(mixed_vehicle, axle) for axle in ("front", "rear"))
+    assert (rear.fz_min_n, rear.fz_max_n) == (200., 800.)
+    assert front.fz_min_n != rear.fz_min_n
+    for a, b in zip(front.forces(650., .1, .02), rear.forces(650., .1, .02)):
+        assert abs(a) > abs(b)

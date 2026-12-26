@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const source = fs.readFileSync('app/static/ui/forms.js', 'utf8') + '\n' + fs.readFileSync('app/static/simulation_diagrams.js', 'utf8') + '\n' + fs.readFileSync('app/static/vendor/katex/katex.min.js', 'utf8') + '\n' + fs.readFileSync('app/static/app.js', 'utf8').split('\nwireEvents();')[0];
+const source = fs.readFileSync('app/static/study_plan.js', 'utf8') + '\n' + fs.readFileSync('app/static/ui/forms.js', 'utf8') + '\n' + fs.readFileSync('app/static/simulation_diagrams.js', 'utf8') + '\n' + fs.readFileSync('app/static/vendor/katex/katex.min.js', 'utf8') + '\n' + fs.readFileSync('app/static/app.js', 'utf8').split('\nwireEvents();')[0];
 const ctx = vm.createContext({localStorage:{getItem:()=>null}, console, assert, document:{compatMode:"CSS1Compat",body:{classList:{toggle(){}}}}});
 vm.runInContext(source, ctx);
 vm.runInContext(`
@@ -1202,8 +1202,10 @@ vm.runInContext(`
 // Ordinary Architecture -> Setup navigation must request native metadata without
 // a preview launcher explicitly activating the Geometry group or fetching curves.
 {
-  const startupContext = vm.createContext({window:{},localStorage:{getItem:()=>null},console,assert,
-    document:{getElementById:()=>({}),compatMode:'CSS1Compat',body:{classList:{toggle(){}}}}});
+  const filesMenu = {};
+  const startupContext = vm.createContext({window:{},localStorage:{getItem:()=>null},console,assert,filesMenu,
+    document:{getElementById:()=>({}),querySelector:selector=>selector==='.setup-head .model-menu'?filesMenu:null,
+      compatMode:'CSS1Compat',body:{classList:{toggle(){}}}}});
   vm.runInContext(source,startupContext);
   vm.runInContext(`
     currentVehicleFormData=()=>({});
@@ -1219,6 +1221,10 @@ vm.runInContext(`
     assert.equal(nativeRequests,1,'entering Setup must load native plot definitions');
     setView('architecture');
     assert.equal(nativeRequests,1,'Architecture must not start a geometry solve');
+    assert.equal(filesMenu.hidden,false);
+    window.BobSimStudies={editingVehicle:()=>({name:'Baseline'})};
+    renderSetup();
+    assert.equal(filesMenu.hidden,true,'file actions cannot replace a study snapshot');
   `,startupContext);
 }
 

@@ -11,7 +11,7 @@ import numpy as np
 import yaml
 
 from common.vehicle_io import parse_tir, tire_template_name
-from engines.dynpy.tire import MF52Tire
+from common.mf52 import MF52Tire
 
 
 def _num(values: dict[str, Any], key: str, default: float = 0.0) -> float:

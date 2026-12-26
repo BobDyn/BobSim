@@ -5,13 +5,15 @@ name = "bobsim"
 version = "0.0.0"
 requires-python = ">=3.11"
 dependencies = [
+    "fmpy==0.3.29",
     "matplotlib==3.10.9",
+    "numpy==2.4.4",
     "pandas==3.0.2",
     "PyYAML==6.0.3",
     "scipy==1.17.1",
 ]
 # Not installed by default: pyvista, pyqt6, pyvistaqt, imageio, imageio-ffmpeg
-# (3D replay) and fmpy, pyside6, plotly (FMU interface).
+# (3D replay) and pyside6, plotly (FMU interface).
 
 [dependency-groups]
 dev = [
@@ -42,8 +44,6 @@ ignore_missing_imports = true
 files = [
     "common",
     "visualization",
-    "engines/kinpy",
-    "engines/dynpy",
     "simulations",
     "optimization",
     "app",
@@ -51,7 +51,7 @@ files = [
 ]
 
 exclude = '''
-(^|/)build/
+(^|/)[Bb]uild/
 |(^|/)__pycache__/
 |(^|/)\.venv/
 |(^|/)engines/boblib/
@@ -65,14 +65,8 @@ ignore_missing_imports = true
 module = ["pyvista.*"]
 ignore_missing_imports = true
 
-[[tool.mypy.overrides]]
-module = [
-    "engines.kinpy.suspension_model.*",
-    "tests.kin_py.*",
-]
-ignore_errors = true
-
 [tool.pytest.ini_options]
+testpaths = ["tests"]
 addopts = "-p no:cacheprovider"
 
 [tool.ruff]
@@ -80,8 +74,3 @@ line-length = 120
 
 [tool.ruff.lint]
 select = ["E", "F"]
-
-[tool.ruff.lint.per-file-ignores]
-"engines/kinpy/misc_math.py" = ["E501"]
-"engines/kinpy/suspension_model/**/*.py" = ["E501", "E711", "E722", "F841"]
-"tests/kin_py/**/*.py" = ["E501", "F841"]

@@ -1,7 +1,6 @@
 """Tire grip use and lateral load transfer for BobVis.
 
-Shares peak coefficients and contact conventions with DynPy without the
-rendering stack. Two things are derived here from signals a run already has:
+The replay derives two quantities from recorded tire signals and MF5.2 coefficients.
 
 Friction circles
     How much of its available grip each tire is using. The limit is MF5.2's
@@ -29,7 +28,7 @@ from __future__ import annotations
 from typing import Mapping
 
 import numpy as np
-from engines.dynpy.tire import CONTACT_LOAD_N, peak_friction
+from common.mf52 import CONTACT_LOAD_N, peak_friction
 
 REQUIRED_TIR_KEYS = ("FNOMIN", "PDX1", "PDX2", "PDY1", "PDY2")
 OPTIONAL_TIR_KEYS = {

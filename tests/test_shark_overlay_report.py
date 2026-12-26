@@ -348,7 +348,7 @@ def test_four_post_section_gates_and_flags_confounds() -> None:
 
 def test_design_position_is_sampled_not_extrapolated() -> None:
     """Both the app and report sample the design position."""
-    from engines.kinpy.kinematics import DEFAULT_ROLL_DEG, DEFAULT_SWEEP_M
+    from tests.reference_hardpoints import DEFAULT_ROLL_DEG, DEFAULT_SWEEP_M
 
     assert 0.0 in DEFAULT_SWEEP_M and 0.0 in DEFAULT_ROLL_DEG
     assert 0.0 in sor.BUMP_SWEEP_M and 0.0 in sor.ROLL_SWEEP_DEG
@@ -362,7 +362,7 @@ def test_design_position_is_sampled_not_extrapolated() -> None:
 
 
 def test_steer_sweep_is_zero_centered_and_front_axle_only() -> None:
-    from engines.kinpy.kinematics import DEFAULT_STEER_M
+    from tests.reference_hardpoints import DEFAULT_STEER_M
 
     assert sor.STEER_SWEEP_M == DEFAULT_STEER_M
     assert 0.0 in sor.STEER_SWEEP_M
@@ -443,7 +443,33 @@ def test_z_dependent_curves_are_withheld_but_angles_are_not() -> None:
     assert "bump_rc_height_mm" in sor.Z_DEPENDENT_CURVE_IDS
     assert "bump_front_swing_arm_mm" in sor.Z_DEPENDENT_CURVE_IDS
     assert "bump_rc_z_mm" in sor.Z_DEPENDENT_CURVE_IDS
+    assert "steer_rc_height_mm" in sor.Z_DEPENDENT_CURVE_IDS
     # Lateral and angular quantities survive the translation, so they still publish.
     assert "bump_rc_y_mm" not in sor.Z_DEPENDENT_CURVE_IDS
     assert "bump_front_ic_y_mm" not in sor.Z_DEPENDENT_CURVE_IDS
     assert "bump_camber_deg" not in sor.Z_DEPENDENT_CURVE_IDS
+
+
+def test_native_overlay_compares_only_matching_geometry_grids(monkeypatch):
+    from simulations.response.native import runs as native_runs
+    from common import native_artifacts
+
+    builds = []
+    monkeypatch.setattr(native_artifacts, "build", lambda selection, kind: builds.append(kind))
+
+    def mock_rig(vehicle, kind, settings):
+        assert settings == {"kinematics_only": True}
+        return {"curves": {"x_axes": {"heave_mm": [-2, 0, 2], "roll_deg": [-1, 0, 1], "pinion_deg": [-90, 0, 90]},
+                           "curves": {"bump_camber_deg": [-1, 0, 1], "roll_force_rc_height_mm": [1, 2, 3]}}}
+
+    monkeypatch.setattr(native_runs, "run", mock_rig)
+    source = sor.kinematic_payload(sor.VEHICLE_YAML)
+    assert builds == ["knc-front", "knc-rear"]
+    assert "pinion" in sor.sweep_description(source)
+    variant = copy.deepcopy(source)
+    payloads = {sor.BASELINE_LABEL: source, sor.VARIANT_LABEL: variant}
+    rows = sor.curve_metrics(payloads, frozenset(), sor.DEFAULT_TOLERANCES)
+    assert len(rows) == 2 and all(row["peak"] == 0 for row in rows)
+    variant["axles"]["rear"]["x_axes"]["heave_mm"][1] = 1
+    with pytest.raises(ValueError, match="rig positions"):
+        sor.curve_metrics(payloads, frozenset(), sor.DEFAULT_TOLERANCES)

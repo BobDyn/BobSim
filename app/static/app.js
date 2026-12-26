@@ -1012,7 +1012,9 @@ function renderTopbar() {
 function renderThemeButton() {
   const button = document.getElementById("theme-toggle-btn");
   button.textContent = state.dark ? "Switch to light theme" : "Switch to dark theme";
-  button.title = `Current theme: ${state.dark ? "dark" : "light"}`;
+  const followsBrowser = globalThis.BobSimTheme?.preference === "browser";
+  button.title = followsBrowser ? "Following browser theme" : "Custom theme";
+  document.getElementById("theme-browser-btn").hidden = followsBrowser;
 }
 
 function actionBusy(actionKey) {
@@ -1107,10 +1109,17 @@ function renderVehicleStartModal() {
   });
 
   const templates = state.vehicleTemplates?.templates || [];
+  const example = document.getElementById("start-example");
+  if (example) {
+    example.hidden = !state.vehicleTemplates?.example_id;
+    example.disabled = startBusy;
+  }
   if (templatePicker) {
+    const previous = templatePicker.value;
     templatePicker.innerHTML = templates.map((template) => `
       <option value="${escapeHtml(template.id)}">${escapeHtml(templateArchitectureLabel(template))}</option>
     `).join("");
+    if (previous && templates.some(t => t.id === previous)) templatePicker.value = previous;
     templatePicker.disabled = startBusy;
   }
   setActionButton(createButton, {
@@ -1258,10 +1267,10 @@ function renderRailActions() {
         : "Vehicle has no unsaved edits",
     });
     setActionButton(secondary, {
-      label: "Simulation binaries",
+      label: "Vehicle architecture",
       busy: false,
       disabled: !state.vehiclePayload,
-      title: "Select an architecture and build or reuse its native binaries",
+      title: "Review the suspension and driveline layout",
     });
     return;
   }
@@ -1291,6 +1300,7 @@ function renderSetup() {
   const studyReturn=document.getElementById("study-setup-return");
   const studyVehicle=window.BobSimStudies?.editingVehicle();
   studyReturn.hidden=!studyVehicle;
+  document.querySelector(".setup-head .model-menu").hidden=Boolean(studyVehicle);
   studyReturn.title=studyVehicle ? `Editing study vehicle: ${studyVehicle.name}` : '';
   studyReturn.onclick=async()=>{
     if(!await saveVehicleEdits({successMessage:'Study vehicle saved'}))return;
@@ -1688,7 +1698,7 @@ function parameterAreaForField(field) {
   const path = fieldPathString(field);
   const group = String(field.group || "").toLowerCase();
   const label = String(field.label || "").toLowerCase();
-  if (path.includes(".wheel_compliance.")) return "suspension";
+  if (path.includes(".wheel_compliance.") || path.includes(".actuation.shock.damper")) return "suspension";
   if (path.startsWith("native.")) return "powertrain";
   if (path.startsWith("architecture.")) return "vehicle";
   if (path.startsWith("aero.")) return "aero";
@@ -1942,7 +1952,7 @@ function tireSectionHtml(area) {
 }
 
 function axleSelectorHtml(selected, attribute) {
-  return `<label class="form-field"><span>Axle</span><select ${attribute}>
+  return `<label class="form-field"><span>Axle</span><select data-setup-filter ${attribute}>
     ${["front", "rear"].map((axle) => `<option value="${axle}"${axle === selected ? " selected" : ""}>${humanizeToken(axle)}</option>`).join("")}
   </select></label>`;
 }
@@ -2202,6 +2212,19 @@ function suspensionFieldSections(grouped) {
       `<button type="button" class="tire-subtab" data-suspension-component="${key}"${suspensionComponentAvailable(state.suspensionAxle, key, data) ? "" : " hidden"}>${label}</button>`).join("")}</div>
     ${["front", "rear"].map((axle) => components.map(([key, label]) => {
       const selected = fields.filter((field) => fieldPathString(field).startsWith(`${axle}.`) && suspensionComponentForField(field) === key && !fieldPathString(field).endsWith("wheel_compliance.enabled"));
+      const shock = data[axle]?.actuation?.shock;
+      if (key === "damper" && shock?.damper && !shock.damper_by_side) {
+        const damper = shock.damper;
+        const ttx = damper.model === "ohlins_ttx25_mkii" && damper.dataset === "ttx25_mkii_c12_r12_pdf_v1"
+          && damper.compression?.valve === "C12" && damper.rebound?.valve === "R12";
+        const groups = ["damper", "compression", "rebound"].map(group => {
+          const items = selected.filter(field => (field.path.length === 5 ? "damper" : field.path[4]) === group
+            && !(ttx && ["model", "dataset", "valve"].includes(field.path.at(-1))));
+          return items.length ? fieldSubsectionHtml(group, items) : "";
+        });
+        const model = ttx ? '<p class="damper-model">Öhlins TTX25 MkII · C12 / R12</p>' : "";
+        return `<div data-suspension-panel="${axle}-damper">${model}${groups.join("")}</div>`;
+      }
       return `<div data-suspension-panel="${axle}-${key}">${selected.length ? fieldSubsectionHtml(label, selected) : '<p class="area-empty">No properties for this component.</p>'}</div>`;
     }).join("")).join("")}
     ${["front", "rear"].map(axle => `<section class="bearing-settings" data-bearing-settings="${axle}">${fields.filter(f=>fieldPathString(f)===`${axle}.wheel_compliance.enabled`).map(fieldControl).join("")}<h4>Vertical tire spring & damper</h4>${fields.filter(f=>fieldPathString(f).startsWith(`${axle}.tire.vertical_`)).map(fieldControl).join("")}</section>`).join("")}`;
@@ -2209,6 +2232,7 @@ function suspensionFieldSections(grouped) {
 
 function suspensionComponentAvailable(axle, component, data) {
   if (component.startsWith("bearing-")) return Boolean(data[axle]?.wheel_compliance);
+  if (component === "damper" && data[axle]?.actuation?.shock?.damper) return true;
   if (component === "stabar") return String(data.architecture?.[axle] || "").includes("stabar")
     && data[axle]?.actuation?.stabar?.rate_n_m_per_rad != null;
   return Array.isArray(data[axle]?.actuation?.shock?.[`${component}_table`]?.table);
@@ -2629,6 +2653,7 @@ function wirePowertrainSubsystems() {
 }
 
 function templateArchitectureLabel(template) {
+  if (template.id === "PracticeEV") return "Practice EV · Front and rear anti-roll bars · GGV, YMD and lap";
   return `${humanizeToken(template.front)} front / ${humanizeToken(template.rear)} rear`;
 }
 
@@ -2990,6 +3015,10 @@ function fieldObjectLabel(field) {
 function fieldPropertyLabel(field) {
   const path = field.path || [];
   const pathString = fieldPathString(field);
+  if (pathString.includes(".actuation.shock.damper")) {
+    if (path.at(-1) === "low_speed_clicks_from_closed") return "Low speed (clicks from closed)";
+    if (path.at(-1) === "high_speed_turns_from_open") return "High speed (turns from open)";
+  }
   if (pathString.includes(".actuation.shock.spring_table.table")) return "Spring force curve";
   if (pathString.includes(".actuation.shock.damper_table.table")) return "Damper force curve";
   if (fieldObjectLabel(field)) {
@@ -3401,6 +3430,10 @@ async function saveVehicleAs({ useNameInput = true, actionKey = "rail-save-vehic
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
       });
+      if (useNameInput) {
+        state.vehiclePayload = await api("/api/configs/vehicle");
+        acceptCleanVehiclePayload();
+      }
       state.selectedVehicleSource = state.vehicleLibrary.saved?.id || "active";
       await refreshStatus();
       await refreshSavedResults();
@@ -4288,16 +4321,16 @@ function simulationDependencyHtml(simulation, workflow) {
   const inputs = linked ? [["ggv", "GGV", simulation.ggv_source_id, simulation.ggv_input],
     ["racing-line", "Racing line", simulation.racing_line_source_id, simulation.racing_line_input]].map(([kind, label, source, input]) => {
       const status = source ? input?.status || "Unavailable" : "Not linked";
-      const detail = input?.status === "Ready" && kind === "ggv" ? `Ready · ${input.model_dof} DOF · ${formatPlotTick(input.power_limit_w / 1000)} kW` : status;
+      const detail = input?.status === "Ready" && kind === "ggv" ? `Ready · ${input.compiled ? "Lite" : `${input.model_dof} DOF`} · ${formatPlotTick(input.power_limit_w / 1000)} kW` : status;
       return `<div class="simulation-input-tile ${source ? "" : "missing"} ${source && status !== "Ready" ? "needs-update" : ""}">
         <button type="button" ${source ? `data-overview-source="${escapeHtml(source)}"` : `data-overview-input="${kind}"`} title="${escapeHtml(input?.message || `Connect a ${label} analysis`)}"><span class="context-label">${label}</span><strong>${escapeHtml(source ? input?.name || label : `+ ${label}`)}</strong><small>${escapeHtml(detail)}</small></button>
         ${source ? `<button type="button" class="simulation-input-change" data-overview-input="${kind}" aria-label="Change ${label} connection" title="Change connection">${simulationTreeIcon("link")}</button>` : ""}
       </div>`;
     }).join("") : `<div class="simulation-input-tile"><button type="button" data-overview-vehicle><span class="context-label">Vehicle</span><strong>${escapeHtml(activeVehicleName())}</strong><small>${state.dirtyVehicle ? "Unsaved changes" : "Setup"}</small></button></div>`;
-  const context = linked ? (simulation.ggv_input?.status === "Ready" ? `${simulation.ggv_input.model_dof} DOF · linked GGV` : "Model from linked GGV")
+  const context = linked ? (simulation.ggv_input?.status === "Ready" ? `${simulation.ggv_input.compiled ? "Lite" : `${simulation.ggv_input.model_dof} DOF`} · linked GGV` : "Model from linked GGV")
     : workflow.id === "racing-line" ? "Track boundaries · vehicle clearance"
     : workflow.id === "lap-transient" ? "Generated QSS reference · feedback driver"
-    : simulation.model ? `${simulation.model.engine} · ${simulation.model.fidelity}` : workflowModelLabel(workflow);
+    : simulation.model ? workflowModelLabel({...workflow, model:simulation.model}) : workflowModelLabel(workflow);
   return `<div class="simulation-dependencies" aria-label="Simulation inputs and results">
     <div class="simulation-dependency-inputs ${linked ? "paired" : ""}">${inputs}</div>
     <div class="simulation-dependency-analysis"><span class="context-label">${escapeHtml(simWorkflowMeta(workflow).title)}</span><strong>${escapeHtml(context)}</strong>
@@ -4968,7 +5001,8 @@ function renderSimulationWorkspace() {
     const children = (item.visualizations || []).filter(child => child.kind !== "report");
     const selected = state.view === "standard" && state.simModalOpen && item.id === state.selectedSimulationId;
     const workflow = state.status?.workflows?.find(w => w.id === item.workflow_id);
-    const model = item.model ? `${item.model.engine} · ${item.model.fidelity}` : workflow?.label || item.workflow_id;
+    const display = BobSimStudyPlan.displayModel(item.model, item.workflow_id);
+    const model = display ? `${display.engine} · ${display.fidelity}` : workflow?.label || item.workflow_id;
     const icon = workflow?.group === "lap" ? "lap" : workflow?.group === "envelope" ? "envelope" : "response";
     return `<div class="simulation-tree-branch" data-simulation-branch="${escapeHtml(item.id)}">
       <div class="simulation-tree-row">
@@ -5072,7 +5106,8 @@ function renderWorkflows() {
     const index = order.indexOf(responseFamily(workflow) || workflow.id);
     return index < 0 ? order.length : index;
   };
-  const workflows = simulationCards().sort((a, b) => rank(a) - rank(b));
+  const workflows = simulationCards().filter(w => !window.BobSimStudies?.docked() ||
+    window.BobSimStudies.supports(w.id)).sort((a, b) => rank(a) - rank(b));
   document.querySelector("#simulation-catalog .model-guide").hidden = !["steady-state", "lap"].includes(activeSimulationGroup);
   const grid = document.getElementById("workflow-grid");
   const expanded = new Set(Array.from(grid.querySelectorAll(".simulation-details[open]"),
@@ -5114,7 +5149,7 @@ async function selectStandardWorkflow(workflowId) {
 async function configureSimulationWorkflow(workflowId) {
   if (!workflowId) return;
   await saveSimulationEdits();
-  if(workflowId === 'ymd' && window.BobSimStudies?.simulationScope()) return window.BobSimStudies.addNativeYmd();
+  if (workflowId === 'native-ymd' && window.BobSimStudies?.hasRegisteredYmd?.()) return window.BobSimStudies.addNativeYmd();
   const workflow = standardWorkflows().find(item => item.id === workflowId);
   if (!workflow) return;
   const count = (state.simulationWorkspace?.simulations || []).filter(item => item.workflow_id === workflowId).length;
@@ -5188,13 +5223,16 @@ function renderSimulationModal(workflow = selectedWorkflow()) {
 }
 
 function workflowCard(workflow) {
-  const meta = workflow.id === 'ymd' && window.BobSimStudies?.simulationScope()
-    ? {title:'YMD', summary:'Yaw moment and lateral acceleration across sideslip, steering and velocity · MBD'}
-    : simWorkflowMeta(workflow);
+  const meta = simWorkflowMeta(workflow);
+  const registered = workflow.id === 'ymd' && window.BobSimStudies?.hasRegisteredYmd?.()
+    ? `<article class="simulation-choice" data-workflow="native-ymd">
+        <div><h3>YMD (registered vehicle)</h3><p>Uses a separately registered calibration, independent of Study variants.</p></div>
+        <button type="button" data-configure-workflow="native-ymd" aria-label="Add YMD (registered vehicle)">Add</button></article>`
+    : "";
   const canConfigure = Boolean(workflow.config_id);
   if (activeSimulationGroup === "all") return `<article class="simulation-choice" data-workflow="${escapeHtml(workflow.id)}">
     <div><h3>${escapeHtml(meta.title || workflow.label)}</h3><p>${escapeHtml(meta.summary)}</p></div>
-    <button type="button" data-configure-workflow="${escapeHtml(workflow.id)}" aria-label="Add ${escapeHtml(meta.title || workflow.label)}" ${canConfigure ? "" : "disabled"}>Add</button></article>`;
+    <button type="button" data-configure-workflow="${escapeHtml(workflow.id)}" aria-label="Add ${escapeHtml(meta.title || workflow.label)}" ${canConfigure ? "" : "disabled"}>Add</button></article>${registered}`;
   return `
     <article class="simulation-card" data-workflow="${escapeHtml(workflow.id)}">
       <div class="simulation-card-body">
@@ -5391,7 +5429,7 @@ function simulationMethodGuide(workflowId) {
       "These curves describe a changing steering maneuver rather than fully settled equilibrium at every sample.",
       "The current case generator runs one positive steering direction per speed. It does not measure left-right asymmetry.",
       "Gain-loss or tire-load termination can stop a run before its requested duration or acceleration target.",
-      "The MBD input is handwheel rate. The DynPy ramp input is nominal mean roadwheel rate."
+      "Handwheel rate defines the steering ramp."
     ],
     "sources": [
       "simulations/response/mbd/ramp_steer/ramp_steer_eval_sim.py",
@@ -5420,7 +5458,7 @@ function simulationMethodGuide(workflowId) {
       "The input has a finite rise duration rather than an instantaneous discontinuity.",
       "Reported rise time runs from 50% of the input to 90% of the final response.",
       "Final response is estimated from the last 20 samples, so a case that has not settled can distort its metrics.",
-      "The steering command is at the handwheel. DynPy uses nominal mean front roadwheel angle."
+      "The steering command is at the handwheel."
     ],
     "sources": [
       "simulations/response/mbd/transient/transient_eval_sim.py",
@@ -5456,130 +5494,27 @@ function simulationMethodGuide(workflowId) {
       "engines/boblib/BobLib/Drivers/StandardDriver.mo"
     ]
   },
-  "reduced-ramp-steer": {
-    "method": [
-      "The vehicle and independent front/rear tire definitions supply the selected DynPy model.",
-      "Straight-line trim initializes vehicle attitude, wheel loading and drive demand.",
-      "Nominal mean front roadwheel steer increases at the selected rate, then remains fixed after ramp end.",
-      "The vehicle and PI speed controller advance through time, with corner steering and suspension geometry supplied by KinPy.",
-      "The saved run contains sampled signals, a summary and a response report."
-    ],
-    "inputs": [
-      "DynPy fidelity: 3, 6, 10 or 14 DOF, vehicle definition and independent front/rear tire models.",
-      "Target speed, simulation duration and output sample interval.",
-      "Roadwheel steering rate, ramp start and ramp end.",
-      "KinPy corner lookups generated automatically from the vehicle geometry."
-    ],
-    "outputs": [
-      "Steering input, actual and target speed, lateral acceleration, yaw rate, sideslip and available body motion.",
-      "Per-corner tire forces, moments, loads, slip and suspension signals supported by the selected model.",
-      "Signals CSV, summary JSON, PDF report and saved-state 3D replay."
-    ],
-    "limits": [
-      "3 DOF has planar body motion, 6 adds heave/roll/pitch, 10 adds wheel rotation and 14 adds unsprung vertical motion. Outputs reflect that choice.",
-      "Speed control can deviate from its target when drive force or power limits are reached.",
-      "Corner lookups interpolate KinPy poses using rack displacement and suspension travel. Their resolution and valid geometry range limit interpolation accuracy.",
-      "The output sample interval controls saved points. The integrator takes its own adaptive steps."
-    ],
-    "sources": [
-      "simulations/response/reduced/reduced_order_eval_sim.py",
-      "engines/dynpy/transient.py",
-      "engines/dynpy/models.py",
-      "app/python_simulations.py"
-    ]
-  },
-  "reduced-step-steer": {
-    "method": [
-      "The vehicle and independent front/rear tire definitions supply the selected DynPy model.",
-      "Straight-line trim initializes vehicle attitude, wheel loading and drive demand.",
-      "Nominal mean front roadwheel steer reaches the selected angle over the rise duration, then remains fixed.",
-      "The vehicle and PI speed controller advance through time, with corner steering and suspension geometry supplied by KinPy.",
-      "The saved run contains sampled signals, a summary and a response report."
-    ],
-    "inputs": [
-      "DynPy fidelity: 3, 6, 10 or 14 DOF, vehicle definition and independent front/rear tire models.",
-      "Target speed, simulation duration and output sample interval.",
-      "Roadwheel step angle, step time and rise duration.",
-      "KinPy corner lookups generated automatically from the vehicle geometry."
-    ],
-    "outputs": [
-      "Steering input, actual and target speed, lateral acceleration, yaw rate, sideslip and available body motion.",
-      "Per-corner tire forces, moments, loads, slip and suspension signals supported by the selected model.",
-      "Signals CSV, summary JSON, PDF report and saved-state 3D replay."
-    ],
-    "limits": [
-      "3 DOF has planar body motion, 6 adds heave/roll/pitch, 10 adds wheel rotation and 14 adds unsprung vertical motion. Outputs reflect that choice.",
-      "Speed control can deviate from its target when drive force or power limits are reached.",
-      "Corner lookups interpolate KinPy poses using rack displacement and suspension travel. Their resolution and valid geometry range limit interpolation accuracy.",
-      "The output sample interval controls saved points. The integrator takes its own adaptive steps."
-    ],
-    "sources": [
-      "simulations/response/reduced/reduced_order_eval_sim.py",
-      "engines/dynpy/transient.py",
-      "engines/dynpy/models.py",
-      "app/python_simulations.py"
-    ]
-  },
   "ggv": {
-    "method": [
-      "The selected DynPy model supplies algebraic vehicle equations across the vehicle speed range. Feasible solutions define longitudinal and lateral acceleration states.",
-      "A constrained search identifies the lateral endpoint and the acceleration and braking boundaries at lower lateral demands. Constraints cover vehicle balance, tires, steering, torque and power.",
-      "Neighboring solutions provide initial guesses. Independent tire inversion verifies force and torque closure at the solved wheel loads. Near tire peaks, a bracketed trim search can return a conservative endpoint.",
-      "Accepted points have valid drive and brake boundaries. Both branches close at the lateral endpoint. When both turn directions are enabled, DynPy solves them independently."
+    method: [
+      "Each speed slice uses the compiled BobLib equilibrium equations with the selected vehicle calibration.",
+      "The solver follows acceleration directions to local limits, including braking and combined cornering.",
+      "An initial paired calculation compares Lite with Full MBD. Reuse requires the same models and a qualified speed and direction range."
     ],
-    "inputs": [
-      "Vehicle geometry, mass, front and rear tire curves, suspension, aero and powertrain limits.",
-      "DynPy 3, 6, 10 or 14 DOF. This workflow runs in Python and uses quasi-steady constraints, not time integration.",
-      "The vehicle speed limit determines nine speed slices. Sampling and boundary searches are automatic.",
-      "DynPy uses four tire contact patches. 3 DOF covers planar body motion, 6 adds heave, roll and pitch, 10 adds wheel rotation, and 14 adds unsprung vertical motion."
-    ],
-    "outputs": [
-      "The feasible boundary in longitudinal acceleration, lateral acceleration and speed (ax, ay, v), saved as CSV. Each speed slice is an acceleration and braking envelope.",
-      "Envelope plots, capability metrics and a PDF report.",
-      "Optional configured track-profile proxy metrics and velocity profiles. The envelope CSV can supply a QSS lap."
-    ],
-    "limits": [
-      "Each point holds sideslip constant and uses heading rate equal to path-normal acceleration divided by speed. The retained body angular accelerations are constrained to zero. Wheel acceleration preserves local tire slip. This local QSS approximation does not predict corner-entry transients, roll buildup or wheel hop.",
-      "Left and right cornering branches are solved independently when both directions are enabled. Disabling that option produces only the positive lateral branch.",
-      "This is a local constrained search, not a proof of the global boundary or dynamic stability. Search bounds, sampling, tire fits and convergence limit the recovered envelope. A missing point does not prove every nearby state is impossible.",
-      "GGV track-profile scores describe the configured maneuver proxy. QSS Lap provides a boundary-defined racing line and lap-time estimate."
-    ],
-    "sources": [
-      "simulations/envelope/ggv/ggv_generation.py",
-      "engines/dynpy/qss.py",
-      "engines/dynpy/models.py",
-      "engines/dynpy/tire.py"
-    ]
+    inputs: ["Vehicle setup and axle tire files", "Speeds in m/s", "Number of acceleration directions"],
+    outputs: ["Signed lateral and longitudinal acceleration limits", "Speed slices and envelope metrics", "Comparison or qualification record"],
+    limits: ["The boundary describes steady operation.", "The direction grid controls interpolation resolution.", "Coverage is specific to the vehicle and numerical settings."],
+    sources: ["simulations/envelope/lite_setup.py", "simulations/envelope/native/ggv.py", "simulations/envelope/native/parity.py"]
   },
   "ymd": {
-    "method": [
-      "A sideslip and nominal roadwheel-angle grid defines operating points at nine automatic speeds up to the vehicle drivetrain speed limit and prescribed yaw rate. KinPy converts the steering command to rack displacement and individual wheel poses.",
-      "Longitudinal and vertical equilibrium are solved at each point. Lateral acceleration and yaw moment remain outputs.",
-      "Successful neighboring solutions provide initial guesses. Each point retains its convergence status.",
-      "Interpolated zero-yaw-moment crossings form a continuous trim branch. Every run computes the full speed sweep and sampled outer yaw-moment limits."
+    method: [
+      "BobLib evaluates a sideslip and steering grid at each selected speed.",
+      "The restrained yaw moment measures the external moment required to hold the operating point.",
+      "A paired solve checks the calibration and results against the Full MBD reference."
     ],
-    "inputs": [
-      "Vehicle definition and the DynPy 14DOF equilibrium model, evaluated in Python.",
-      "Automatic vehicle-speed coverage, sideslip and roadwheel-angle ranges, grid resolution and prescribed yaw rate.",
-      "Solver iteration and tolerance settings, tire-load extrapolation tags, and automatic full-speed coverage.",
-      "DynPy uses four tire contact patches. 3 DOF covers planar body motion, 6 adds heave, roll and pitch, 10 adds wheel rotation, and 14 adds unsprung vertical motion."
-    ],
-    "outputs": [
-      "Lateral acceleration and yaw moment for each sideslip and steering pair, with convergence flags.",
-      "Zero-yaw-moment trim curve, lateral and yaw-authority metrics, plots and a PDF report.",
-      "Speed-dependent maps, sampled limit surfaces, and zero-yaw-moment trim metrics."
-    ],
-    "limits": [
-      "Most map points intentionally have nonzero yaw moment. They are not all steady cornering equilibria.",
-      "Yaw rate is prescribed rather than solved as a free response. This map does not show time-domain stability or the path a driver would follow.",
-      "The trim curve is interpolated from the sampled grid. Its coverage and accuracy depend on converged neighboring points and the chosen ranges.",
-      "The selected DOFs are equilibrated for this calculation. Choosing more DOFs does not turn the diagram into a transient simulation."
-    ],
-    "sources": [
-      "simulations/envelope/ymd/ymd_generation.py",
-      "engines/dynpy/qss.py",
-      "engines/dynpy/models.py"
-    ]
+    inputs: ["Vehicle setup", "Front and rear tire parameters", "Speeds in m/s"],
+    outputs: ["Lateral acceleration", "Yaw moment and equilibrium status", "Comparison or qualification record"],
+    limits: ["Each slice holds speed fixed.", "The grid limits the sampled sideslip and steering range.", "Rejected states are excluded from the reported limits."],
+    sources: ["simulations/envelope/lite_setup.py", "simulations/envelope/native/ymd.py", "simulations/envelope/native/parity.py"]
   },
   "lap-qss": {
     "method": [
@@ -5614,48 +5549,13 @@ function simulationMethodGuide(workflowId) {
       "app/data_services.py"
     ]
   },
-  "lap-transient": {
-    "method": [
-      "The QSS racing line and speed profile use the selected model’s envelope.",
-      "A steady trim initializes the vehicle. Progressively lower initial speeds are tried if the first target cannot be trimmed.",
-      "Sparse steady cornering trims supply steering feedforward along the line. Preview, heading error and cross-track error provide feedback.",
-      "QSS acceleration feedforward and proportional speed feedback determine acceleration demand. Wheel torque allocation respects drive and brake distributions and drive limits.",
-      "DynPy integrates with RK45 for 3 DOF or Radau for 6, 10 and 14 DOF. Track progress identifies the first completed-lap crossing, with interpolation for lap time."
-    ],
-    "inputs": [
-      "Track boundaries, edge clearance, centerline or minimum-curvature mode, and an event power cap for the generated reference envelope.",
-      "DynPy 3, 6, 10 or 14 DOF, running in Python. Added DOFs release body heave, roll and pitch, then wheel rotation, then unsprung vertical motion.",
-      "Output sample period and driver preview distance. Steering feedforward trim spacing comes from the run configuration."
-    ],
-    "outputs": [
-      "Time histories of position, speed, steering, yaw rate, acceleration and target speed.",
-      "Track progress, lateral error, heading error, lap completion and lap-time difference from the QSS reference.",
-      "Full model signal CSV for plots and the existing 3D vehicle replay, with motion appropriate to the selected DOFs."
-    ],
-    "limits": [
-      "This follows a precomputed QSS reference with a fixed feedback driver. It does not optimize the driver's time-domain inputs for the fastest transient lap.",
-      "A failed steering feedforward trim falls back to wheelbase and curvature geometry. Tracking quality depends on the driver settings and available tire force.",
-      "The driver uses fixed steering and acceleration command bounds. Track departure is measured as error, not prevented by a corridor constraint during integration.",
-      "The simulation uses a finite time horizon and may not complete the lap. Reported lap time is unavailable if completion is not reached."
-    ],
-    "sources": [
-      "simulations/lap/lap_time_eval_sim.py",
-      "simulations/lap/core/transient.py",
-      "simulations/lap/core/io.py",
-      "engines/dynpy/transient.py",
-      "engines/dynpy/models.py",
-      "app/visual.py"
-    ]
-  }
 }[workflowId];
 }
 
 function simulationMathHtml(id) {
   const tex = String.raw;
-  const ode = {title: "Time integration", equation: tex`\dot{\mathbf{x}} = \mathbf{f}(\mathbf{x},\mathbf{u},t), \qquad \mathbf{x}(0)=\mathbf{x}_0`, text: "The integrator advances from the initial state using the forces evaluated at each solver step.", symbols: [[tex`\mathbf{x}`, "Vehicle positions and velocities"], [tex`\mathbf{u}`, "Steering, wheel torque and road inputs"]]};
   const dae = {title: "Multibody equations and joint constraints", equation: tex`\begin{aligned} \mathbf{M}\ddot{\mathbf{q}}+\mathbf{h} &= \mathbf{Q}+\mathbf{J}^{T}\boldsymbol{\lambda} \\ \boldsymbol{\Phi}(\mathbf{q},t)&=\mathbf{0} \end{aligned}`, text: "OpenModelica integrates the multibody vehicle while keeping connected links and joints compatible.", symbols: [[tex`\mathbf{q}`, "Body and linkage coordinates"], [tex`\mathbf{M},\mathbf{h}`, "Mass matrix and inertial terms"], [tex`\mathbf{Q}`, "Applied forces and moments"], [tex`\boldsymbol{\Phi},\mathbf{J},\boldsymbol{\lambda}`, "Joint constraints, their Jacobian and reaction forces"]]};
   const step = {title: "Steering step", equation: tex`\delta(t)=\delta_{\mathrm{step}}\,\operatorname{clip}\!\left(\frac{t-t_0}{\tau},0,1\right)`, text: "Steering increases over the rise time, then remains fixed.", symbols: [[tex`\delta_{\mathrm{step}}`, "Final steering angle"], [tex`t_0,\tau`, "Start time and rise time"]]};
-  const speed = {title: "Speed control", equation: tex`\begin{aligned} e_v &= v_{\mathrm{target}}-v \\ F_{\mathrm{request}} &= F_{\mathrm{trim}}+m\left(K_p e_v+K_i\int e_v\,dt\right) \end{aligned}`, text: "PI feedback adds drive or braking demand to the initial trim. Drive force and power limits can prevent the target speed being maintained.", symbols: [[tex`e_v`, "Speed error"], [tex`F_{\mathrm{trim}}`, "Force needed at the initial steady speed"], [tex`K_p,K_i`, "Proportional and integral gains"]]};
   let intro, sections;
   if (id === "ggv") {
     intro = "The vehicle equations define an acceleration boundary at each speed. Path-frame accelerations allow the result to supply a QSS lap.";
@@ -5699,28 +5599,17 @@ function simulationMathHtml(id) {
       {title: "2. Contact-patch constraints", equation: tex`z_{\mathrm{CP},i}=z_{\mathrm{ground},i}=z_{\mathrm{CP},i}^{\mathrm{initial}}`, text: "Each contact patch stays on the ground at its initial global z. Global x and y translation and all contact-frame rotations remain free. These constraints allow the contact patch to migrate and the wheel to change orientation as the suspension moves. The rig also applies scheduled longitudinal and lateral test forces.", symbols: [[tex`i`, "One of the four contact patches"], [tex`z_{\mathrm{ground},i}`, "Ground height taken from the initial global contact-patch z"]]},
       {title: "3. Suspension closure and reactions", equation: tex`\boldsymbol\Phi(\mathbf q;h,\phi)=\mathbf0`, text: "The multibody equations include the imposed chassis pose and contact constraints. Wheel travel, camber, toe, spring motion and reaction loads follow from the linkage geometry. Heave is an actuator displacement, not a prescribed wheel-travel value. The built-in schedule sweeps heave first, then roll.", symbols: [[tex`\mathbf q`, "Suspension coordinates solved by the model"], [tex`\boldsymbol\Phi`, "Joint, chassis-pose and contact-fixture constraints"]]}
     ];
-  } else if (id === "lap-transient") {
-    intro = "A feedback driver follows a QSS reference line and speed profile while the vehicle states evolve through time.";
-    sections = [
-      {title: "Reference lap", equation: tex`a_y^{\mathrm{ref}}(s)=v_{\mathrm{ref}}(s)^2\kappa(s)`, text: "The QSS calculation supplies the reference line and speed. The driver uses this as a target, not a prescribed vehicle trajectory.", symbols: [[tex`s`, "Distance along the reference line"]]},
-      {title: "Driver feedback", equation: tex`\begin{aligned}\delta_{\mathrm{cmd}}&=\operatorname{clip}\!\left(\delta_{\mathrm{ff}}+k_\psi e_\psi-\operatorname{atan2}(k_e e_y,v)\right)\\ a_{\mathrm{cmd}}&=\operatorname{clip}\!\left(a_x^{\mathrm{ref}}+k_v(v_{\mathrm{ref}}-v)\right)\end{aligned}`, text: "Feedback corrects the reference steering and acceleration within command limits. Preview selects the reference steering and target speed.", symbols: [[tex`\delta_{\mathrm{ff}}`, "Feedforward steering from cornering trims"], [tex`e_\psi,e_y`, "Heading and cross-track errors"], [tex`k_\psi,k_e,k_v`, "Driver feedback gains"]]}, ode
-    ];
   } else {
-    const maneuver = ["maneuver", "mbd-maneuver"].includes(id);
-    const reduced = ["maneuver", "reduced-ramp-steer", "reduced-step-steer"].includes(id);
-    const isStep = ["reduced-step-steer", "mbd-step-steer"].includes(id);
-    const isRamp = ["reduced-ramp-steer", "ramp-steer"].includes(id);
-    if (!maneuver && !reduced && !isStep && !isRamp && id !== "transient") return "";
-    intro = reduced ? "The selected DynPy model starts from straight-line trim and responds to steering with closed-loop speed control." : "The multibody vehicle responds to steering with closed-loop speed control.";
-    const ramp = {title: "Steering ramp", equation: reduced ? tex`\delta(t)=\dot\delta_{\mathrm{cmd}}\,\operatorname{clip}(t-t_0,0,t_{\mathrm{end}}-t_0)` : tex`\delta(t)=\dot\delta_{\mathrm{cmd}}\max(t-t_0,0)`, text: reduced ? "Steering increases at a constant rate, then remains fixed after ramp end. Simulation end is separate." : "Handwheel angle increases at a constant rate until the run stops or a termination condition is reached.", symbols: [[tex`\dot\delta_{\mathrm{cmd}}`, "Commanded steering rate"], [tex`t_0`, "Steering start time"], ...(reduced ? [[tex`t_{\mathrm{end}}`, "Ramp end time"]] : [])]};
+    const maneuver = id === "mbd-maneuver";
+    const isStep = id === "mbd-step-steer";
+    const isRamp = id === "ramp-steer";
+    if (!maneuver && !isStep && !isRamp && id !== "transient") return "";
+    intro = "The Full MBD vehicle responds to handwheel steering with closed-loop speed control.";
+    const ramp = {title: "Steering ramp", equation: tex`\delta(t)=\dot\delta_{\mathrm{cmd}}\max(t-t_0,0)`, text: "Handwheel angle increases at a constant rate until the run stops or a termination condition is reached.", symbols: [[tex`\dot\delta_{\mathrm{cmd}}`, "Commanded steering rate"], [tex`t_0`, "Steering start time"]]};
     const sine = {title: "Step and sine inputs", equation: tex`\delta_{\mathrm{sine}}(t)=A\sin(2\pi f(t-t_0))`, text: "The cases cover finite-rise steps and sustained sine inputs. Step metrics describe timing and overshoot. Sine fits give response gain and phase at each test frequency.", symbols: [[tex`A,f`, "Steering amplitude and frequency"], [tex`t_0`, "Steering start time"]]};
     const waveform = {title: "Steering waveform", equation: tex`\delta(t)=A\,s(\max(0,t-t_0)),\qquad s(\tau)=\begin{cases}\min(1,\tau/T)&\text{ramp or finite-rise step}\\\sin(2\pi f\tau)&\text{sine}\end{cases}`, text: "Ramp and step inputs hold their final magnitude. A sine continues until simulation end. One sine run gives a response at one frequency, not a frequency sweep.", symbols: [[tex`A`, "Steering magnitude"], [tex`t_0`, "Input start time"], [tex`T`, "Ramp duration or step rise time"], [tex`f`, "Sine frequency"]]};
-    sections = [maneuver ? waveform : isStep ? step : isRamp ? ramp : sine, reduced ? ode : dae];
-    if (reduced) sections.push(speed);
-    if (maneuver) sections.push({title: "Model evaluation", text: reduced
-      ? "Straight-line trim initializes the released states. KinPy corner lookups are generated automatically and evaluated using rack displacement and suspension travel. RK45 integrates 3 and 6 DOF. Radau integrates 10 and 14 DOF. The output sample period controls saved signals, not the adaptive solver steps."
-      : "OpenModelica integrates the compiled BobLib vehicle and its joint constraints. The selected waveform drives the handwheel while the vehicle controller regulates speed. Vehicle edits must be included in the compiled model. A single sine run describes one frequency and amplitude, not a frequency sweep.", equation: "", symbols: []});
-    intro += reduced ? " Steering is nominal mean front roadwheel angle." : " Steering is handwheel angle.";
+    sections = [maneuver ? waveform : isStep ? step : isRamp ? ramp : sine, dae];
+    if (maneuver) sections.push({title: "Model evaluation", text: "OpenModelica integrates the compiled BobLib equations with the selected vehicle calibration. Each sine case uses one frequency and amplitude.", equation: "", symbols: []});
   }
   const math = (value, displayMode = false) => katex.renderToString(value, {displayMode, throwOnError: true, trust: false});
   return `<div class="simulation-math"><p class="simulation-math-intro">${escapeHtml(intro)}</p>${simulationDiagramHtml(id)}${sections.map(section => `<section><h3>${escapeHtml(section.title)}</h3><p>${escapeHtml(section.text)}</p>${section.equation ? `<div class="simulation-equation">${math(section.equation, true)}</div>` : ""}${section.symbols.length ? `<dl class="simulation-symbols">${section.symbols.map(([symbol,meaning]) => `<dt>${math(symbol)}</dt><dd>${escapeHtml(meaning)}</dd>`).join("")}</dl>` : ""}</section>`).join("")}</div>`;
@@ -5738,9 +5627,8 @@ function simulationMethodContentHtml(workflow) {
     <details class="simulation-method-sources"><summary>Implementation sources</summary><ul>${["simulations/lap/core/track.py", "simulations/lap/core/racing_line.py"].map(path => `<li><a href="/files/${path}" target="_blank" rel="noopener">${path}</a></li>`).join("")}</ul></details></div>`;
   const guide = simulationMethodGuide(workflow.id);
   if (!guide) return "";
-  const dynpy = guide.sources.includes("engines/dynpy/models.py");
   const sections = [["method", "Formulation"], ["inputs", "Inputs"], ["outputs", "Outputs"], ["limits", "Assumptions and limits"]];
-  return `${simulationMathHtml(workflow.id)}<details class="simulation-method-notes"><summary>Method notes, inputs and limitations</summary><div class="simulation-method-guide">${dynpy ? `<section class="simulation-method-model"><h3>Vehicle model</h3><p>DynPy evaluates four contact patches separately, including at 3 DOF. KinPy supplies corner geometry from suspension travel and rack position. Front and rear MF5.2 tire fits provide forces and moments with load, camber and combined-slip dependence. Aero uses ride-height maps.</p><p>3 DOF describes planar body motion with algebraic load transfer. 6 adds heave, roll and pitch. 10 adds wheel rotation. 14 adds unsprung vertical motion. A quasi-steady solve balances these equations at a condition. A transient run integrates the released states over time.</p></section>` : ""}${sections.map(([key, title]) => {
+  return `${simulationMathHtml(workflow.id)}<details class="simulation-method-notes"><summary>Method notes, inputs and limitations</summary><div class="simulation-method-guide">${sections.map(([key, title]) => {
     const tag = key === "method" ? "ol" : "ul";
     return `<section class="simulation-method-${key}"><h3>${title}</h3><${tag}>${guide[key].map(text => `<li>${escapeHtml(text)}</li>`).join("")}</${tag}></section>`;
   }).join("")}<details class="simulation-method-sources"><summary>Implementation sources</summary>
@@ -5751,18 +5639,12 @@ function simulationMethodContentHtml(workflow) {
 function simWorkflowMeta(workflow) {
   if (["maneuver", "mbd-maneuver"].includes(workflow?.id)) return {
     title: "Maneuver", summary: "Vehicle response to ramp, step or sinusoidal steering.",
-    sequence: [workflow.id === "maneuver" ? "Initial straight-line trim" : "MBD initialization", "Steering input and speed control", "Time integration"],
+    sequence: ["MBD initialization", "Steering input and speed control", "Time integration"],
     parameters: ["Speed, steering waveform and timing"], outputs: ["Report and response signals"]};
   if (workflow?.id === "mbd-step-steer") return {
     title: "Step steer", summary: "Step-steer response of the multibody vehicle.",
     sequence: ["MBD initialization", "Finite-rise steering step", "Vehicle response"],
     parameters: ["Speed, steering step and rise time"], outputs: ["Response PDF and metrics CSV"],
-  };
-  if (workflow?.id === "reduced-ramp-steer") return {
-    title: "Ramp steer", summary: "Constant-rate roadwheel steering from straight-line trim.",
-    sequence: ["Initial straight-line trim", "PI speed control", "Steering ramp and hold"],
-    parameters: ["Model DOF, target speed and steering rate", "Ramp start, ramp end and simulation end"],
-    outputs: ["Response PDF, signal CSV and run summary"],
   };
   const fallback = {
     title: workflow?.label || "Simulation",
@@ -5776,22 +5658,15 @@ function simWorkflowMeta(workflow) {
       title: "GGV",
       summary: "Longitudinal and lateral acceleration limits across speed.",
       sequence: ["Quasi-steady trim points"],
-      parameters: ["Model fidelity. Speed coverage and acceleration searches are automatic"],
+      parameters: ["Speeds and number of acceleration directions"],
       outputs: ["Envelope CSV and PDF report"],
     },
     "ymd": {
-      title: "Yaw moment diagram",
-      summary: "Yaw moment and lateral acceleration across sideslip and steering.",
+      title: "YMD",
+      summary: "Yaw moment and lateral acceleration across sideslip and handwheel angle for each study vehicle.",
       sequence: ["Sideslip and steering grid"],
-      parameters: ["Resolution. 14DOF model and full vehicle speed range"],
+      parameters: ["Speeds, nine sideslip angles and thirteen handwheel angles"],
       outputs: ["Yaw moment CSV and PDF report"],
-    },
-    "reduced-step-steer": {
-      title: "Step steer",
-      summary: "Time response to a roadwheel steering step.",
-      sequence: ["Initial trim", "Steering step with PI speed control"],
-      parameters: ["DOF, speed, steer step and timing"],
-      outputs: ["PDF report, signals CSV and summary"],
     },
     "racing-line": {title: "Racing line", summary: "A reusable path from track boundaries and vehicle clearance."},
     "lap-qss": {
@@ -5800,13 +5675,6 @@ function simWorkflowMeta(workflow) {
       sequence: ["Linked-input validation and speed profile"],
       parameters: ["Linked GGV and racing-line results"],
       outputs: ["PDF report, lap CSV and summary"],
-    },
-    "lap-transient": {
-      title: "Transient lap",
-      summary: "Driver-controlled lap following a QSS reference line and speed profile.",
-      sequence: ["QSS reference and driver-controlled response"],
-      parameters: ["DOF, track, racing line, power cap and driver lookahead"],
-      outputs: ["PDF report, QSS and transient lap CSVs and summary"],
     },
     "ramp-steer": {
       title: "Ramp Steer",
@@ -5845,11 +5713,11 @@ function studyGroupMeta(groupId) {
 
 function studyDescription(workflow) {
   return {
-    ggv: "Acceleration envelope and track-profile grip proxies.",
+    ggv: "BobLib Lite acceleration limits by speed and direction.",
     ymd: "Beta and steer sweeps for yaw moment authority.",
     "vehicle-review": "Report-ready vehicle, envelope, and rubric coverage.",
     "standard-sens": "Modelica DOE around the standard simulation model.",
-    "envelope-sens": "Legacy capacity-model sensitivity sweep for envelope metrics.",
+    "envelope-sens": "BobLib Lite envelope sensitivity to vehicle calibration.",
   }[workflow?.id] || workflow?.config?.path || "";
 }
 
@@ -5877,7 +5745,7 @@ function studyWorkflowGuide(workflow) {
     },
     "envelope-sens": {
       title: "Envelope Sensitivity",
-      copy: "This study uses the legacy tire-capacity and yaw models, not DynPy or its selected DOF.",
+      copy: "Each variant uses the same BobLib calibration for GGV and YMD. An operating-point comparison with Full MBD establishes the range for reuse.",
 
     },
   }[workflow?.id] || {
@@ -5933,6 +5801,13 @@ function studyMetric(label, value) {
 }
 
 function studyMetrics(workflow, data) {
+  if (data?.engine === "BobLib.LiteDirect" && ["ggv", "ymd"].includes(workflow?.id)) {
+    return [
+      studyMetric("Model", "BobLib Lite"),
+      studyMetric("Speeds", data.generation.speeds_mps.join(", ") + " m/s"),
+      studyMetric("Sampling", workflow.id === "ggv" ? data.generation.directions + " directions" : "9 × 13 angles"),
+    ];
+  }
   if (workflow?.id === "ggv") {
     return [
       studyMetric("Model", scalarLabel(configValue(data, "generation.model_dof"), "DOF")),
@@ -5941,7 +5816,7 @@ function studyMetrics(workflow, data) {
   }
   if (workflow?.id === "ymd") {
     return [
-      studyMetric("Model", "14 DOF"),
+      studyMetric("Model", "Archived YMD"),
       studyMetric("Speed range", "Vehicle limit"),
       studyMetric("Resolution", scalarLabel(configValue(data, "generation.resolution") || "standard")),
     ];
@@ -5969,7 +5844,9 @@ function studyMetrics(workflow, data) {
 }
 
 function workflowModelLabel(workflow) {
-  const model = workflow?.model;
+  const model = BobSimStudyPlan.displayModel(workflow?.model, workflow?.id);
+  if (workflow?.id && state.simModalOpen && workflow.id === state.selectedWorkflowId &&
+      state.simConfigPayload?.data?.engine === "BobLib.LiteDirect") return workflow.id === "lap-qss" ? "QSS lap · Linked GGV" : "BobLib · Lite";
   if (!model) return "";
   let dofs = model.model_dofs || [];
   if (workflow.id === "maneuver" && state.simModalOpen && state.simConfigPayload?.id === "maneuver") {
@@ -6029,6 +5906,9 @@ function ggvFigureHtml() {
 }
 
 function ymdFigureHtml(data) {
+  if (data?.engine === "BobLib.LiteDirect") {
+    return '<div class="study-figure">Sideslip −4° to 4° · Steering −30° to 30°</div>';
+  }
   const cells = Array.from({ length: 54 }, (_, index) => {
     const heat = Math.abs((index % 9) - 4) + Math.abs(Math.floor(index / 9) - 2);
     return `<span class="heat-${Math.max(0, Math.min(4, heat))}"></span>`;
@@ -6939,13 +6819,17 @@ function renderSavedResultOutputs() {
   const result = selectedSavedResult();
   if (!title || !list || !preview) return;
   title.textContent = result?.label ? result.label : "Results";
-  if (!result?.files?.length) {
+  // Older packages always include a manifest-only ZIP, even for standalone CSV runs.
+  const files = (result?.files || []).filter(file =>
+    file.label !== "Signal Archive" || result.analysis?.run_count !== 0
+  );
+  if (!files.length) {
     preview.collapsePdf?.();
     list.innerHTML = `<div class="empty-state">No archived files yet.</div>`;
     preview.innerHTML = `<div class="empty-state">Run a simulation to create downloadable archive files.</div>`;
     return;
   }
-  list.innerHTML = result.files.map(outputItem).join("");
+  list.innerHTML = files.map(outputItem).join("");
   list.querySelectorAll("[data-file-path]").forEach((button) => {
     button.addEventListener("click", () => previewFile(button.dataset.filePath, button.dataset.fileKind, "study-preview"));
   });
@@ -6954,9 +6838,9 @@ function renderSavedResultOutputs() {
     if (state.view === "studies") window.openReportViewer(result);
     return;
   }
-  const first = result.files.find((file) => file.exists && file.path === preview.dataset.filePath)
-    || result.files.find((file) => file.exists && file.kind === "pdf")
-    || result.files.find((file) => file.exists && isPreviewableFile(file.kind));
+  const first = files.find((file) => file.exists && file.path === preview.dataset.filePath)
+    || files.find((file) => file.exists && file.kind === "pdf")
+    || files.find((file) => file.exists && isPreviewableFile(file.kind));
   if (first) previewFile(first.path, first.kind, "study-preview");
   else preview.innerHTML = `<div class="empty-state">Download the archive files from the list.</div>`;
 }
@@ -7657,7 +7541,8 @@ function renderJobs() {
   runButton.textContent = busy?.simulation?.id === state.selectedSimulationId ? "Running" : runVerb;
   runButton.title = busy ? "A simulation is running." : !state.selectedSimulationId ? "No simulation is selected." : canRun ? "" : standardWorkflowLockedMessage(workflow);
   const readiness = document.getElementById("sim-readiness");
-  readiness.hidden = workflow?.id === "lap-qss" && !busy;
+  // Study editors run against snapshots. The Study run plan owns readiness.
+  readiness.hidden = !busy && (workflow?.id === "lap-qss" || Boolean(window.BobSimStudies?.simulationScope()));
   readiness.textContent = busy ? `${busy.label}. Settings are locked while it runs.` : canRun ? "" : standardWorkflowLockedMessage(workflow);
   renderRunLog();
 }
@@ -7801,7 +7686,7 @@ async function startSelectedStudyWorkflow() {
   }
 }
 
-function setView(view) {
+function setView(view, {example = false} = {}) {
   const studyWorkspace=window.BobSimStudies;
   if(studyWorkspace?.docked() && !studyWorkspace.switchingEditor() && !['study','standard','setup','replay','studies'].includes(view)){
     studyWorkspace.leaveWorkspace(view);return;
@@ -7818,7 +7703,7 @@ function setView(view) {
   renderMode();
   renderRailActions();
   if (view === "standard") renderStandard();
-  if (view === "study" && !studyWorkspace?.switchingEditor()) window.BobSimStudies?.open().catch(error => {
+  if (view === "study" && !studyWorkspace?.switchingEditor()) window.BobSimStudies?.open(example ? state.vehicleTemplates.example_id : null).catch(error => {
     document.getElementById("study-message").textContent = error.message;
   });
   if (view === "studies") renderStudies();
@@ -7826,8 +7711,11 @@ function setView(view) {
 }
 
 function toggleTheme() {
-  state.dark = !state.dark;
-  window.BobSimTheme.apply(state.dark);
+  window.BobSimTheme.apply(!state.dark);
+}
+
+function refreshTheme() {
+  state.dark = window.BobSimTheme.dark;
   renderThemeButton();
   drawVehicleFromForm();
   drawSuspensionPlotModal();
@@ -10113,7 +10001,8 @@ function drawArchitectureAxlePanel(ctx, panel, architecture, hotspots, hoverId, 
     weight: 820,
     color: palette.ink,
   });
-  drawCanvasText(ctx, humanizeToken(architecture), panel.x + panel.width - 14, panel.y + 18, {
+  const layout = architecture === "bellcrank_stabar" ? "Bellcrank + anti-roll bar" : humanizeToken(architecture);
+  drawCanvasText(ctx, layout, panel.x + panel.width - 14, panel.y + 18, {
     align: "right",
     size: 10,
     weight: 760,
@@ -10331,11 +10220,12 @@ function drawArchitecturePickupReferences(ctx, points, axle, data, hotspots, hov
       ctx.arc(point.x2, point.y2, radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      drawCanvasText(ctx, humanizeToken(role), point.x2 + 14, point.y2 - 13, {
-        size: 9,
-        weight: 760,
-        color: draggingThis || targetThis ? palette.muted : palette.ink,
-      });
+      if (id === hoverId || (!hoverId && id === selectedId)) {
+        const label = role === "stabar" ? "Anti-roll bar" : humanizeToken(role);
+        drawCanvasText(ctx, label, point.x2, point.y2 - 21, {
+          align: "center", size: 11, weight: 760, color: palette.ink,
+        });
+      }
       ctx.restore();
     });
   });
@@ -10598,12 +10488,13 @@ function drawArchitectureOrderPreview(ctx, x, y, width, height, axle, data, hots
 
 function drawArchitectureLegend(ctx, width, height, data) {
   const checks = mbdReadinessChecks(data);
-  const ready = checks.filter((check) => check.ok).length;
-  drawCanvasText(ctx, `${ready}/${checks.length} setup checks ready`, width - 28, height - 26, {
+  const inputs = checks.filter(check => !["Backend", "Executable", "Tires"].includes(check.label));
+  const missing = inputs.filter(check => !check.ok).map(check => check.label);
+  drawCanvasText(ctx, missing.length ? "Check " + missing.join(", ") : "Vehicle layout defined", width - 28, height - 26, {
     align: "right",
     size: 12,
     weight: 760,
-    color: ready === checks.length ? canvasPalette().green : canvasPalette().amber,
+    color: missing.length ? canvasPalette().amber : canvasPalette().green,
   });
 }
 
@@ -12802,7 +12693,6 @@ function drawSuspensionPreview(ctx, width, height, data) {
   const hasCornerDampers = component === "damper"
     && Boolean(nestedValue(data, [axle, "actuation", "shock", "damper_by_side"]));
   const title = `${humanizeToken(axle)} ${componentName}${hasCornerDampers ? " (shared fallback)" : ""}`;
-  drawCanvasText(ctx, title, 28, 30, { size: 18, weight: 780 });
   let table = component === "damper"
     ? resolvedDamperTable(data, axle)
     : nestedValue(data, [axle, "actuation", "shock", `${component}_table`, "table"]);
@@ -12810,7 +12700,13 @@ function drawSuspensionPreview(ctx, width, height, data) {
     const rate = Number(nestedValue(data, [axle, "actuation", "stabar", "rate_n_m_per_rad"]));
     table = Number.isFinite(rate) ? [[-0.1, -0.1 * rate], [0, 0], [0.1, 0.1 * rate]] : [];
   }
-  const chart = drawLinePanel(ctx, 28, 62, width - 56, height - 90, title, table,
+  if (component === "damper" && !table && data[axle]?.actuation?.shock?.damper) {
+    const error = state.vehiclePayload?.resolved_dampers?.[axle]?.error;
+    drawCanvasText(ctx, error || "Save the setup to recalculate the damper curve.", 28, 36, { size: 13 });
+    state.suspensionPlotScene = null;
+    return;
+  }
+  const chart = drawLinePanel(ctx, 28, 28, width - 56, height - 56, title, table,
     component === "spring" ? "Deflection" : component === "damper" ? "Compression velocity" : "Twist",
     component === "spring" ? "m" : component === "damper" ? "m/s" : "rad",
     component === "stabar" ? "Torque" : "Force", component === "stabar" ? "N·m" : "N",
@@ -14818,11 +14714,18 @@ function wireEvents() {
   });
   document.getElementById("refresh-btn").addEventListener("click", refresh);
   document.getElementById("theme-toggle-btn").addEventListener("click", toggleTheme);
+  document.getElementById("theme-browser-btn").addEventListener("click", window.BobSimTheme.followBrowser);
+  window.addEventListener("bobsim-palette", refreshTheme);
   document.getElementById("reference-toggle-btn").addEventListener("click", toggleReferencePanel);
   document.getElementById("open-vehicle-start-btn").addEventListener("click", openVehicleStartModal);
   document.getElementById("start-retry-btn").addEventListener("click", refreshFromStart);
   document.getElementById("start-load-btn").addEventListener("click", loadVehicleFromStart);
   document.getElementById("start-create-btn").addEventListener("click", createVehicleFromStart);
+  document.getElementById("start-example").addEventListener("click", () => {
+    state.vehicleStartOpen = false;
+    renderVehicleStartModal();
+    setView("study", {example: true});
+  });
   document.getElementById("start-active-btn").addEventListener("click", () => {
     state.vehicleStartOpen = false;
     renderVehicleStartModal();

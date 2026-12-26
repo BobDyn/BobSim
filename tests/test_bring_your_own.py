@@ -409,19 +409,16 @@ def test_envelope_outputs_move_but_their_inputs_stay(tmp_path: Path, monkeypatch
         assert resolve(config, tmp_path / "mine.pdf") == tmp_path / "mine.pdf"
 
 
-def test_ymd_cache_stays_in_the_app_without_the_env() -> None:
-    from simulations.envelope.ymd import ymd_generation
+def test_compiled_cache_stays_with_the_study_outputs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from simulations.envelope import catalog
 
-    assert ymd_generation.ymd_cache_directory() == repo_root() / "app/user_data/cache/ymd"
-
-
-def test_ymd_cache_moves_under_the_output_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from simulations.envelope.ymd import ymd_generation
-
+    monkeypatch.delenv("BOBSIM_LITE_RESULTS", raising=False)
+    monkeypatch.delenv(OUTPUT_ENV, raising=False)
+    assert catalog.directory() == repo_root() / "simulations/envelope/Build/native"
     monkeypatch.setenv(OUTPUT_ENV, str(tmp_path / "out"))
-    cache = ymd_generation.ymd_cache_directory()
-    assert cache == (tmp_path / "out/simulations/envelope/Build/YMD/cache").resolve()
-    assert not cache.is_relative_to(repo_root())
+    assert catalog.directory() == (tmp_path / "out/simulations/envelope/Build/native").resolve()
+    monkeypatch.setenv("BOBSIM_LITE_RESULTS", str(tmp_path / "custom"))
+    assert catalog.directory() == tmp_path / "custom"
 
 
 def _producer_metrics_path(module: str, config: str) -> Path:
@@ -578,10 +575,37 @@ def test_make_stages_an_outside_vehicle_and_builds_under_the_output_folder(tmp_p
 def test_make_reads_four_post_metrics_from_the_output_folder(tmp_path: Path) -> None:
     out_dir = tmp_path / "out"
     show = "show-metrics: ; @echo metrics=$(FOUR_POST_METRICS)"
-    checkout = _dry_run("--eval", show, "show-metrics", "reduced-suspension-correlation")
+    checkout = _dry_run("--eval", show, "show-metrics")
     assert "metrics=simulations/mbd/generated_results/four_post_eval_report_metrics.csv" in checkout
-    assert "--metrics simulations/mbd/generated_results/four_post_eval_report_metrics.csv" in checkout
-    moved = _dry_run(f"BOBSIM_OUT={out_dir}", "--eval", show, "show-metrics", "reduced-suspension-correlation")
+    moved = _dry_run(f"BOBSIM_OUT={out_dir}", "--eval", show, "show-metrics")
     assert f"metrics={out_dir}/generated_results/four_post_eval_report_metrics.csv" in moved
-    assert f"--metrics {out_dir}/generated_results/four_post_eval_report_metrics.csv" in moved
     assert "simulations/mbd" not in moved
+
+
+def test_staging_rejects_an_unrelated_folder_before_any_write(tmp_path: Path) -> None:
+    root, car = _stage_fixture(tmp_path)
+    stage = tmp_path / "existing"
+    stage.mkdir()
+    (stage / "setup.yml").write_text("keep this")
+    before = _tree(tmp_path)
+    with pytest.raises(BobLibRootError, match="empty directory"):
+        stage_modelica_stack(car, stage, root=root, settle=True)
+    assert _tree(tmp_path) == before
+
+
+def test_staging_recognizes_an_older_cli_package_and_refuses_links(tmp_path: Path) -> None:
+    root, car = _stage_fixture(tmp_path)
+    stage = tmp_path / "out/BobLib"
+    args = [str(car), "--root", str(root), "--stage", str(stage)]
+    assert modelica_generator.main(args) == 0
+    stage.with_name("BobLib.bobsim-stage").unlink()
+    assert modelica_generator.main(args) == 0
+    outside = tmp_path / "keep"
+    outside.write_text("unchanged")
+    try:
+        (stage / "extra").symlink_to(outside)
+    except OSError:
+        pytest.skip("Creating symbolic links is unavailable")
+    with pytest.raises(BobLibRootError, match="empty directory"):
+        stage_modelica_stack(car, stage, root=root)
+    assert outside.read_text() == "unchanged"

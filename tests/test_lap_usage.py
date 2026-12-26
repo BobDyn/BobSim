@@ -36,28 +36,6 @@ def test_empty_time_does_not_invent_frequency():
     assert occupancy(frame).time_percent.sum() == 0
 
 
-def test_path_frame_transport_with_roll_pitch_and_sideslip():
-    from types import SimpleNamespace
-    from engines.dynpy.models import _body_to_world_rotation
-    from engines.dynpy.transient import _path_response
-    model = SimpleNamespace(dof=6, _body_state=lambda q, v: (q, v))
-    pose = np.array([0, 0, 0, .2, -.1, .7])
-    velocity = np.array([12., 2., .3, .4, -.2, .6])
-    derivative = np.array([.1, .3, -.2, 0, 0, 0])
-    speed, ax, ay = _path_response(model, np.r_[pose, velocity], derivative)
-    rotation = _body_to_world_rotation(pose[3:])
-    # Independent finite difference of rotated body velocity under angular velocity.
-    from scipy.spatial.transform import Rotation
-    dt = 1e-6
-    initial = rotation @ velocity[:3]
-    following = rotation @ Rotation.from_rotvec(velocity[3:] * dt).as_matrix() @ (velocity[:3] + derivative[:3] * dt)
-    acc = (following - initial) / dt
-    tangent = initial[:2] / np.linalg.norm(initial[:2])
-    assert speed == pytest.approx(np.linalg.norm(initial[:2]))
-    assert ax == pytest.approx(acc[:2] @ tangent, abs=1e-5)
-    assert ay == pytest.approx(acc[:2] @ [-tangent[1], tangent[0]], abs=1e-5)
-
-
 def test_interval_weights_clip_first_finish_and_preserve_partial_run():
     from simulations.lap.core.usage import interval_durations
     times = [0, .1, .3, .6, 1.]

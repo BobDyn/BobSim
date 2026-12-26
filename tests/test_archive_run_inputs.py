@@ -249,28 +249,35 @@ def test_analysis_views_follow_latest_results_without_a_source(archive_workspace
 def linked_ggv_workspace(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from app import data_services
-    from simulations.envelope import vehicle_yaml
+    from common import powertrain
+    import hashlib
+    import json
 
     monkeypatch.setattr(app, 'ROOT', tmp_path)
-    monkeypatch.setattr(data_services, '_ggv_link_signature', lambda: 'current-inputs')
+    monkeypatch.setattr(data_services.compiled_case, 'signature', lambda *_: 'current-inputs')
+    monkeypatch.setattr(data_services.compiled_case, 'verify', lambda *_: None)
     monkeypatch.setattr(data_services, '_simulation_line_input', lambda *args: {
         'status': 'Ready', 'path': 'line.json', 'sha256': 'line-hash',
         'source_id': 'line', 'run_id': 'line-run', 'track': {},
     })
-    monkeypatch.setattr(vehicle_yaml, 'project_vehicle_yaml', lambda _: SimpleNamespace(
-        ggv=SimpleNamespace(max_drive_power=80000.)))
-    (tmp_path / 'vehicle.yml').write_text('vehicle:\n  name: Linked\n')
+    monkeypatch.setattr(powertrain, 'project_powertrain_limits',
+                        lambda *args, **kwargs: SimpleNamespace(peak_power_w=80000.))
+    (tmp_path / 'vehicle.yml').write_text('vehicle: {name: Linked}\nrear: {wheel: {radius_m: 0.2}}\n')
     ggv_path = 'simulations/envelope/ggv/ggv_config.yml'
     (tmp_path / ggv_path).parent.mkdir(parents=True)
     (tmp_path / ggv_path).write_text(yaml.safe_dump({
-        'vehicle_template': '../../../vehicle.yml', 'generation': {'model_dof': 14}}))
+        'vehicle_template': '../../../vehicle.yml', 'engine': 'BobLib.LiteDirect', 'base': 'auto',
+        'generation': {'speeds_mps': [5, 10], 'directions': 8}}))
     (tmp_path / 'lap.yml').write_text(yaml.safe_dump({
-        'model_dof': 14, 'track': {}, 'qss': {'ggv_csv': 'local.csv', 'generate_if_missing': True}}))
+        'engine': 'BobLib.LiteDirect', 'track': {}, 'qss': {'ggv_csv': 'local.csv', 'generate_if_missing': True}}))
     (tmp_path / 'envelope.csv').write_text('speed_mps,ay_mps2,ax_accel_mps2,ax_brake_mps2\n5,0,10,-10\n')
+    (tmp_path / 'proof.json').write_text(json.dumps({
+        'id': 'ggv-example', 'csv_sha256': hashlib.sha256((tmp_path / 'envelope.csv').read_bytes()).hexdigest()}))
     workflows = (
         app.WorkflowSpec('ggv', 'envelope', 'GGV', ggv_path, (),
-                         (app.OutputSpec('Raw CSV', 'envelope.csv', 'csv'),), engine='DynPy'),
-        app.WorkflowSpec('lap-qss', 'lap', 'Lap', 'lap.yml', (), engine='DynPy'),
+                         (app.OutputSpec('Raw CSV', 'envelope.csv', 'csv'),
+                          app.OutputSpec('Qualification', 'proof.json', 'json')), engine='BobLib.LiteDirect'),
+        app.WorkflowSpec('lap-qss', 'lap', 'Lap', 'lap.yml', (), engine='BobLib.LiteDirect'),
     )
     monkeypatch.setattr(app, 'WORKFLOWS', workflows)
     monkeypatch.setattr(app, 'BASE_CONFIG_SPECS', {
@@ -322,14 +329,14 @@ def test_linked_ggv_rejects_stale_or_incompatible_inputs(linked_ggv_workspace, m
     root, source, lap, archive = linked_ggv_workspace
     archive()
     if change == 'physics':
-        monkeypatch.setattr(data_services, '_ggv_link_signature', lambda: 'changed-tire')
+        monkeypatch.setattr(data_services.compiled_case, 'signature', lambda *_: 'changed-tire')
     else:
         owner = source if change == 'settings' else lap
         app.simulation_workspace('load', {'id': owner['id']})
         path = root / ('simulations/envelope/ggv/ggv_config.yml' if change == 'settings' else 'lap.yml')
         data = yaml.safe_load(path.read_text())
         if change == 'settings':
-            data['generation']['ay_points'] = 31
+            data['generation']['directions'] = 16
         else:
             data['event'] = {'drive_power_limit_w': 32000}
         path.write_text(yaml.safe_dump(data))
@@ -349,20 +356,20 @@ def test_linked_lap_inherits_source_fidelity(linked_ggv_workspace):
     app.simulation_workspace('load', {'id': source['id']})
     source_path = root / 'simulations/envelope/ggv/ggv_config.yml'
     config = yaml.safe_load(source_path.read_text())
-    config['generation']['model_dof'] = 6
+    config['generation']['directions'] = 12
     source_path.write_text(yaml.safe_dump(config))
     app.simulation_workspace('save', {'id': source['id']})
     loaded = app.simulation_workspace('load', {'id': lap['id']})
-    assert loaded['simulation']['model']['model_dofs'] == [6]
-    assert yaml.safe_load((root / 'lap.yml').read_text())['model_dof'] == 6
+    assert loaded['simulation']['model']['engine'] == 'BobLib.LiteDirect'
+    assert 'model_dof' not in yaml.safe_load((root / 'lap.yml').read_text())
     archive()
     app.simulation_workspace('prepare-run', {'id': lap['id']})
     prepared = yaml.safe_load((root / 'lap.yml').read_text())
-    assert prepared['model_dof'] == prepared['qss']['linked_ggv']['model_dof'] == 6
+    assert prepared['qss']['linked_ggv']['compiled']['config']['generation']['directions'] == 12
     assert prepared['event']['drive_power_limit_w'] is None
     app.simulation_workspace('set-ggv', {'id': lap['id'], 'source_id': None})
     app.simulation_workspace('load', {'id': lap['id']})
-    assert yaml.safe_load((root / 'lap.yml').read_text())['model_dof'] == 6
+    assert 'model_dof' not in yaml.safe_load((root / 'lap.yml').read_text())
 
 
 def test_baseline_is_pinned_and_compares_archived_inputs(archive_workspace):
@@ -672,10 +679,16 @@ def test_maneuver_is_modelica_only_without_reinterpreting_saved_angles(archive_w
 def test_linked_lap_power_belongs_to_archived_ggv(linked_ggv_workspace):
     root, _, lap, archive = linked_ggv_workspace
     saved = archive()
-    assert saved['ggv_parameters'] == {'model_dof': 14, 'power_limit_w': 80000.}
+    assert saved['ggv_parameters'] == {'model_dof': None, 'power_limit_w': 80000., 'engine': 'BobLib.LiteDirect'}
     app.simulation_workspace('load', {'id': lap['id']})
     config = yaml.safe_load((root / 'lap.yml').read_text())
     config['event'] = {'drive_power_limit_w': 32000.}
+    (root / 'lap.yml').write_text(yaml.safe_dump(config))
+    app.simulation_workspace('save', {'id': lap['id']})
+    with pytest.raises(ValueError, match='vehicle power limits'):
+        app.simulation_workspace('prepare-run', {'id': lap['id']})
+    assert yaml.safe_load((root / 'lap.yml').read_text())['event']['drive_power_limit_w'] == 32000.
+    config['event']['drive_power_limit_w'] = None
     (root / 'lap.yml').write_text(yaml.safe_dump(config))
     app.simulation_workspace('save', {'id': lap['id']})
     app.simulation_workspace('prepare-run', {'id': lap['id']})

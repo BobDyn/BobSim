@@ -105,6 +105,14 @@ def _prepare_runtime_root() -> Path:
     if not getattr(sys, "frozen", False):
         return PACKAGE_ROOT
 
+    # The parent has staged this case already. Seeding or switching back to
+    # the shared desktop home would mix relative reports from parallel runs.
+    if os.environ.get("BOBSIM_RUN_ROOT") and "--run-module" in sys.argv:
+        from common.vehicle_io import repo_root
+
+        work = repo_root()
+        os.chdir(work)
+        return work
     runtime_root = _default_runtime_root()
     _seed_runtime_root(runtime_root)
     os.environ[PRIMARY_HOME_ENV] = runtime_root.as_posix()
@@ -329,6 +337,8 @@ def _unavailable_action_reason(action: ActionSpec) -> str:
             )
         except (OSError, ValueError, TypeError, KeyError) as exc:
             return f"Save a valid vehicle configuration before running: {exc}"
+    if action.id == "run-lap-transient":
+        return "Archived lap. Open Michigan driver & advanced studies."
     if action.id in app_registry.LEGACY_RESPONSE_ACTIONS:
         return app_registry.MODELICA_RESPONSE_REASON
     if action_available(action):
@@ -978,8 +988,10 @@ def _status_payload() -> dict[str, Any]:
         "external_toolchain": external_toolchain_payload(),
         "modelica": modelica,
         "vehicle_workspace": vehicle_workspace_payload(stack=modelica),
-        "workflows": [workflow_payload(workflow) for workflow in WORKFLOWS],
-        "configs": [config_summary(spec) for spec in config_specs().values()],
+        "workflows": [workflow_payload(workflow) for workflow in WORKFLOWS
+                      if workflow.id not in app_registry.LEGACY_RESPONSE_WORKFLOWS],
+        "configs": [config_summary(spec) for spec in config_specs().values()
+                    if spec.id not in app_registry.LEGACY_RESPONSE_WORKFLOWS],
         "jobs": JOBS.list()[:8],
     }
 
@@ -1290,19 +1302,32 @@ def run(host: str, port: int) -> None:
 
 
 def parse_args() -> argparse.Namespace:
+    argv = sys.argv[1:]
+    if argv[:2] == ["--run-module", "app.app"]:
+        # The desktop dispatcher already imported this module. Running it
+        # again would initialize a second app and discard server options.
+        argv = argv[2:]
+    elif len(argv) >= 2 and argv[0] == "--run-module":
+        return argparse.Namespace(run_module=argv[1], module_args=argv[2:])
     parser = argparse.ArgumentParser(description="Run the BobSim browser app.")
     parser.add_argument("--run-module", help="Run a bundled Python module and exit.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("module_args", nargs=argparse.REMAINDER)
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
 def main() -> None:
     args = parse_args()
     if args.run_module:
         sys.argv = [args.run_module, *args.module_args]
-        runpy.run_module(args.run_module, run_name="__main__", alter_sys=True)
+        if args.run_module == "app.lite_setup":
+            # Study registration already imported this module. Keep a single
+            # copy of its setup and cache state in the packaged process.
+            from app import lite_setup
+            lite_setup.main()
+        else:
+            runpy.run_module(args.run_module, run_name="__main__", alter_sys=True)
         return
     run(args.host, args.port)
 

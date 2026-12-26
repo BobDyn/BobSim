@@ -119,7 +119,7 @@ function simulationResponseDrawing(id, draw) {
     return {body, caption: "Schematic response. Feedback settles the monitored handling signals. The vehicle continues around the corner."};
   }
 
-  if (["transient", "maneuver", "mbd-maneuver"].includes(id)) {
+  if (["transient", "mbd-maneuver"].includes(id)) {
     const body = [
       label(124, 30, "Steering cases"), label(374, 30, "Vehicle"), math(630, 30, String.raw`\mathbf x(t)` ),
       label(42, 69, "Step", "start"),
@@ -129,7 +129,7 @@ function simulationResponseDrawing(id, draw) {
       path("M42 211 C57 211 57 185 72 185 S87 237 102 237 S117 185 132 185 S147 237 162 237 S177 185 192 185 S207 211 222 211", "accent"),
       arrow(42, 246, 230, 246, "muted"),
       path("M235 107 H254 V207 H235", "muted"), arrow(254, 154, 282, 154, "force"),
-      rect(292, 117, 164, 74), label(374, 149, id === "maneuver" ? "DynPy vehicle" : "BobLib vehicle"), label(374, 174, "Speed controlled"),
+      rect(292, 117, 164, 74), label(374, 149, "BobLib vehicle"), label(374, 174, "Speed controlled"),
       arrow(464, 154, 506, 154, "motion"),
       arrow(518, 234, 734, 234, "muted"), arrow(518, 234, 518, 80, "muted"),
       path("M526 156 C548 156 548 120 568 120 S590 192 610 192 S632 120 652 120 S674 192 694 192 S716 156 724 156", "motion"),
@@ -140,22 +140,12 @@ function simulationResponseDrawing(id, draw) {
       : "Example steering inputs and response. Each maneuver runs one selected ramp, step or sine waveform with speed control."};
   }
 
-  const reduced = id === "reduced-ramp-steer" || id === "reduced-step-steer";
-  const ramp = id === "reduced-ramp-steer" || id === "ramp-steer";
-  const step = id === "reduced-step-steer" || id === "mbd-step-steer";
+  const ramp = id === "ramp-steer";
+  const step = id === "mbd-step-steer";
   if (!ramp && !step) return null;
-  const inputTitle = reduced ? "Roadwheel steering" : "Handwheel steering";
+  const inputTitle = "Handwheel steering";
   let input, response, caption;
-  if (ramp && reduced) {
-    input = [
-      path("M48 192 H100 L222 88 H330", "accent"),
-      path("M222 88 V203 M330 67 V203", "muted"),
-      math(100, 227, "t_0"), math(222, 227, "t_{\\mathrm{end}}"), label(330, 251, "Simulation end", "end"),
-      label(276, 73, "Hold"),
-    ].join("");
-    response = path("M436 192 H488 C514 192 560 129 610 107 S681 87 720 88", "motion");
-    caption = "Steering ramps, then holds. The vehicle response continues until simulation end.";
-  } else if (ramp) {
+  if (ramp) {
     input = [
       path("M48 192 H100 L330 76", "accent"),
       path("M330 62 V203", "muted"), math(100, 227, "t_0"), label(330, 251, "Run stops", "end"),

@@ -83,7 +83,11 @@ def line_signature(config: dict[str, Any], root: Path) -> str:
     """
     track = config["track"]
     vehicle = load_yaml(active_vehicle(root / "vehicle.yml"))
-    values = {"method": "sparse-curvature-width-gates-v3", "gate_spacing": vehicle_wheelbase_m(vehicle),
+    sampling = config.get("gate_sampling", "wheelbase")
+    if sampling not in {"wheelbase", "track_rows"}:
+        raise ValueError("Choose wheelbase or track_rows for gate sampling")
+    spacing = vehicle_wheelbase_m(vehicle) if sampling == "wheelbase" else None
+    values = {"method": "sparse-curvature-width-gates-v3", "gate_spacing": spacing,
               "width": vehicle_width_m(vehicle, root),
               "track": hashlib.sha256((root / track["boundary_csv"]).read_bytes()).hexdigest(),
               "clearance": float(track.get("safety_margin_m", .15)),
@@ -112,9 +116,13 @@ def run(config: dict[str, Any], root: Path | None = None) -> dict[str, Any]:
     corridor = TrackCorridor.from_csv(root / track["boundary_csv"])
     vehicle = load_yaml(active_vehicle(root / "vehicle.yml"))
     width = vehicle_width_m(vehicle, root)
-    spacing = vehicle_wheelbase_m(vehicle)
-    left, right = corridor.interpolated_boundaries()
-    corridor = corridor.resampled_gates(spacing)
+    sampling = config.get("gate_sampling", "wheelbase")
+    spacing = vehicle_wheelbase_m(vehicle) if sampling == "wheelbase" else None
+    if spacing is None:
+        left, right = corridor.left_boundary_m, corridor.right_boundary_m
+    else:
+        left, right = corridor.interpolated_boundaries()
+        corridor = corridor.resampled_gates(spacing)
     margin = float(track.get("safety_margin_m", .15))
     corridor.offset_bounds(vehicle_width_m=width, safety_margin_m=margin)
     mode = config.get("mode", "minimum_curvature")
@@ -129,7 +137,7 @@ def run(config: dict[str, Any], root: Path | None = None) -> dict[str, Any]:
     line = corridor.line_from_offsets(offsets)
     result = {"schema": "bobsim.racing-line.v1", "signature": signature,
               "vehicle_width_m": width, "clearance_m": margin, "mode": mode,
-              "gate_spacing_target_m": spacing, "gate_count": corridor.gate_count,
+              "gate_sampling": sampling, "gate_spacing_target_m": spacing, "gate_count": corridor.gate_count,
               "track": track["boundary_csv"], "length_m": line.track_length_m,
               "left": left.tolist(), "right": right.tolist(),
               "line": {key: value.tolist() if isinstance(value, np.ndarray) else value

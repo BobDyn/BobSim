@@ -1,10 +1,7 @@
 """Overlay a SHARK-imported car against the Orion baseline on the kinematic curves.
 
-The primary product is a *kinematics* overlay: every curve in the app's
-`KINEMATIC_CURVE_META` registry, solved straight from the hardpoints, for both
-axles and both sweeps. No Modelica build is needed, because the kinematic solver
-reads only `suspension`, `steering` and `wheel` - the anti-roll bar, bellcrank and
-dampers take no part in it.
+The native overlay uses the app's BobLib axle rigs. The optional hardpoint
+workflow reproduces the original rack displacement and jounce sweeps.
 
 The four-post force sim remains available behind `--four-post`. It is secondary and
 experimental: it depends on actuation data that this workflow maintains outside
@@ -44,9 +41,8 @@ from common.shark_import import (
     write_datum_sidecar,
     write_vehicle,
 )
-from engines.kinpy.kinematics import DEFAULT_ROLL_DEG, DEFAULT_STEER_M, DEFAULT_SWEEP_M
+from common.kinematic_curves import DEFAULT_ROLL_DEG, DEFAULT_STEER_M, DEFAULT_SWEEP_M, KINEMATIC_CURVE_META
 from common.vehicle_io import load_yaml, repo_root, vehicle_yaml_path
-from engines.kinpy import KINEMATIC_CURVE_META, kinematic_curves_payload
 from common.modelica_generator import generate_modelica_stack, modelica_stack_status_payload
 
 
@@ -155,21 +151,45 @@ ROLL_SWEEP_DEG = sweep_including_zero(DEFAULT_ROLL_DEG)
 STEER_SWEEP_M = DEFAULT_STEER_M
 
 
-def kinematic_payload(vehicle_path: Path) -> dict[str, Any]:
-    """Solve the full registry curve deck over the app's ranges, sampling zero.
-
-    Parameters
-    ----------
-    vehicle_path : Path
-        Vehicle definition to evaluate.
-
-    Returns
-    -------
-    dict[str, Any]
-        Kinematics curves over the app's default ranges.
-    """
+def kinematic_payload(vehicle_path: Path, method: str = "native") -> dict[str, Any]:
+    """Compare unloaded axle geometry at the same rig positions used in Setup."""
     vehicle = load_yaml(vehicle_path)
-    return kinematic_curves_payload(vehicle, BUMP_SWEEP_M, ROLL_SWEEP_DEG, STEER_SWEEP_M)
+    if method != "native":
+        raise ValueError("Unknown geometry method")
+    from simulations.response.native.knc import metadata
+    from simulations.response.native.runs import run
+    from common import native_artifacts
+
+    selection = native_artifacts.architecture(vehicle)
+    # Only the unloaded samples are relevant to the geometry overlay.
+    # Force pulses and the single-wheel runs serve separate KnC quantities.
+    axles = {}
+    for side in ("front", "rear"):
+        kind = "knc-" + side
+        native_artifacts.build(selection, kind)
+        axles[side] = run(vehicle, kind, {"kinematics_only": True})["curves"]
+    curves = []
+    for meta in metadata():
+        if meta["unit"] not in ("deg", "mm") or "force_rc" in meta["id"]:
+            continue
+        phase = meta["id"].split("_")[0].title()
+        curves.append(dict(meta, label=phase + " " + meta["label"]))
+    return dict(model="BobLib native KnC", curve_meta=curves, axles=axles)
+
+
+def sweep_description(payload: dict[str, Any]) -> str:
+    """Read ranges from the rig output so pinion and rack units stay distinct."""
+    if payload.get("model") == "BobLib native KnC":
+        axes = payload["axles"]["front"]["x_axes"]
+        values = (("Heave (chassis up)", axes["heave_mm"], "mm"),
+                  ("Roll", axes["roll_deg"], "deg"),
+                  ("Front pinion", axes["pinion_deg"], "deg"))
+    else:
+        values = (("Jounce", [v * 1000 for v in BUMP_SWEEP_M], "mm"),
+                  ("Roll", ROLL_SWEEP_DEG, "deg"),
+                  ("Front rack", [v * 1000 for v in STEER_SWEEP_M], "mm"))
+    return ". ".join(f"{name} from {min(grid):.3g} to {max(grid):.3g} {unit} at {len(grid)} positions"
+                     for name, grid, unit in values) + "."
 
 
 def _curve_series(
@@ -178,17 +198,18 @@ def _curve_series(
     axle_payload = payload.get("axles", {}).get(axle) or {}
     curves = axle_payload.get("curves") or {}
     values = curves.get(meta["id"])
-    x = payload.get("x_axes", {}).get(meta["x_id"])
+    x = axle_payload.get("x_axes", payload.get("x_axes", {})).get(meta["x_id"])
     if not values or not x:
         return None
-    size = min(len(x), len(values))
-    return list(x[:size]), list(values[:size])
+    if len(x) != len(values):
+        raise ValueError(f"Missing samples for {axle} {meta['id']}")
+    return list(x), list(values)
 
 
 def _at_design_position(x: Sequence[float], y: Sequence[float | None]) -> float:
     """Value where the sweep passes through zero, read off rather than fitted."""
     for index, value in enumerate(x):
-        if value == 0.0 and index < len(y) and y[index] is not None:
+        if abs(value) < 1e-9 and index < len(y) and y[index] is not None:
             return float(y[index])  # type: ignore[arg-type]
     return float("nan")
 
@@ -247,12 +268,17 @@ def curve_metrics(
     finding than a real camber change.
     """
     rows: list[dict[str, Any]] = []
-    for meta in KINEMATIC_CURVE_META:
+    catalog = payloads[BASELINE_LABEL].get("curve_meta", KINEMATIC_CURVE_META)
+    if catalog != payloads[VARIANT_LABEL].get("curve_meta", KINEMATIC_CURVE_META):
+        raise ValueError("Incompatible geometry protocols")
+    for meta in catalog:
         for axle in ("front", "rear"):
             base = _curve_series(payloads[BASELINE_LABEL], axle, meta)
             var = _curve_series(payloads[VARIANT_LABEL], axle, meta)
             if base is None or var is None:
                 continue
+            if len(base[0]) != len(var[0]) or not np.allclose(base[0], var[0], rtol=0, atol=1e-7):
+                raise ValueError(f"Different rig positions for {axle} {meta['id']}")
             score = _delta_score(base[1], var[1])
             if score is None:
                 continue
@@ -461,15 +487,7 @@ def build_report(
 
     tol_text = ", ".join(f"{unit}: {value:g}" for unit, value in sorted(tolerances.items()))
 
-    sweep_text = (
-        f"Bump {len(BUMP_SWEEP_M)} points over "
-        f"{min(BUMP_SWEEP_M) * 1000.0:+.0f}..{max(BUMP_SWEEP_M) * 1000.0:+.0f} mm, "
-        f"roll {len(ROLL_SWEEP_DEG)} points over "
-        f"{min(ROLL_SWEEP_DEG):+.2f}..{max(ROLL_SWEEP_DEG):+.2f} deg, "
-        f"steer {len(STEER_SWEEP_M)} points over "
-        f"{min(STEER_SWEEP_M) * 1000.0:+.0f}..{max(STEER_SWEEP_M) * 1000.0:+.0f} mm rack "
-        "(front axle only). Zero is a sample point in every sweep."
-    )
+    sweep_text = sweep_description(payloads[BASELINE_LABEL])
     cover_notes = [
         f"Baseline: {BASELINE_LABEL} (vehicle.yml). Variant: {VARIANT_LABEL}.",
         f"Ranking tolerances: {tol_text}. A curve is significant when its peak "
@@ -544,7 +562,7 @@ def build_report(
 
         appendix = [
             (meta, axle)
-            for meta in KINEMATIC_CURVE_META
+            for meta in payloads[BASELINE_LABEL].get("curve_meta", KINEMATIC_CURVE_META)
             if meta["id"] not in withheld
             for axle in ("front", "rear")
             # Steer sweep is front-axle only.
@@ -1205,6 +1223,8 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Import this .shk into the variant file before overlaying (optional)",
     )
+    parser.add_argument("--kinematics", choices=("native",), default="native",
+                        help="BobLib native axle rigs")
     parser.add_argument("--baseline", default=str(VEHICLE_YAML), help="Baseline vehicle.yml (Orion)")
     parser.add_argument(
         "--variant", default=str(DEFAULT_VARIANT_YAML),
@@ -1286,26 +1306,16 @@ def main(argv: list[str] | None = None) -> int:
         notes.append(f"Datum gate open - {gate['reason']}.")
 
     payloads = {
-        BASELINE_LABEL: kinematic_payload(baseline_path),
-        VARIANT_LABEL: kinematic_payload(variant_path),
+        BASELINE_LABEL: kinematic_payload(baseline_path, args.kinematics),
+        VARIANT_LABEL: kinematic_payload(variant_path, args.kinematics),
     }
     for label, payload in payloads.items():
         for warning in payload.get("warnings", []):
             notes.append(f"{label}: {warning}")
 
-    notes.append(
-        f"Sweeps match the app ranges with {len(BUMP_SWEEP_M)} jounce samples and "
-        f"{len(ROLL_SWEEP_DEG)} roll samples. Both include the design position."
-    )
-    notes.append(
-        f"Steer sweep: {len(STEER_SWEEP_M)} points over "
-        f"{min(STEER_SWEEP_M) * 1000.0:+.0f}..{max(STEER_SWEEP_M) * 1000.0:+.0f} mm rack "
-        "displacement, front axle only. Plotted against rack displacement in mm."
-    )
-    notes.append(
-        "The anti-roll bar takes no part in the kinematic solve; it is handled outside "
-        "this tool."
-    )
+    notes.append("BobLib native KnC" if args.kinematics == "native" else "Geometric hardpoint sweeps")
+    notes.append(sweep_description(payloads[BASELINE_LABEL]))
+    notes.append("The geometry sweeps exclude anti-roll bar forces.")
 
     metrics = curve_metrics(payloads, withheld, tolerances)
 

@@ -36,7 +36,7 @@ from typing import Any
 import numpy as np
 
 from visualization.sim_data import SimData, resolve_load_reference
-from engines.dynpy.tire import CONTACT_LOAD_N
+from common.mf52 import CONTACT_LOAD_N
 from visualization.tire_state import axle_load_transfer, grip_usage
 
 VISUAL_RESULTS_ROOT = Path("visualization/results")
@@ -409,7 +409,7 @@ def reduced_scene_payload(vehicle_path: Path, data_path: Path, dof: int) -> Scen
     ScenePayload
         Geometry and model description for the viewer.
     """
-    from visualization.dynpy import build_scene
+    from visualization.archived_response import build_scene
     from visualization.sim_data import _load_signal_file
 
     raw = _load_signal_file(data_path)

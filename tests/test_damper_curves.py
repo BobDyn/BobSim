@@ -1,5 +1,4 @@
 from copy import deepcopy
-from dataclasses import replace
 import json
 from pathlib import Path
 
@@ -10,7 +9,6 @@ import yaml
 from common.damper_curves import (
     resolve_damper_curve, write_runtime_damper_file,
 )
-from engines.dynpy import create_model, load_reduced_vehicle_parameters
 from common.vehicle_io import load_yaml, repo_root
 from common.modelica_generator import plan_modelica_stack, _modelica_stack_signatures
 
@@ -76,8 +74,6 @@ def test_legacy_linear_table_and_extrapolation():
         assert curve.force(v) == pytest.approx(850 * v)
 
 
-
-
 def test_runtime_table_file_reflects_settings_without_modelica_record_edit(tmp_path):
     data = {
         axle: {"actuation": {"shock": deepcopy(ttx())}}
@@ -140,27 +136,6 @@ def test_yaml_generation_and_dataset_changes_invalidate_signature(tmp_path, monk
     monkeypatch.setattr(Path, "read_bytes", altered)
     changed = _modelica_stack_signatures(plan_modelica_stack(vehicle, root=repo_root()))
     assert changed["vehicle"]["generated"] != original["vehicle"]["generated"]
-
-
-def test_reduced_model_evaluates_curve_with_power_preserving_motion_ratio(tmp_path):
-    data = load_yaml(repo_root() / "vehicle.yml")
-    for axle in ("front", "rear"):
-        data[axle]["actuation"]["shock"].pop("damper_table", None)
-        data[axle]["actuation"]["shock"].update(deepcopy(ttx()))
-    path = tmp_path / "vehicle.yml"
-    path.write_text(yaml.safe_dump(data), encoding="utf-8")
-    parameters = load_reduced_vehicle_parameters(path, kinematics_sample_count=5)
-    parameters = replace(parameters, damper_motion_ratios=(2., 2., 2., 2.))
-    model = create_model(6, parameters)
-    speeds = np.array([.2, -.2, .05, -.05])
-    actual = model._suspension_force_from_compression(np.zeros(4), speeds, np.zeros(4))
-    curve = resolve_damper_curve(ttx())
-    expected = np.array([curve.force(v / 2) / 2 for v in speeds])
-    np.testing.assert_allclose(actual, expected)
-    assert np.all(actual * speeds >= 0)
-    assert not np.isclose(actual[0], -actual[1])
-    # Interior shape matters even with unchanged endpoints.
-    assert not np.isclose(curve.force(.1), .1 * (curve.table[-1][1] - curve.table[0][1]) / .5)
 
 
 def test_dataset_has_reproducible_raw_samples():

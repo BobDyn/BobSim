@@ -1,16 +1,18 @@
 # BobSim Docs
 
+[Linux practice EV and Michigan study package](example.md)
+
 Documentation for this checkout. The public documentation is at
 [bobdyn.org](https://bobdyn.org).
 
 | Document | Contents |
 | --- | --- |
-| [architecture.md](architecture.md) | Engines, workflows, and data flow |
+| [architecture.md](architecture.md) | Engines, workflows and [Lite's FMI and equation interfaces](architecture.md#lite-driving-interfaces) |
 | [simulation-entrypoints.md](simulation-entrypoints.md) | Model fidelity and simulation entry points |
 | [four-post-static-balance.md](four-post-static-balance.md) | FourPost static balance checks, tolerances and limits |
 | [workflows.md](workflows.md) | App, simulation, optimization, and test commands |
 | [doe-reverse-engineering.md](doe-reverse-engineering.md) | Parameter sweeps, target-metric solving, and vehicle comparisons |
-| [reduced-order-dynamics.md](reduced-order-dynamics.md) | 3/6/10/14DOF dynamics, QSS envelopes, and BobLib correlation |
+| [reduced-order-dynamics.md](reduced-order-dynamics.md) | DynPy and KinPy retirement, migration and reproduction |
 | [four-post-metrics.md](four-post-metrics.md) | FourPost metric meanings, statuses and key migration |
 | [lap-time-simulation.md](lap-time-simulation.md) | Racing lines, speed profiles, and transient laps |
 | [boblib-submodule.md](boblib-submodule.md) | BobLib setup and Modelica build troubleshooting |

@@ -9,7 +9,7 @@ import yaml
 from common import vehicle_io
 from common.damper_curves import DAMPER_CORNERS, resolve_damper_curve, vehicle_damper_provenance
 from common.damper_curves import write_runtime_damper_file
-from engines.dynpy.parameters import load_reduced_vehicle_parameters
+from common.damper_curves import resolve_axle_damper_curves
 from common.plotting.plot_engine import PlotEngine
 from simulations.response.mbd.transient.transient_eval_sim import TransientEvalSim
 
@@ -21,7 +21,7 @@ def _report_sim(tmp_path):
     config = vehicle_io.load_yaml(
         ROOT / 'simulations/response/mbd/transient/transient_eval_config.yml'
     )
-    config['report']['metrics_csv_path'] = str(tmp_path / 'metrics.csv')
+    config['report']['output_path'] = str(tmp_path / 'transient.pdf')
     sim = TransientEvalSim.__new__(TransientEvalSim)
     sim.config = config
     return sim
@@ -60,8 +60,9 @@ def test_distinct_corners_reach_dynamics_and_report(tmp_path):
             }
     vehicle_path = tmp_path / 'vehicle.yml'
     vehicle_path.write_text(yaml.safe_dump(vehicle), encoding='utf-8')
-    parameters = load_reduced_vehicle_parameters(vehicle_path)
-    assert [curve.force(0.1) for curve in parameters.damper_curves] == pytest.approx(
+    curves = [curve for axle in ("front", "rear")
+              for curve in resolve_axle_damper_curves(vehicle[axle]["actuation"]["shock"])]
+    assert [curve.force(0.1) for curve in curves] == pytest.approx(
         [rate / 10 for rate in rates]
     )
     captured = vehicle_damper_provenance(vehicle)
