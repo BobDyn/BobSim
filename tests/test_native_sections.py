@@ -4,6 +4,7 @@ import csv
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from bobsim.interfaces.equations import sections
@@ -146,3 +147,99 @@ def test_adjacent_peak_rechecks_the_requested_direction(monkeypatch):
     assert solved == pytest.approx([45.5, 45.0])
     assert result["ay"] == pytest.approx(10 / np.sqrt(2))
     assert ray_retry.adjacent_peak(None, None, None, 10.0, 45.0, 10.1) is None
+
+
+class CoastingCar:
+    """A car that coasts at 3.4 m/s², where Newton cannot step from drive to brake, and slides at 24."""
+
+    def __init__(self, brake_works=True):
+        self.brake_works = brake_works
+        self.mode = "clean"
+        self.radius = 3.4
+
+    def frozen_checkpoint(self):
+        assert self.mode == "clean"
+        return self.radius
+
+    def restore_frozen(self, radius):
+        self.mode, self.radius = "clean", radius
+
+    def residual(self, state):
+        assert self.mode == "clean"
+
+    def solve(self, trim, guess, ax, ay, package):
+        assert self.mode == "clean", "restore the last equilibrium before each solve"
+        radius = np.hypot(ax, ay)
+        braking = guess[-3] < 0 and self.brake_works
+        accepted = braking and 3.7 < radius < 24 and radius - self.radius <= 4
+        self.mode, self.radius = ("clean", radius) if accepted else ("failed", None)
+        state = np.r_[guess[:-3], -radius / 30, guess[-2:]]
+        return self, state, {"accepted": accepted}
+
+    def peak(self, trim, seed, radius, unit, package):
+        assert (self.ax, self.ay) == pytest.approx(tuple(radius * unit))
+        assert seed[-3] == pytest.approx(-radius / 30)
+        if radius < 23.6:
+            raise RuntimeError("Too far from the peak")
+        return {"radius": 24.0}
+
+
+@pytest.mark.parametrize("angle,works,expected", [(180.0, True, 24.0), (170.0, True, 24.0),
+                                                  (180.0, False, None), (0.0, True, None)])
+def test_deceleration_continues_past_the_coasting_point(monkeypatch, angle, works, expected):
+    """A ray that stops between drive and brake must reach the audited peak, or stay unresolved."""
+    monkeypatch.syspath_prepend(str(sections.WORKER.parent))
+    from bobsim.interfaces.equations import ray_retry
+
+    car = CoastingCar(works)
+    seed = np.r_[np.zeros(4), 0.026, 0.0, 0.0]
+    unit = ray_retry.direction(angle)
+    monkeypatch.setattr(ray_retry, "start", lambda *args: (car, seed, 3.4 * unit[0]))
+    monkeypatch.setattr(ray_retry, "solve_with_modes", car.solve)
+    monkeypatch.setattr(ray_retry, "audited_peak", car.peak)
+    result = dict(speed=35.0, angle=angle, best_feasible=dict(ay=3.4 * unit[1], controls=[0.026, 0.0, 0.0]))
+    boundary = ray_retry.coast_through(car, 3.4, None, result)
+    assert (boundary and boundary["radius"]) == expected
+    assert ray_retry.coast_through(car, 3.4, None, dict(speed=35.0, angle=angle)) is None
+
+
+@pytest.mark.parametrize("stalls,expected", [(0, 9.42), (1, 9.42), (2, 9.42), (3, None)])
+def test_sliding_peak_tries_another_first_step_after_a_stall(monkeypatch, stalls, expected):
+    """A Newton stall on roundoff must not lose a peak that another first step can verify."""
+    monkeypatch.syspath_prepend(str(sections.WORKER.parent))
+    from bobsim.interfaces.equations import ray_retry
+
+    class Car:
+        locked = False
+        checkpoints = 0
+
+        def frozen_checkpoint(self):
+            return "best feasible"
+
+        def restore_frozen(self, checkpoint):
+            self.checkpoints += checkpoint == "best feasible"
+
+    car = Car()
+    steps = []
+
+    def slip_peak(trim, seed, radius, unit, package, *, first):
+        steps.append(first)
+        assert car.checkpoints == len(steps), "each try starts from the same equilibrium"
+        if len(steps) <= stalls:
+            raise RuntimeError("Boundary Newton line search failed")
+        return {"radius": 9.42}
+
+    def no_section(*args):
+        raise RuntimeError("Only the sliding search can solve this ray")
+
+    unit = ray_retry.direction(315.0)
+    monkeypatch.setattr(ray_retry, "start", lambda *args: (car, np.zeros(7), 9.4 * unit[0]))
+    monkeypatch.setattr(ray_retry, "slip_peak", slip_peak)
+    monkeypatch.setattr(ray_retry, "RayEquations", no_section)
+    result = dict(speed=6.0, angle=315.0, best_feasible=dict(ay=9.4 * unit[1]))
+    if expected:
+        assert ray_retry.continue_peak(car, None, None, result)["radius"] == expected
+        assert len(set(steps)) == stalls + 1
+    else:
+        with pytest.raises(RuntimeError, match="Only the sliding search"):
+            ray_retry.continue_peak(car, None, None, result)

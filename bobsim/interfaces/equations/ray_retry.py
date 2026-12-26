@@ -7,7 +7,7 @@ import sys
 
 import numpy as np
 
-from section_worker import load_system, ray, start
+from section_worker import load_system, ray, solve_with_modes, start
 from benchmark_native_ggv import active_bound
 from native_ggv_boundary import audited_peak, RayEquations
 
@@ -72,15 +72,13 @@ def velocity_peak(system, initial, package, anchor, speed, angle, guess, *, live
     return None
 
 
-def slip_peak(trim, seed, radius, unit, package, *, steering=False):
+def slip_peak(trim, seed, radius, unit, package, *, steering=False, first=0.005):
     """Resolve a sliding-branch peak using differential slip or steering as the coordinate.
 
     Successive parabolic vertices only suggest the next coordinate.
     Each accepted radius comes from the original trim equations. At the
     final scale both neighbors must stay in mode and give a smaller radius.
     """
-    from section_worker import solve_with_modes
-
     eq = RayEquations(trim, seed, radius, unit)
     if not steering:
         eq.gauge = 41
@@ -96,7 +94,7 @@ def slip_peak(trim, seed, radius, unit, package, *, steering=False):
         return dict(row, radius=float(physical[-1]))
 
     y = eq.center
-    steps = (0.0005, 0.00025, 0.0001) if steering else (0.005, 0.001, 0.00025, 0.0001)
+    steps = (0.0005, 0.00025, 0.0001) if steering else (first, 0.001, 0.00025, 0.0001)
     for step in steps:
         trim.s.restore_frozen(checkpoint)
         left, _ = eq.section(y, y[index] - step)
@@ -114,6 +112,70 @@ def slip_peak(trim, seed, radius, unit, package, *, steering=False):
     return center
 
 
+def coast_through(system, initial, package, result):
+    """Continue a deceleration ray that stopped near the coasting point.
+
+    With no motor torque and no brake, a small accelerator pedal changes
+    nothing. The trim equations are singular there, so the radial search can
+    stop at the coasting deceleration, far inside the limit. Start again on
+    the brake side of that gap and step outward. The boundary must pass the
+    same audit as every other peak.
+    """
+    best = result.get("best_feasible")
+    speed, angle = result["speed"], result["angle"]
+    unit = direction(angle)
+    if not best or unit[0] >= 0 or best["controls"][0] < -0.5:
+        return None
+    system.restore_frozen(initial)
+    try:
+        trim, seed, ax = start(system, speed, {"boundary": best}, package)
+    except (ValueError, RuntimeError):
+        return None
+    radius = np.hypot(ax, best["ay"])
+    checkpoint = system.frozen_checkpoint()
+
+    def advance(guess, target):
+        """Solve one accepted equilibrium farther out, or restore the last one."""
+        system.restore_frozen(checkpoint)
+        try:
+            other, state, row = solve_with_modes(trim, guess, *(target * unit), package)
+        except (ValueError, RuntimeError):
+            return None
+        return (other, state) if row["accepted"] else None
+
+    step = 0.5
+    if seed[-3] > -1e-3:
+        brake = seed.copy()
+        brake[-3] = -1e-3
+        # Newton also fails with almost no brake, so do not start with a small step.
+        for gap in (0.5, 1.0, 2.0, 0.25):
+            point = advance(brake, radius + gap)
+            if point and point[1][-3] < 0:
+                break
+        else:
+            return None
+        (trim, seed), radius = point, radius + gap
+        checkpoint = system.frozen_checkpoint()
+    while step > 1e-3 and radius + step < 40:
+        point = advance(seed, radius + step)
+        if point:
+            (trim, seed), radius = point, radius + step
+            checkpoint = system.frozen_checkpoint()
+            step = min(4.0, 1.5 * step)
+            continue
+        if step <= 0.5:
+            # Close to the peak, a longer step has no solution.
+            system.restore_frozen(checkpoint)
+            trim.ax, trim.ay = radius * unit
+            trim.residual(seed)
+            try:
+                return audited_peak(trim, seed, radius, unit, package)
+            except (ValueError, RuntimeError):
+                pass
+        step /= 2
+    return None
+
+
 def continue_peak(system, initial, package, result):
     """Move away from a singular radial parameterization before solving for the fold."""
     best = result.get("best_feasible")
@@ -129,12 +191,16 @@ def continue_peak(system, initial, package, result):
     checkpoint = system.frozen_checkpoint()
     radius = np.hypot(ax, best["ay"])
     if not trim.locked:
-        try:
-            peak = slip_peak(trim, seed, radius, unit, package)
-            if peak["radius"] >= radius:
-                return peak
-        except (ValueError, RuntimeError):
-            pass
+        # Newton can stall on roundoff just above its tolerance. Another first
+        # step takes a different path to the same peak and the same final check.
+        for first in (0.005, 0.004, 0.003):
+            system.restore_frozen(checkpoint)
+            try:
+                peak = slip_peak(trim, seed, radius, unit, package, first=first)
+                if peak["radius"] >= radius:
+                    return peak
+            except (ValueError, RuntimeError):
+                pass
     # Coordinate 17 in the checked BobLib layout is the first wheel speed.
     # The signed pedal also parameterizes the branch through zero drive.
     sign = 1 if unit[0] > 0 else -1
@@ -239,7 +305,9 @@ def retry(package, speed, angle, output, original=None, *, allow_speed=True):
         if boundary and boundary["radius"] + 1e-6 >= lower:
             return dict(speed=speed, angle=angle, boundary=boundary, status="active_control_bound")
 
-    boundary = continue_peak(system, initial, package, result)
+    boundary = coast_through(system, initial, package, result)
+    if not boundary:
+        boundary = continue_peak(system, initial, package, result)
     if not boundary:
         boundary = adjacent_peak(system, initial, package, speed, angle, lower)
     if boundary and not boundary.get("locked", True) and abs(direction(angle)[1]) > 0.1:
