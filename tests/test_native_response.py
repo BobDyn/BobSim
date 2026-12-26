@@ -7,6 +7,17 @@ from simulations.response.native import maneuver as native_response
 from simulations.response.mbd._modelica_runner import ModelicaRunner
 
 
+def test_all_failed_transients_preserve_solver_failure_details():
+    from simulations.response.mbd.transient.transient_eval_sim import TransientEvalSim
+    simulation = object.__new__(TransientEvalSim)
+    failure = {'_status': 'failed', '_case_label': '15 m/s ramp',
+               '_error': 'Simulation exceeded wall-clock timeout of 180.0 s. See /runs/abc/run.log'}
+    with pytest.raises(RuntimeError) as caught:
+        simulation.summarize([failure])
+    assert '15 m/s ramp' in str(caught.value)
+    assert failure['_error'] in str(caught.value)
+
+
 def test_all_response_workflows_are_run_only():
     workflows = registry.build_workflows()
     actions = registry.build_action_specs(Path('.'), 'python', '-m')

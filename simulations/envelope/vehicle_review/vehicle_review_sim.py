@@ -654,6 +654,8 @@ def _summarize_ggv(ggv_path: Path, speeds: tuple[float, ...]) -> dict[str, Any]:
         speed = float(row["speed_mps"])
         grouped.setdefault(speed, []).append(row)
 
+    if grouped:
+        speeds = tuple(sorted(grouped))
     by_speed: list[dict[str, float]] = []
     max_abs_ay = float("nan")
     max_accel = float("nan")
@@ -763,10 +765,21 @@ def _summarize_ymd(ymd_path: Path, config: dict[str, Any]) -> dict[str, Any]:
             "summary_sentence": "YMD CSV was empty.",
         }
 
-    ay_g = np.asarray([float(row["ay_g"]) for row in rows], dtype=float)
-    mz_nm = np.asarray([float(row["mz_nm"]) for row in rows], dtype=float)
-    converged = np.asarray([float(row["converged"]) for row in rows], dtype=float)
-    speed_mps = np.asarray([float(row["speed_mps"]) for row in rows], dtype=float)
+    if "yaw_moment_Nm" in rows[0]:
+        from common.reporting.envelope_results import compiled_ymd
+
+        cells = list(compiled_ymd(rows)["cells"].values())
+        if len(cells) != len(rows) or not all(cell["accepted"] for cell in cells):
+            raise ValueError("The compiled YMD contains invalid or repeated points")
+        ay_g = np.asarray([cell["ay"] / G for cell in cells])
+        mz_nm = np.asarray([cell["yaw_moment_Nm"] for cell in cells])
+        converged = np.ones(len(cells))
+        speed_mps = np.asarray([cell["speed"] for cell in cells])
+    else:
+        ay_g = np.asarray([float(row["ay_g"]) for row in rows], dtype=float)
+        mz_nm = np.asarray([float(row["mz_nm"]) for row in rows], dtype=float)
+        converged = np.asarray([float(row["converged"]) for row in rows], dtype=float)
+        speed_mps = np.asarray([float(row["speed_mps"]) for row in rows], dtype=float)
 
     return {
         "available": True,
@@ -1320,7 +1333,9 @@ def _build_review(config: dict[str, Any]) -> dict[str, Any]:
 
     ggv_report_config = ggv_generation.load_ggv_config()
     ymd_report_config = ymd_generation.load_ymd_config()
-    ggv_config = ggv_generation.config_to_ggv_config(ggv_report_config)
+    speeds = (tuple(ggv_report_config["generation"]["speeds_mps"])
+              if ggv_report_config.get("engine") == "BobLib.LiteDirect"
+              else tuple(ggv_generation.config_to_ggv_config(ggv_report_config).speeds))
 
     tire_template = tire_template_name(vehicle_data, require_side(vehicle_data, "front"))
     tire_template_path = tire_templates_root(vehicle_data) / f"{tire_template}.tir"
@@ -1589,7 +1604,7 @@ def _build_review(config: dict[str, Any]) -> dict[str, Any]:
 
     performance = {**steady_state, **transient}
 
-    ggv_summary = _summarize_ggv(GGV_CSV_PATH, tuple(ggv_config.speeds))
+    ggv_summary = _summarize_ggv(GGV_CSV_PATH, speeds)
     ymd_summary = _summarize_ymd(YMD_CSV_PATH, ymd_report_config)
 
     performance.update(

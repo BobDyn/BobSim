@@ -1,13 +1,12 @@
 # BobVis
 
-BobVis captures simulation geometry for the app's Simulation → Captured scenes view. It shows
+BobVis captures geometry for replay in **Study → Results**. It shows
 suspension links, tires, force vectors, and tire loads.
 
 ```bash
 make visual-maneuver   # capture a VehicleSim transient
 make visual-rig        # capture a four-post run
 make visual-demo       # generate a synthetic scene
-make app               # open Simulation → Captured scenes
 ```
 
 These targets run in Docker by default.
@@ -22,19 +21,20 @@ These targets run in Docker by default.
 | `visual-demo` | Synthetic data, no simulation required |
 
 Each writes `<name>_visual.yml` and `<name>_visual.npz` to
-`visualization/results/`. Captured scenes lists these geometry captures. Python simulations open Signal
-Explorer; their reduced states are not presented as Modelica animations. The display settings button selects geometry and tire overlays.
-The Tires panel shows each corner on its peak-grip ellipse and percent utilization.
+`visualization/results/`. Study results with recorded geometry and motion support replay.
+The display settings control geometry and tire overlays. The Tires panel
+shows the peak-grip ellipse and utilization at each corner.
 
 The camera uses the geometry editor's orbit, pan and zoom gestures. Home restores
 the isometric view. Top, front and side views are available. World frame follows position with a fixed heading. Vehicle frame also follows
 heading, keeping front and side views aligned during a turn. Roll stays visible.
 
-Reduced replay shows two axles and a center spine at 3 DOF, body motion at 6 DOF,
-and unsprung motion at 14 DOF. Wheel spin uses saved angles at 10/14 DOF and
-distance traveled at 3/6 DOF. The latter is a rolling animation, without wheel slip.
+Earlier [archived studies](../docs/reduced-order-dynamics.md) can have a
+simplified body and axle reconstruction. When wheel angles are missing,
+the display estimates spin using distance traveled and pure rolling.
+
 Contact trails show all four wheels. Force arrows use saved Fx and Fy. Load
-footprints use Fz, which is available in new runs. Wishbones and steering use archived hardpoints and KinPy reconstruction from
+footprints use Fz, which is available in new runs. Wishbones and steering use archived hardpoints and shared hardpoint reconstruction from
 corner travel and rack input. Chassis lines connect the inboard mounts. Actuation
 linkages are omitted in reduced replay. MBD replay uses captured linkage positions.
 
@@ -94,7 +94,7 @@ pair. Missing signal names are reported when a template is loaded.
 | `capture.py` | Run an evaluation with geometry capture and convert its output |
 | `native_four_post.py` | Capture an archived native Four Post run with its original binaries and calibration |
 | `demo.py` | Generate the synthetic scene |
-| `dynpy.py` | Build reduced replay geometry from archived response signals |
+| `archived_response.py` | Build reduced replay geometry from archived response signals |
 | `visual_templates/` | Older templates |
 | `results/` | Generated scenes, excluded from Git |
 | `../app/visual.py` | Resolve scenes into a JSON header and float32 buffer |
@@ -163,8 +163,7 @@ camera:
 
 Point coordinates are in the world frame, in metres, matching BobSim's axis
 conventions ([`docs/conventions.md`](../docs/conventions.md)). Spin markers use
-saved wheel-angle signals when available. Reduced 3/6 DOF replay derives them
-from distance traveled.
+saved wheel-angle signals when available. Earlier archives can use the rolling estimate described above.
 
 `input_stride` is applied once, to every signal including `time`, so geometry,
 plots and the timeline stay on one index.

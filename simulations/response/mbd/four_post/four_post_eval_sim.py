@@ -743,6 +743,12 @@ def _quarter_car_frequencies(
     return sprung_hz, unsprung_hz
 
 
+AXLE_ACTUATION = {
+    "front": "pVehicle.chassis.frontAxle.actuation",
+    "rear": "pVehicle.chassis.rearAxle.actuation",
+}
+
+
 class FourPostEvalSim:
     def __init__(self, config: dict[str, Any]):
         self.config = {
@@ -776,26 +782,14 @@ class FourPostEvalSim:
         front_stabar_rate = float(setup["front_stabar_rate"])
         rear_stabar_rate = float(setup["rear_stabar_rate"])
 
-        overrides: dict[str, float] = {
-            "pVehicle.chassis.frontAxle.actuation.springFreeLength": float(setup["front_spring_free_length"]),
-            "pVehicle.chassis.rearAxle.actuation.springFreeLength": float(setup["rear_spring_free_length"]),
-        }
-        # The rig binds p{Fr,Rr}Stabar, not pVehicle.chassis.*.stabilizer. Its templates zero the bars for pure K&C.
-        for tag, axle_name, bar_rate in (("Fr", "front", front_stabar_rate), ("Rr", "rear", rear_stabar_rate)):
-            if _side_has_stabar(setup[f"{axle_name}_side"]):
-                overrides[f"p{tag}Stabar.barRate"] = bar_rate
-        overrides.update(
-            _indexed_table_overrides(
-                "pVehicle.chassis.frontAxle.actuation.springTable",
-                front_spring_table,
-            )
-        )
-        overrides.update(
-            _indexed_table_overrides(
-                "pVehicle.chassis.rearAxle.actuation.springTable",
-                rear_spring_table,
-            )
-        )
+        overrides: dict[str, float] = {}
+        for axle, prefix in AXLE_ACTUATION.items():
+            overrides[f"{prefix}.springFreeLength"] = float(setup[f"{axle}_spring_free_length"])
+            table = front_spring_table if axle == "front" else rear_spring_table
+            overrides.update(_indexed_table_overrides(f"{prefix}.springTable", table))
+            if _side_has_stabar(setup[f"{axle}_side"]):
+                bar = "pFrStabar" if axle == "front" else "pRrStabar"
+                overrides[f"{bar}.barRate"] = front_stabar_rate if axle == "front" else rear_stabar_rate
         return overrides
 
     def build_setup(

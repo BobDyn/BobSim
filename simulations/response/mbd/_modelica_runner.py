@@ -184,6 +184,27 @@ def _json_ready(value: Any) -> Any:
     return str(value)
 
 
+def _native_damper_curves(plan: OverridePlan) -> dict[str, Any] | None:
+    """Recover active rows from this case, including values already in the binary."""
+    values = {**plan.already_compiled, **plan.written}
+    if values.get("useRuntimeDamperTables") == "true" or values.get("useCornerDamperTables") == "true":
+        return None
+    curves = {}
+    for axle in ("front", "rear"):
+        prefix = f"pVehicle.chassis.{axle}Axle.actuation.damper"
+        count = int(values.get(prefix + "Points", "0"))
+        if not 2 <= count <= 64:
+            continue
+        try:
+            table = [[float(values[f"{prefix}Table[{row},{column}]"]) for column in (1, 2)]
+                     for row in range(1, count + 1)]
+        except KeyError:
+            # A partial manual override cannot establish the rest of the curve.
+            continue
+        curves[axle] = {"source": "native calibration", "table": table}
+    return curves or None
+
+
 class ModelicaRunner:
     def __init__(self, build_dir, exec_name, simulation):
         # BOBSIM_OUT moves the default simulations/mbd/BuildBobLib builds out of the checkout.
@@ -527,7 +548,6 @@ class ModelicaRunner:
         manifest_file = run_dir / "manifest.json"
 
         overrides = dict(case)
-        damper_provenance = None
         if self._uses_runtime_damper_tables():
             defaults = self.init_variables()
             if not {"useRuntimeDamperTables", "damperTableFile"} <= defaults.keys():
@@ -541,12 +561,14 @@ class ModelicaRunner:
                 if "useCornerDamperTables" not in defaults:
                     raise RuntimeError("This executable predates corner damper tables. Rebuild VehicleSim.")
                 overrides["useCornerDamperTables"] = True
+            overrides.update(useRuntimeDamperTables=True, damperTableFile=table_file.as_posix())
+            plan = self._plan_case(overrides, self.init_variables())
+        else:
+            damper_provenance = _native_damper_curves(plan)
+        if damper_provenance:
             (run_dir / "damper_curves.json").write_text(
                 json.dumps(damper_provenance, indent=2) + "\n", encoding="utf-8"
             )
-            overrides.update(useRuntimeDamperTables=True, damperTableFile=table_file.as_posix())
-        if self._uses_runtime_damper_tables():
-            plan = self._plan_case(overrides, self.init_variables())
         override_sha256 = self._write_override_file(override_file, plan)
         cmd = self._build_command(
             override_file=override_file,

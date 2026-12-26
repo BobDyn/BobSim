@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import os
 from pathlib import Path
 
 import numpy as np
@@ -8,10 +9,9 @@ import pytest
 import yaml
 
 from simulations.response.mbd.four_post import four_post_eval_sim as four_post_eval
-from engines.kinpy import (
+from tests.reference_hardpoints import (
     KINEMATIC_CURVE_META,
-    CornerKinematics,
-    create_kinematics,
+    HardpointSweep,
     kinematic_curves_payload,
 )
 
@@ -21,46 +21,8 @@ INCH_TO_M = 0.0254
 
 
 def test_kinematics_model_lives_in_shared_suspension_package() -> None:
-    assert CornerKinematics.__module__ == "engines.kinpy.kinematics"
-    assert kinematic_curves_payload.__module__ == "engines.kinpy.kinematics"
-
-
-def test_precomputed_vehicle_kinematics_matches_in_loop_nonlinear_solution() -> None:
-    vehicle = yaml.safe_load((ROOT / "vehicle.yml").read_text(encoding="utf-8"))
-    lookup = create_kinematics(vehicle, sample_count=17)
-    nonlinear = create_kinematics(vehicle, mode="nonlinear")
-    jounce = np.array([-0.021, -0.007, 0.014, 0.031])
-
-    interpolated = lookup.at(jounce)
-    exact = nonlinear.at(jounce)
-
-    np.testing.assert_array_equal(interpolated.jounce_m, jounce)
-    np.testing.assert_array_equal(exact.jounce_m, jounce)
-    np.testing.assert_allclose(
-        interpolated.contact_patch_offsets_m,
-        exact.contact_patch_offsets_m,
-        atol=25e-6,
-    )
-    np.testing.assert_allclose(interpolated.camber_rad, exact.camber_rad, atol=3e-5)
-    np.testing.assert_allclose(interpolated.toe_rad, exact.toe_rad, atol=2e-5)
-    np.testing.assert_allclose(
-        interpolated.instant_links.coefficient_matrix,
-        exact.instant_links.coefficient_matrix,
-        atol=6e-5,
-    )
-
-
-def test_vehicle_kinematic_state_mirrors_right_corner_geometry() -> None:
-    vehicle = yaml.safe_load((ROOT / "vehicle.yml").read_text(encoding="utf-8"))
-    state = create_kinematics(vehicle, sample_count=17).at(np.array([0.02, 0.02, -0.015, -0.015]))
-
-    np.testing.assert_allclose(
-        state.contact_patch_offsets_m[0, [0, 2]],
-        state.contact_patch_offsets_m[1, [0, 2]],
-    )
-    assert state.contact_patch_offsets_m[0, 1] == pytest.approx(-state.contact_patch_offsets_m[1, 1])
-    assert state.toe_rad[0] == pytest.approx(-state.toe_rad[1])
-    assert state.camber_rad[2] == pytest.approx(-state.camber_rad[3])
+    assert HardpointSweep.__module__ == "tests.reference_hardpoints"
+    assert kinematic_curves_payload.__module__ == "tests.reference_hardpoints"
 
 
 def _direct_quarter_car_vehicle() -> dict[str, object]:
@@ -229,8 +191,8 @@ def _four_post_result_from_kinematics(
     heave_by_pose = np.asarray(heave_sweep_m[::-1], dtype=float)
     roll_by_pose_rad = np.radians(np.asarray(roll_sweep_deg[::-1], dtype=float))
     solvers = {
-        "front": CornerKinematics.from_vehicle(vehicle, "front"),
-        "rear": CornerKinematics.from_vehicle(vehicle, "rear"),
+        "front": HardpointSweep.from_vehicle(vehicle, "front"),
+        "rear": HardpointSweep.from_vehicle(vehicle, "rear"),
     }
     prefixes = {"front": "frKnC", "rear": "rrKnC"}
     guesses = {axle: np.zeros(3) for axle in solvers}
@@ -376,7 +338,7 @@ def test_corner_kinematics_matches_simulation_toolkit_direct_quarter_car(
     rack_m: float,
     expected: dict[str, list[float]],
 ) -> None:
-    solver = CornerKinematics.from_vehicle(_direct_quarter_car_vehicle(), "front")
+    solver = HardpointSweep.from_vehicle(_direct_quarter_car_vehicle(), "front")
 
     solution, point_set, residual_norm = solver.solve_jounce(
         jounce_m,
@@ -425,7 +387,7 @@ def test_static_outputs_match_simulation_toolkit_unit_vehicle(
     axle: str,
     expected: dict[str, float],
 ) -> None:
-    solver = CornerKinematics.from_vehicle(_simulation_toolkit_unit_test_vehicle(), axle)
+    solver = HardpointSweep.from_vehicle(_simulation_toolkit_unit_test_vehicle(), axle)
     values = solver.curve_values(solver.initial_point_set(), np.zeros(3), 0.0)
 
     assert values["camber_deg"] == pytest.approx(expected["camber_deg"], abs=0.01)
@@ -502,7 +464,7 @@ def test_bump_outputs_match_simulation_toolkit_unit_vehicle(
     vehicle = _simulation_toolkit_unit_test_vehicle()
 
     for axle in ("front", "rear"):
-        solver = CornerKinematics.from_vehicle(vehicle, axle)
+        solver = HardpointSweep.from_vehicle(vehicle, axle)
         solution, point_set, residual_norm = solver.solve_jounce(jounce_in * INCH_TO_M, np.zeros(3))
         values = solver.curve_values(point_set, solution, residual_norm)
 
@@ -614,7 +576,7 @@ def test_four_post_kinematic_curves_match_unit_validated_frontend_calcs(
     np.testing.assert_allclose(series["roll"], np.radians(roll_sweep_deg))
 
     expected_sweeps = {
-        axle: CornerKinematics.from_vehicle(vehicle, axle).solve_sweep(
+        axle: HardpointSweep.from_vehicle(vehicle, axle).solve_sweep(
             tuple(float(value) for value in heave_sweep),
             tuple(float(value) for value in roll_sweep_deg),
         )
@@ -964,7 +926,11 @@ def test_four_post_lltd_uses_spring_roll_stiffness_when_arb_is_absent(
 
 
 def test_kinematic_heave_gains_match_four_post_eval_metrics() -> None:
-    metrics_path = ROOT / "simulations/mbd/results/four_post_eval_report_metrics.csv"
+    name = "four_post_eval_report_metrics.csv"
+    results_dir = os.environ.get("BOBSIM_REGRESSION_RESULTS_DIR")
+    metrics_path = ROOT / (results_dir or "simulations/mbd/generated_results") / name
+    if not results_dir and not metrics_path.is_file():
+        metrics_path = ROOT / "simulations/mbd/results" / name
     if not metrics_path.is_file():
         pytest.skip("FourPostEval metrics artifact is not available")
 
@@ -1021,8 +987,8 @@ def test_four_post_anti_dive_sign_is_independent_of_pulse_direction(
         np.linspace(-0.03, 0.03, four_post_eval.FOUR_POST_HEAVE_POSE_COUNT),
         np.linspace(-0.75, 0.75, four_post_eval.FOUR_POST_ROLL_POSE_COUNT),
     )
-    front = CornerKinematics.from_vehicle(vehicle, "front").wheel_center_initial
-    rear = CornerKinematics.from_vehicle(vehicle, "rear").wheel_center_initial
+    front = HardpointSweep.from_vehicle(vehicle, "front").wheel_center_initial
+    rear = HardpointSweep.from_vehicle(vehicle, "rear").wheel_center_initial
     wheelbase = abs(front[0] - rear[0])
     # An upward response to negative braking Fx is dive-resisting geometry.
     coefficient = -(expected_anti_pct / 100.0) * 0.35 / wheelbase
@@ -1044,7 +1010,7 @@ def test_four_post_anti_dive_sign_is_independent_of_pulse_direction(
 @pytest.mark.parametrize("axle", ("front", "rear"))
 def test_kinpy_continuation_crosses_nominal_pose(axle: str) -> None:
     vehicle = yaml.safe_load((ROOT / "vehicle.yml").read_text())
-    corner = CornerKinematics.from_vehicle(vehicle, axle)
+    corner = HardpointSweep.from_vehicle(vehicle, axle)
     guess = np.zeros(3)
     for jounce in (-0.0025, 0.0, 0.0025):
         guess, points, residual = corner.solve_jounce(jounce, guess)
@@ -1053,7 +1019,7 @@ def test_kinpy_continuation_crosses_nominal_pose(axle: str) -> None:
 
 
 def test_corner_snapshots_are_independent_of_later_solves() -> None:
-    corner = CornerKinematics.from_vehicle(_direct_quarter_car_vehicle(), "front")
+    corner = HardpointSweep.from_vehicle(_direct_quarter_car_vehicle(), "front")
     _, first, _ = corner.solve_jounce(0.25, np.zeros(3))
     saved = {name: values.copy() for name, values in vars(first).items()}
     corner.solve_jounce(-0.3, np.zeros(3), rack_displacement_m=0.15)
@@ -1065,7 +1031,7 @@ def test_corner_snapshots_are_independent_of_later_solves() -> None:
 
 
 def test_geometry_only_corner_rejects_unreachable_pose() -> None:
-    corner = CornerKinematics.from_vehicle(_direct_quarter_car_vehicle(), "front")
+    corner = HardpointSweep.from_vehicle(_direct_quarter_car_vehicle(), "front")
     with pytest.raises(ValueError, match="constraint residual"):
         corner.solve_jounce(100.0, np.zeros(3))
     _, points, residual = corner.solve_jounce(0.25, np.zeros(3))
@@ -1074,7 +1040,7 @@ def test_geometry_only_corner_rejects_unreachable_pose() -> None:
 
 
 def test_custom_jounce_sweep_includes_zero() -> None:
-    from engines.kinpy.kinematics import _clean_sweep
+    from tests.reference_hardpoints import _clean_sweep
 
     assert _clean_sweep([-0.02, 0.01]) == (-0.02, 0.0, 0.01)
     assert _clean_sweep([0.01, 0.02]) == (0.01, 0.02)
@@ -1378,8 +1344,8 @@ def test_four_post_reports_anti_on_both_force_paths(tmp_path: Path, monkeypatch:
     _add_trailing_arm_path_signals(result, {"frAxleDW": (-0.5, 0.40), "rrAxleDW": (0.5, 0.40)}, 0.25)
     summary, _series = sim.summarize(result)
 
-    front = CornerKinematics.from_vehicle(vehicle, "front").wheel_center_initial
-    rear = CornerKinematics.from_vehicle(vehicle, "rear").wheel_center_initial
+    front = HardpointSweep.from_vehicle(vehicle, "front").wheel_center_initial
+    rear = HardpointSweep.from_vehicle(vehicle, "rear").wheel_center_initial
     ref_long = 0.35 / abs(front[0] - rear[0])
     expected = {
         ("front", "contact_patch"): -0.8,

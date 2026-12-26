@@ -131,8 +131,9 @@ drawSuspensionPreview({}, 800, 600, data);
 state.suspensionAxle = 'front';
 state.suspensionComponent = 'spring';
 drawSuspensionPreview({}, 800, 600, data);
-assert.deepEqual(headings, ['Front damper (shared fallback)', 'Rear damper', 'Front spring']);
-assert.deepEqual(charts.slice(0, 2), headings.slice(0, 2).map(title => ({title, table: shared})));
+assert.deepEqual(headings, [], 'the plot title should appear only once');
+assert.deepEqual(charts.map(c => c.title), ['Front damper (shared fallback)', 'Rear damper', 'Front spring']);
+assert.deepEqual(charts.slice(0, 2).map(c => c.table), [shared, shared]);
 '''
     result = subprocess.run([node, "-"], input=script, encoding="utf-8", capture_output=True)
     assert result.returncode == 0, result.stderr

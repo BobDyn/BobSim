@@ -584,11 +584,15 @@ through its own denser isoline.
 
 ## Envelope sensitivities
 
-`optimization/envelope/` is the same idea against GGV/YMD envelope outputs
-rather than StandardSim studies, driven by `optimization/envelope/config.yml`:
+`make opt-envelope RUN=` evaluates [one vehicle parameter at a time](../optimization/envelope/config.yml)
+using the same compiled Lite studies as GGV and YMD. The default grid samples eight
+acceleration directions and a yaw moment map at 15 m/s. Each distinct calibration
+needs comparison data against Full MBD. The first run can involve several model builds.
 
-```bash
-make opt-envelope
-```
+The inputs are numeric fields in the vehicle record. A repeated calibration or
+a change that leaves the exported inputs unchanged stops the sweep before solving.
+The v2 configuration replaces the former analytical scale factors with vehicle fields.
 
-It has no reverse-lookup equivalent today.
+Each variant retains its vehicle file, GGV and YMD tables and run identifiers
+under `optimization/Build/EnvelopeSens/envelope_sensitivities`. The CSV and PDF
+in `optimization/results` compare the sampled acceleration and yaw moment extrema.

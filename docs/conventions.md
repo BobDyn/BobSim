@@ -15,7 +15,7 @@ Reference for the `boblib.vehicle.v1` schema (`vehicle.yml`). Everything here wa
 
 ## Sign conventions
 
-- **Camber**: inward tilt is negative (`engines/kinpy/kinematics.py`)
+- **Camber**: inward tilt is negative (`simulations/response/native/knc.py`)
 - **Toe**: `atan2(forward_y, forward_x)`. Toe-in on +Y (left) is positive.
 - **Roll**: sampled in radians from Modelica; four-post report scales to degrees by 57.2958.
 - **Heave**: negated from raw signal, so positive heave = chassis moves *up* relative to contacts.
@@ -100,12 +100,9 @@ After one initial build with runtime-table support, changing supported damper
 settings reuses the same executable. No record write, submodule commit, or
 rebuild is needed for a damper-only change. Changes apply to the next study;
 a launched batch of cases keeps its settings snapshot.
-When only the damper curves differ, the status check keeps the runtime build
-usable and warns that its embedded fallback tables are older. The CLI prints
-the warning; the app marks the MBD Vehicle Definition status amber and explains
-the difference in its tooltip. Runs without runtime loading use the embedded curves.
-FourPostSim retains the quasi-static rig on main: damping is disabled and no
-runtime damper file is loaded. Use VehicleSim's transient study to check damping.
+Runs without runtime loading use the embedded curves.
+Four Post uses quasi-static rigs with damping disabled. Steering maneuvers
+exercise the dampers under transient loading.
 Transient damper plots use the captured curves returned with the results, including
 after temporary run-file cleanup. They do not reread the current vehicle settings.
 Results without captured curves omit the reference overlay and issue a warning;
@@ -122,25 +119,11 @@ conflicting per-case overrides fail before dispatch. Set
 The resolved JSON records dataset SHA-256, settings, contributing curves,
 interpolation weights, and limitations. Result archives include
 `damper_curves.json`; packaged builds include only the runtime TTX25 dataset JSON.
-The existing full-stack `make sync-vehicle-write` and app **Write to MBD** actions
-rewrite other Modelica files, so do not use them for a damper-only settings change.
-For a standalone BobLib fallback, use the normal record generator with an explicitly
-selected vehicle and initialization; the obsolete flat-record patch command has been removed.
-
-Curve generation works with the existing BobLib tabular component. The additional
-table validation and diagnostic outputs require the updated BobLib checkout.
-The sibling `BobLib` repository and BobSim's `engines/boblib` submodule
-are separate checkouts: editing one does not update the other. Publish the BobLib
-changes separately, advance BobSim's submodule to that commit, and build once.
-Commit that submodule pointer with the BobSim
-changes so other users receive the same implementation.
-
-Reduced-order 6/10/14DOF models now evaluate the full table. Their existing static
-motion ratio is wheel travel / shock travel: shaft speed = wheel jounce speed / MR,
-and wheel damping force = shaft force / MR. If FourPost metrics are absent, the
-existing MR=1 fallback remains; accurate wheel damping requires valid motion
-ratios. The scalar damping parameter remains an endpoint-equivalent diagnostic.
-3DOF has no suspension dynamics. Modal review values are local linearizations.
+The damper settings travel with the native study calibration. The standalone
+`make sync-vehicle-write` target regenerates vehicle records and is separate
+from damper adjustments in Setup. BobSim builds against the BobLib revision
+in `engines/boblib`. Changes to a sibling checkout take effect in BobSim
+after updating that submodule.
 
 #### Fidelity and diagnostics
 
@@ -156,11 +139,10 @@ uses interpolation from the origin to 20 mm/s. Hysteresis, friction, gas preload
 temperature and acceleration effects are not independently identified. Interpolation
 between adjuster settings is a modeling assumption, not an extra measurement.
 
-Maximum digitized shaft speed is 0.25 m/s. Both engines extrapolate using the last
-two points. Updated BobLib exposes `TabularDamper.extrapolating` and
-`dissipatedPower`; reduced transients expose `damperCompressionVelFL` and
-`damperExtrapolatedFL` (and FR/RL/RR equivalents). The extrapolation channels describe
-saved samples; they are not a bound on intermediate solver evaluations.
+The last measured shaft speed is 0.25 m/s. The tabular damper extrapolates
+using the final two points. BobLib exposes `TabularDamper.extrapolating` and
+`dissipatedPower`. Recorded flags describe the saved samples. The integrator
+can evaluate the damper at additional speeds between samples.
 
 The source digest, raw pixel samples and processed data live in
 `common/damper_data`. Reproduce the extraction with a Python environment containing
@@ -240,10 +222,9 @@ first and second gear was already engaged. Clutch slip and torque interruption f
 
 VehicleSim uses the scheduled ratio in the transmission and VCU. A custom
 schedule requires a vehicle-specific build and `modelica_initialization: legacy`
-for a settling start with the supplied fixed-gear vehicle. The reusable native
-binary supports a fixed reduction. GGV and the reduced acceleration limits
-use the strongest available gear below the motor speed limit at each speed.
-Their force envelope omits shift timing and hysteresis.
+for a settling start with the supplied fixed-gear vehicle. The reusable native binary and the packaged Lite vehicle use a fixed
+reduction. The Practice EV GGV therefore describes a single transmission
+ratio. A scheduled shift requires a vehicle model with that transmission.
 
 ## Vehicle response measurements
 

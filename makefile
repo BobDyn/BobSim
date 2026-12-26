@@ -2,8 +2,8 @@ PYTHON ?= python
 RUFF_CACHE_DIR ?= /tmp/bobsim-ruff-cache
 MYPY_CACHE_DIR ?= /tmp/bobsim-mypy-cache
 
-QUALITY_DIRS := common engines/kinpy engines/dynpy visualization simulations optimization app tests
-TYPECHECK_DIRS := common engines/kinpy engines/dynpy visualization simulations optimization app tests
+QUALITY_DIRS := common visualization simulations optimization app tests
+TYPECHECK_DIRS := common visualization simulations optimization app tests
 BOBLIB_PATH := engines/boblib
 BOBLIB_PACKAGE_PATH := $(BOBLIB_PATH)/BobLib
 VEHICLE_SIM_CLASS := BobLib.Experiments.Standards.VehicleSim
@@ -36,14 +36,21 @@ SEARCH_TOP ?= 1
 TARGETS ?=
 KNOBS ?=
 STUDY ?=
-REDUCED_DOF ?= 6
-REDUCED_KINEMATICS ?= lookup
-REDUCED_BOBLIB_CSV ?=
-REDUCED_MBD_DIR ?=
-REDUCED_SUSPENSION_METRICS ?= $(GENERATED_ROOT)/generated_results/four_post_eval_report_metrics.csv
-LAP_CONFIG ?= simulations/lap/lap_time_eval_config.yml
-LAP_SCENARIO ?= both
-LAP_DOF ?=
+LITE_BASE ?= $(if $(BOBSIM_OUT),$(BOBSIM_OUT)/driving,Build/driving)
+LITE_TARGETS := envelope-ggv envelope-ymd envelope-all lap-eval lap-eval-qss lap-eval-transient
+LITE_LOW_SPEED ?= 1
+LAP_SCENARIO ?= qss
+ifneq ($(filter $(LITE_TARGETS),$(MAKECMDGOALS)),)
+FMU ?= setup
+export FMU
+ifeq ($(strip $(FMU)),)
+$(error FMU= requested a retired workflow. Use FMU=setup or an explicit LiteDirect archive)
+endif
+ifneq ($(strip $(LAP_DOF) $(LAP_CONFIG) $(REDUCED_DOF)),)
+$(error Legacy settings require legacy-python-2026.12.20. Use TRACK and NATIVE_WIDTH for QSS)
+endif
+endif
+DRIVER_YEAR ?= 2019
 
 # DOE overrides. Empty means use configs/vehicle_architecture.yaml.
 # DOE_SCOPE is setup or architecture. Empty means all.
@@ -112,14 +119,15 @@ else
 COMPOSE ?= $(shell if docker compose version >/dev/null 2>&1; then printf "docker compose"; elif command -v docker-compose >/dev/null 2>&1; then printf "docker-compose"; else printf "docker compose"; fi)
 endif
 COMPOSE_FILE ?= common/deploy/docker/compose.yml
+# Defer the Compose probe until a Docker target needs it. Host studies use RUN=.
 COMPOSE_RUN = $(COMPOSE) -f $(COMPOSE_FILE) -p bobsim
-RUN := $(COMPOSE_RUN) run --rm -T $(if $(BOBSIM_VEHICLE),-e BOBSIM_VEHICLE=$(BOBSIM_VEHICLE) )$(if $(BOBSIM_OUT),-e BOBSIM_OUT=$(BOBSIM_OUT) )bobsim
-DOCKER_BUILD_CMD := $(COMPOSE_RUN) build
-DOCKER_REBUILD_CMD := $(COMPOSE_RUN) build --no-cache
-SHELL_BOBSIM_CMD := $(COMPOSE_RUN) run --rm bobsim bash
-SHELL_STANDARD_CMD := $(COMPOSE_RUN) run --rm standard bash
-SHELL_ENVELOPE_CMD := $(COMPOSE_RUN) run --rm envelope bash
-SHELL_OPT_CMD := $(COMPOSE_RUN) run --rm opt bash
+RUN = $(COMPOSE_RUN) run --rm -T $(if $(BOBSIM_VEHICLE),-e BOBSIM_VEHICLE=$(BOBSIM_VEHICLE) )$(if $(BOBSIM_OUT),-e BOBSIM_OUT=$(BOBSIM_OUT) )bobsim
+DOCKER_BUILD_CMD = $(COMPOSE_RUN) build
+DOCKER_REBUILD_CMD = $(COMPOSE_RUN) build --no-cache
+SHELL_BOBSIM_CMD = $(COMPOSE_RUN) run --rm bobsim bash
+SHELL_STANDARD_CMD = $(COMPOSE_RUN) run --rm standard bash
+SHELL_ENVELOPE_CMD = $(COMPOSE_RUN) run --rm envelope bash
+SHELL_OPT_CMD = $(COMPOSE_RUN) run --rm opt bash
 endif
 
 # The app needs a network to publish its port, so it uses the app service, not
@@ -142,7 +150,7 @@ in_workspace = $(if $(filter /%,$(1)),$(1),$(WORKSPACE)/$(1))
 	standard-eval-ramp-steer standard-eval-steady-state standard-eval-transient standard-eval-four-post standard-eval-all reduced-eval reduced-fidelity-suite reduced-suspension-correlation reduced-kinematics-benchmark \
 	lap-eval lap-eval-qss lap-eval-transient lap-eval-all-dof \
 	lap-validation-visuals \
-	envelope-ggv envelope-ymd envelope-all \
+	envelope-ggv envelope-ymd envelope-all native-ggv native-ymd native-lap \
 	opt-standard opt-standard-setup opt-standard-architecture \
 	opt-envelope opt-refined opt-search opt-solve opt-trade opt-doe-smoke \
 	clean
@@ -153,8 +161,8 @@ help:
 else
 help:
 	@printf '%s\n' \
-	  'Engines: KinPy geometry (Python), DynPy 3/6/10/14 DOF (Python), BobLib MBD (OpenModelica).' \
-	  'Fidelity: REDUCED_DOF for transients, generation.model_dof for envelopes, LAP_DOF for laps.' \
+	  'Vehicle models: BobLib Full MBD and Lite.' \
+	  'Full MBD supplies native response studies. Lite supplies operating points and driver-controlled laps.' \
 		'BobSim targets:' \
 		'' \
 		'  binaries-plan             List native and DAE build configurations' \
@@ -198,6 +206,8 @@ help:
 		'  shell-envelope            Open an EnvelopeSim shell' \
 		'  shell-opt                 Open an OptSim shell' \
 		'' \
+		'  example                   Package the practice EV and linked Michigan desktop studies' \
+		'  build-lite-setup          Package vehicle.yml using the trusted LITE_BASE driver build' \
 		'  build-lite                Build a BobDIL driver FMU on the Linux host (LITE_CONFIG, LITE_LOW_SPEED=1)' \
 		'  sync-vehicle              Report whether the BobLib records match vehicle.yml' \
 		'  sync-vehicle-write        Regenerate those records from vehicle.yml' \
@@ -217,20 +227,16 @@ help:
 		'  standard-eval-four-post    Run FourPostEval' \
 		'  standard-eval-all          Run all standard evaluations' \
 		'    BOBSIM_VEHICLE=<car.yml> BOBSIM_OUT=<dir>  run your own car, results in <dir>' \
-		'  reduced-eval               Run N-DOF step steer; optionally compare BobLib CSV' \
-		'    REDUCED_DOF=3|6|10|14 REDUCED_KINEMATICS=lookup|nonlinear' \
-		'  reduced-fidelity-suite     Overlay 3/6/10/14DOF discriminating maneuvers' \
-		'    REDUCED_MBD_DIR=<directory containing one BobLib CSV per case>' \
-		'  reduced-suspension-correlation Compare instant links with BobLib FourPost metrics' \
-		'  reduced-kinematics-benchmark Compare lookup grids with in-loop nonlinear kinematics' \
-		'  lap-eval                   Run QSS optimization and forward-transient lap' \
+		'  lap-eval                   Run Lite QSS (LAP_SCENARIO=qss|transient|both)' \
 		'  lap-eval-qss               Run QSS racing-line and speed optimization only' \
-		'  lap-eval-transient         Run transient lap against the optimized QSS reference' \
-		'  lap-eval-all-dof           Run QSS and transient laps for 3/6/10/14DOF' \
-		'  lap-validation-visuals     Validate all DOFs; write QSS/transient figures under temp/' \
-		'    LAP_CONFIG=<path> LAP_SCENARIO=qss|transient|both LAP_DOF=3|6|10|14' \
+		'  lap-eval-transient         Run the repeat-checked Michigan driver with Lite (DRIVER_YEAR=2019|2022)' \
 		'' \
-		'  envelope-ggv              Generate the GGV envelope' \
+		'  native-ggv                BobLib boundary map, four directions for a quick preview' \
+		'    AY_MAX=14.4 AY_POINTS=321 for fixed lateral sections in m/s^2 at selected speeds' \
+		'  native-ymd                BobLib restrained-yaw grid' \
+		'  native-lap                QSS lap from the native GGV map' \
+		'    DAE=reference or a compiled package, SPEEDS="6 10 13 14 30 35", DIRECTIONS=4, WORKERS=6' \
+		'  envelope-ggv              Generate GGV (FMU selects the compiled vehicle)' \
 		'  envelope-ymd              Generate the YMD envelope' \
 		'  envelope-all              Generate all envelope outputs' \
 		'' \
@@ -349,7 +355,7 @@ typecheck:
 		--ignore-missing-imports \
 		--no-strict-optional \
 		--cache-dir $(MYPY_CACHE_DIR) \
-		--exclude '(^|/)($(BOBLIB_PATH)|common/deploy/(build|dist))/'
+		--exclude '(^|/)(Build|$(BOBLIB_PATH)|common/deploy/(build|dist))/'
 
 test:
 	$(RUN) $(PYTHON) -m pytest -n auto tests
@@ -448,48 +454,52 @@ standard-eval-four-post: standard-build-four-post
 
 standard-eval-all: standard-eval-ramp-steer standard-eval-steady-state standard-eval-transient standard-eval-four-post
 
-reduced-eval:
-	$(RUN) $(PYTHON) -m simulations.response.reduced.reduced_order_eval_sim \
-		--dof $(REDUCED_DOF) \
-		--kinematics-mode $(REDUCED_KINEMATICS) \
-		$(if $(REDUCED_BOBLIB_CSV),--boblib-csv $(REDUCED_BOBLIB_CSV),)
-
-reduced-fidelity-suite:
-	$(RUN) $(PYTHON) -m simulations.response.reduced.fidelity_suite \
-		$(if $(REDUCED_MBD_DIR),--mbd-directory $(REDUCED_MBD_DIR),)
-
-reduced-suspension-correlation:
-	$(RUN) $(PYTHON) -m simulations.response.reduced.suspension_correlation \
-		--metrics $(REDUCED_SUSPENSION_METRICS)
-
-reduced-kinematics-benchmark:
-	$(RUN) $(PYTHON) -m simulations.response.reduced.kinematics_benchmark
+reduced-eval reduced-fidelity-suite reduced-suspension-correlation reduced-kinematics-benchmark lap-eval-all-dof lap-validation-visuals:
+	$(error $@ retired with DynPy. See legacy-python-2026.12.20 or use the BobLib study targets)
 
 lap-eval:
-	$(RUN) $(PYTHON) -m simulations.lap.lap_time_eval_sim \
-		--config $(LAP_CONFIG) --scenario $(LAP_SCENARIO) \
-		$(if $(LAP_DOF),--model-dof $(LAP_DOF),)
+	$(if $(filter-out qss transient both,$(LAP_SCENARIO)),$(error Use LAP_SCENARIO=qss, transient or both))
+	$(if $(filter qss both,$(LAP_SCENARIO)),$(MAKE) lap-eval-qss LAP_SCENARIO=qss)
+	$(if $(filter transient both,$(LAP_SCENARIO)),$(MAKE) lap-eval-transient LAP_SCENARIO=transient)
 
 lap-eval-qss:
-	$(MAKE) lap-eval LAP_SCENARIO=qss
+	$(if $(filter-out qss,$(LAP_SCENARIO)),$(error The compiled lap accepts LAP_SCENARIO=qss))
+	$(if $(filter command,$(origin LAP_CONFIG)),$(error Use TRACK and NATIVE_WIDTH for a compiled lap))
+	$(MAKE) native-lap
 
 lap-eval-transient:
-	$(MAKE) lap-eval LAP_SCENARIO=transient
-
-lap-eval-all-dof:
-	$(RUN) $(PYTHON) -m simulations.lap.lap_time_eval_sim \
-		--config $(LAP_CONFIG) --scenario $(LAP_SCENARIO) --all-dof
-
-lap-validation-visuals:
-	$(RUN) $(PYTHON) -m simulations.lap.validation_visuals
+	$(if $(filter command,$(origin LAP_CONFIG) $(origin TRACK)),$(error Use DRIVER_YEAR for the Michigan cone course))
+	$(RUN) $(PYTHON) -m simulations.lap.driver.compiled \
+		$(if $(filter setup,$(FMU)),--base "$(LITE_BASE)",--archive "$(FMU)") \
+		--out "$(LITE_CACHE)" --year "$(DRIVER_YEAR)"
 
 standard-regression-four-post: regression-baseline
 
-envelope-ggv:
-	$(RUN) $(PYTHON) -m simulations.envelope.ggv.ggv_generation
+# A compiled archive carries its own calibration and matched reference.
+DAE ?= reference
+LITE_CACHE ?= $(if $(NATIVE_OUT),$(NATIVE_OUT),$(if $(BOBSIM_OUT),$(BOBSIM_OUT)/,)simulations/envelope/Build/native)
+ifeq ($(FMU),setup)
+STUDY_ENGINE = app.lite_setup --base "$(LITE_BASE)" --cache "$(LITE_CACHE)" --study $(patsubst native-%,%,$@)
+else
+STUDY_ENGINE = simulations.envelope.native $(patsubst native-%,%,$@) "$(if $(FMU),$(FMU),$(DAE))"
+endif
+LITE_LAP_SPEEDS := 6 10 13 14 15 30 35
+SPEEDS ?= $(if $(filter native-ymd,$@),15,$(if $(and $(FMU),$(filter native-lap,$@)),$(LITE_LAP_SPEEDS),6 10 13 14 30 35))
+DIRECTIONS ?= $(if $(and $(FMU),$(filter native-lap,$@)),8,4)
+WORKERS ?= 6
+NATIVE_WIDTH ?= $(if $(FMU),,$(if $(filter reference,$(DAE)),1.42,))
+native-ggv native-ymd native-lap:
+	$(if $(and $(FMU),$(filter command,$(origin DAE))),$(error Select either FMU or DAE))
+	$(RUN) $(PYTHON) -m $(STUDY_ENGINE) $(if $(FMU_SOURCE),--fmu-source "$(FMU_SOURCE)") \
+		--speeds $(SPEEDS) --workers $(WORKERS) --directions $(DIRECTIONS) $(if $(VALIDATION),--validation $(VALIDATION)) \
+		$(if $(filter native-ggv,$@),$(if $(AY_MAX),--ay-max $(AY_MAX)) $(if $(AY_POINTS),--ay-points $(AY_POINTS))) $(if $(NATIVE_OUT),--out "$(NATIVE_OUT)") \
+		$(if $(filter native-lap,$@),$(if $(NATIVE_WIDTH),--width $(NATIVE_WIDTH)) $(if $(TRACK),--track "$(TRACK)")) \
+		$(if $(filter 1,$(ALLOW_INNER)),--allow-inner) $(if $(filter 1,$(REFRESH)),--refresh) $(if $(filter 1,$(WIDE_FRONT_FIT)),--wide-front-fit)
 
-envelope-ymd:
-	$(RUN) $(PYTHON) -m simulations.envelope.ymd.ymd_generation
+envelope-ggv: SPEEDS = 15
+envelope-ggv: AY_MAX ?= $(if $(filter command,$(origin DIRECTIONS)),,14.4)
+envelope-ggv: native-ggv
+envelope-ymd: native-ymd
 
 envelope-all: envelope-ggv envelope-ymd
 
@@ -567,9 +577,12 @@ CLEAN_SCRIPT = for p in $(GENERATED); do \
 clean:
 	@bash -c '$(CLEAN_SCRIPT)' 2>/dev/null || $(RUN) bash -c '$(CLEAN_SCRIPT)'
 
-.PHONY: build-lite
+.PHONY: build-lite build-lite-setup
+build-lite-setup:
+	$(PYTHON) -m app.lite_setup --base "$(LITE_BASE)" $(if $(LITE_OUTPUT_DIR),--output "$(LITE_OUTPUT_DIR)",--cache "$(LITE_CACHE)")
+
 build-lite:
-	$(PYTHON) -m common.lite_build $(if $(LITE_OUTPUT_DIR),--output "$(LITE_OUTPUT_DIR)") $(if $(LITE_CONFIG),--config "$(LITE_CONFIG)") $(if $(filter 1,$(LITE_LOW_SPEED)),--low-speed-relaxation)
+	$(PYTHON) -m common.lite_build --output "$(or $(LITE_OUTPUT_DIR),$(LITE_BASE))" $(if $(LITE_CONFIG),--config "$(LITE_CONFIG)") $(if $(filter 1,$(LITE_LOW_SPEED)),--low-speed-relaxation,--no-low-speed-relaxation)
 
 # Native catalog runs on the host: its compiler ABI and AWS credentials are used.
 BINARY_JOBS ?= 2
@@ -620,3 +633,9 @@ endif
 frontend-test: frontend/node_modules/.package-lock.json
 	npm --prefix frontend run build
 	npm --prefix frontend test -- --update-snapshots=none
+
+.PHONY: example
+EXAMPLE_OUTPUT ?= Build/distribution/BobSim-Linux-x86_64
+example: frontend-build
+	$(PYTHON) -c 'from common.deploy.deploy import build_pyinstaller; build_pyinstaller("onedir", False, False)'
+	$(PYTHON) -m app.example "$(EXAMPLE_OUTPUT)" --prepare --desktop common/deploy/dist/BobSim/onedir/BobSim/BobSim

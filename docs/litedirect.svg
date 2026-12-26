@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="316" viewBox="0 0 1060 316"
+     role="img" aria-labelledby="title description">
+  <title id="title">Two ways to evaluate a BobLib vehicle</title>
+  <desc id="description">BobLib builds LiteDirect.fmu from a Modelica vehicle and calibration. BobDIL uses FMI 2.0 Co-Simulation to advance vehicle motion. BobSim loads the BobLib equation bridge to solve for GGV and YMD operating points. A radial GGV supplies the quasi-steady lap.</desc>
+  <style>
+    text { font-family: "Liberation Sans", Arial, sans-serif; fill: #112b3e }
+    .heading { font-size: 22px; font-weight: bold }
+    .body { font-size: 18px; fill: #41596b }
+    .code { font-family: "Liberation Mono", monospace; font-size: 16px }
+    .label { font-size: 14px; letter-spacing: 1.2px; font-weight: bold }
+    .fmi { fill: #25589b }
+    .bob { fill: #006f66 }
+  </style>
+  <rect width="1060" height="316" rx="9" fill="#fff"/>
+  <g stroke="#b5c6d1" stroke-width="1.5" fill="#f6f9fb">
+    <rect x="18" y="99" width="210" height="118" rx="7"/>
+    <rect x="290" y="14" width="390" height="288" rx="8"/>
+    <path d="M290 66H680 M290 184H680"/>
+  </g>
+  <text x="38" y="134" class="heading">BobLib</text>
+  <text x="38" y="165" class="body">Modelica vehicle</text>
+  <text x="38" y="190" class="body">and calibration</text>
+  <path d="M228 158H279" stroke="#617989" stroke-width="2"/>
+  <path d="M279 152L290 158L279 164Z" fill="#617989"/>
+  <text x="312" y="48" class="heading">LiteDirect.fmu</text>
+  <text x="312" y="94" class="label fmi">FMI 2.0 CO-SIMULATION</text>
+  <text x="312" y="125" class="code">binaries/linux64/LiteDirect.so</text>
+  <text x="312" y="155" class="body">Advance the model by a time step</text>
+  <text x="312" y="212" class="label bob">BOBLIB EQUATION INTERFACE</text>
+  <text x="312" y="243" class="code">resources/bridge.so</text>
+  <text x="312" y="273" class="body">Evaluate residuals at a trial state</text>
+  <path d="M680 125H738" stroke="#25589b" stroke-width="2"/>
+  <path d="M738 119L749 125L738 131Z" class="fmi"/>
+  <path d="M680 243H738" stroke="#006f66" stroke-width="2"/>
+  <path d="M738 237L749 243L738 249Z" class="bob"/>
+  <text x="765" y="100" class="heading fmi">BobDIL</text>
+  <text x="765" y="130" class="body">Driver inputs over time</text>
+  <text x="765" y="155" class="body">Motion and steering feedback</text>
+  <text x="765" y="218" class="heading bob">BobSim</text>
+  <text x="765" y="248" class="body">Acceleration and yaw moment maps</text>
+  <text x="765" y="273" class="body">Radial GGV to quasi-steady lap</text>
+</svg>

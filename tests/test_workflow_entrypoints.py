@@ -14,9 +14,8 @@ from common.vehicle_io import repo_root
 def test_make_entrypoints_resolve_to_importable_modules() -> None:
     """Resolve the modules launched by make, including each replay maneuver."""
     targets = [
-        "standard-eval-all", "reduced-eval", "reduced-fidelity-suite",
-        "reduced-suspension-correlation", "reduced-kinematics-benchmark",
-        "envelope-all", "lap-eval", "lap-validation-visuals",
+        "standard-eval-all", "build-lite", "build-lite-setup",
+        "envelope-all", "lap-eval", "lap-eval-transient",
         "opt-standard", "opt-envelope", "opt-refined", "opt-search",
         "opt-solve", "opt-trade", "visual-capture",
     ]

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 import csv
+import math
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -15,6 +17,26 @@ from simulations.lap.core.track import RacingLine
 
 
 FloatArray = NDArray[np.float64]
+
+
+@dataclass(frozen=True, slots=True)
+class _Boundary:
+    """Finite knots for one speed, turn direction and pedal."""
+
+    ay: list[float]
+    ax: list[float]
+
+    def sample(self, target: float) -> float:
+        if not self.ay or target > self.ay[-1] + 1e-9:
+            return math.nan
+        right = bisect_right(self.ay, target)
+        if not right:
+            return self.ax[0]
+        left = right - 1
+        if right == len(self.ay) or target == self.ay[left]:
+            return self.ax[left]
+        slope = (self.ax[right] - self.ax[left]) / (self.ay[right] - self.ay[left])
+        return self.ax[left] + slope * (target - self.ay[left])
 
 
 @dataclass(frozen=True)
@@ -43,18 +65,28 @@ class GGVMap:
         return np.asarray([item.speed_mps for item in self.slices])
 
     @cached_property
-    def _branches(self) -> dict[float, tuple[tuple[FloatArray, FloatArray, FloatArray, FloatArray], ...]]:
+    def _branches(self) -> dict[tuple[float, str], list[_Boundary]]:
+        # Keep scalar queries in Python floats. The speed sweeps issue
+        # thousands of dependent queries where array setup dominates.
         branches = {}
         for direction in (-1., 1.):
-            rows = []
-            for original in self.slices:
-                item = _directional_slice(original, direction)
-                drive = np.isfinite(item.ay_mps2) & np.isfinite(item.ax_accel_mps2)
-                brake = np.isfinite(item.ay_mps2) & np.isfinite(item.ax_brake_mps2)
-                rows.append((item.ay_mps2[drive], item.ax_accel_mps2[drive],
-                             item.ay_mps2[brake], item.ax_brake_mps2[brake]))
-            branches[direction] = tuple(rows)
+            rows = [_directional_slice(item, direction) for item in self.slices]
+            for mode in ("drive", "brake"):
+                boundaries = []
+                for item in rows:
+                    ax = item.ax_accel_mps2 if mode == "drive" else item.ax_brake_mps2
+                    valid = np.isfinite(item.ay_mps2) & np.isfinite(ax)
+                    boundaries.append(_Boundary(item.ay_mps2[valid].tolist(), ax[valid].tolist()))
+                branches[direction, mode] = boundaries
         return branches
+
+    @cached_property
+    def _speed_knots(self) -> list[float]:
+        return self._speeds.tolist()
+
+    @cached_property
+    def _limit_knots(self) -> dict[float, list[float]]:
+        return {sign: limits.tolist() for sign, limits in self._lateral_limits.items()}
 
     @cached_property
     def _lateral_limits(self) -> dict[float, FloatArray]:
@@ -142,23 +174,31 @@ class GGVMap:
         of each speed slice's lateral limit. Infeasible queries return NaN.
         """
 
-        lateral = abs(lateral_acceleration_mps2)
+        speed = float(speed_mps)
+        lateral = abs(float(lateral_acceleration_mps2))
+        if math.isnan(speed) or not math.isfinite(lateral):
+            return math.nan
         direction = -1. if lateral_acceleration_mps2 < 0. else 1.
-        limit = self.lateral_limit(speed_mps, direction=direction)
-        if lateral > limit + 1e-9:
-            return float("nan")
-        fraction = lateral / limit if limit > 0.0 else 0.0
-        # Only the two neighboring speed slices contribute to interpolation.
-        upper = min(int(np.searchsorted(self._speeds, speed_mps, side="right")), len(self.slices) - 1)
+        speeds = self._speed_knots
+        limits = self._limit_knots[direction]
+        rows = self._branches[direction, mode]
+        upper = bisect_right(speeds, speed)
         lower = max(upper - 1, 0)
-        values = []
-        for index in (lower, upper):
-            row = self._branches[direction][index]
-            ay, boundary = row[:2] if mode == "drive" else row[2:]
-            target = fraction * self._lateral_limits[direction][index]
-            values.append(float(np.interp(target, ay, boundary))
-                          if ay.size and target <= ay[-1] + 1e-9 else float("nan"))
-        return float(np.interp(speed_mps, self._speeds[[lower, upper]], values))
+        # An exact knot must remain usable even if an adjacent slice is missing.
+        single = upper == 0 or upper == len(speeds) or speeds[lower] == speed
+        limit = limits[lower]
+        if not single:
+            span = speeds[upper] - speeds[lower]
+            offset = speed - speeds[lower]
+            limit += (limits[upper] - limit) / span * offset
+        if lateral > limit + 1e-9:
+            return math.nan
+        fraction = lateral / limit if limit > 0.0 else 0.0
+        left = rows[lower].sample(fraction * limits[lower])
+        if single:
+            return left
+        right = rows[upper].sample(fraction * limits[upper])
+        return left + (right - left) / span * offset
 
     def lateral_limit(self, speed_mps: float, *, direction: float = 1.) -> float:
         """Interpolate maximum sustainable absolute lateral acceleration."""
@@ -209,29 +249,33 @@ def solve_qss_lap(
     converged = False
     completed_sweeps = 0
     count = speed.size
+    velocity = speed.tolist()
+    signed_curvature = line.curvature_per_m.tolist()
+    length = line.segment_length_m.tolist()
     for sweep in range(1, max_sweeps + 1):
-        previous = speed.copy()
+        previous = velocity.copy()
         for index in range(count):
             next_index = (index + 1) % count
-            ay = speed[index] ** 2 * line.curvature_per_m[index]
-            ax = ggv.longitudinal_limit(speed[index], ay, "drive")
-            if np.isfinite(ax):
-                reachable = np.sqrt(max(speed[index] ** 2 + 2.0 * ax * line.segment_length_m[index], 0.0))
-                speed[next_index] = min(speed[next_index], reachable, speed_ceiling)
+            ay = velocity[index] ** 2 * signed_curvature[index]
+            ax = ggv.longitudinal_limit(velocity[index], ay, "drive")
+            if math.isfinite(ax):
+                reachable = math.sqrt(max(velocity[index] ** 2 + 2.0 * ax * length[index], 0.0))
+                velocity[next_index] = min(velocity[next_index], reachable, speed_ceiling)
         for index in range(count - 1, -1, -1):
             next_index = (index + 1) % count
-            ay_next = speed[next_index] ** 2 * line.curvature_per_m[next_index]
-            ax_brake = ggv.longitudinal_limit(speed[next_index], ay_next, "brake")
-            if np.isfinite(ax_brake):
-                reachable = np.sqrt(
-                    max(speed[next_index] ** 2 + 2.0 * max(-ax_brake, 0.0) * line.segment_length_m[index], 0.0)
+            ay_next = velocity[next_index] ** 2 * signed_curvature[next_index]
+            ax_brake = ggv.longitudinal_limit(velocity[next_index], ay_next, "brake")
+            if math.isfinite(ax_brake):
+                reachable = math.sqrt(
+                    max(velocity[next_index] ** 2 + 2.0 * max(-ax_brake, 0.0) * length[index], 0.0)
                 )
-                speed[index] = min(speed[index], reachable, speed_ceiling)
+                velocity[index] = min(velocity[index], reachable, speed_ceiling)
         completed_sweeps = sweep
-        if float(np.max(np.abs(speed - previous))) <= tolerance_mps:
+        if all(abs(v - old) <= tolerance_mps for v, old in zip(velocity, previous)):
             converged = True
             break
 
+    speed = np.asarray(velocity)
     next_speed = np.roll(speed, -1)
     ds = line.segment_length_m
     segment_time = 2.0 * ds / np.maximum(speed + next_speed, 1e-6)

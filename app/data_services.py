@@ -27,6 +27,7 @@ from common import differentials
 from common import config_io
 from common.damper_curves import resolve_damper_curve, vehicle_damper_provenance
 from common.vehicle_io import load_yaml, parse_tir, tire_template_name
+from simulations.envelope import compiled_case
 from app import registry as app_registry
 from common import storage as app_storage
 from app import tire_eval as tire_eval_core
@@ -245,7 +246,8 @@ def result_source_payload(raw_path: str) -> dict[str, Any]:
     if not _is_result_source_path(path):
         raise ValueError("Result source must be a CSV file under a results directory")
     source = _csv_source_summary(path)
-    if {"speed_mps", "beta_deg", "hwa_deg", "ay_g", "mz_nm", "converged"} <= set(source["columns"]):
+    if ({"speed_mps", "beta_deg", "hwa_deg", "ay_g", "mz_nm", "converged"} <= set(source["columns"])
+            or {"speed", "beta_deg", "steering_deg", "ay", "yaw_moment_Nm", "residual_max"} <= set(source["columns"])):
         from app.ymd_view import speed_slices
         source["ymd"] = speed_slices(path)
     return source
@@ -800,6 +802,12 @@ def _config_fields(spec: ConfigSpec, data: Any) -> list[dict[str, Any]]:
     if spec.id == "vehicle":
         return _vehicle_config_fields(data)
 
+    if spec.id in {"ggv", "ymd"} and data.get("engine") == compiled_case.ENGINE:
+        parameters = [FieldSpec(("generation", "speeds_mps"), "Speeds", "list", "Simulation", "m/s")]
+        if spec.id == "ggv":
+            parameters.append(FieldSpec(("generation", "directions"), "Directions", "integer", "Simulation",
+                                        help_text="Uniform directions per speed in multiples of four."))
+        return [_field_payload(field, data) for field in parameters]
     fields: list[FieldSpec] = []
     for field in spec.fields:
         try:
@@ -964,6 +972,10 @@ def config_summary(spec: ConfigSpec) -> dict[str, Any]:
 def config_payload(config_id: str) -> dict[str, Any]:
     spec = _config_spec(config_id)
     path, raw, data = _load_yaml_config(spec)
+    return _config_view(spec, path, raw, data)
+
+
+def _config_view(spec: ConfigSpec, path: Path, raw: str, data: Any) -> dict[str, Any]:
     context = {}
     if spec.id == "vehicle":
         data = _vehicle_with_powertrain_defaults(data)
@@ -973,7 +985,9 @@ def config_payload(config_id: str) -> dict[str, Any]:
             'key': key, 'label': data.get('vehicle', {}).get('name', key),
             'config': _path_payload((SAVED_VEHICLE_ROOT / f'{key}.yml').as_posix()),
         }
-    if spec.id == "ymd":
+    if spec.id == "racing-line":
+        data.setdefault("gate_sampling", "wheelbase")
+    if spec.id == "ymd" and data.get("engine") != compiled_case.ENGINE:
         data.setdefault("generation", {}).setdefault("resolution", "standard")
 
     resolved_dampers: dict[str, Any] = {}
@@ -1023,6 +1037,12 @@ def _validate_model_dof(data: Any) -> None:
 def patch_config(config_id: str, values: dict[str, Any]) -> dict[str, Any]:
     spec = _config_spec(config_id)
     path, _, data = _load_yaml_config(spec)
+    _write_yaml_config(path, _patched_data(spec, data, values))
+    return config_payload(config_id)
+
+
+def _patched_data(spec: ConfigSpec, data: Any, values: dict[str, Any]) -> Any:
+    config_id = spec.id
     if spec.id == "vehicle":
         data = _vehicle_with_powertrain_defaults(data)
         data = _vehicle_with_architecture_defaults(data)
@@ -1046,7 +1066,9 @@ def patch_config(config_id: str, values: dict[str, Any]) -> dict[str, Any]:
             if "wheel_compliance" in data.get(axle, {}):
                 normalize(data[axle]["wheel_compliance"])
     _validate_model_dof(data)
-    if config_id == "ymd":
+    if config_id in {"ggv", "ymd"} and isinstance(data, dict) and data.get("engine") == compiled_case.ENGINE:
+        compiled_case.settings(config_id, data)
+    elif config_id == "ymd":
         if not isinstance(data, dict):
             raise ValueError("YMD settings must be a mapping.")
         from simulations.envelope.ymd.ymd_generation import config_to_ymd_config
@@ -1061,8 +1083,18 @@ def patch_config(config_id: str, values: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(data, dict):
             raise ValueError("Maneuver settings must be a mapping.")
         validate_maneuver(data)
-    _write_yaml_config(path, data)
-    return config_payload(config_id)
+    return data
+
+
+def snapshot_config(vehicle: dict, path: Path, changes: dict) -> dict[str, Any]:
+    """Build a Study editor payload against its own vehicle and modification time."""
+    spec = _config_spec("vehicle")
+    data = safe_load(changes["raw"]) if "raw" in changes else copy.deepcopy(vehicle)
+    if not isinstance(data, dict):
+        raise ValueError("Vehicle settings must be a mapping.")
+    if "values" in changes or "raw" in changes:
+        data = _patched_data(spec, data, changes.get("values", {}))
+    return _config_view(spec, path, dump_vehicle(data), data)
 
 
 def save_raw_config(config_id: str, text: str) -> dict[str, Any]:
@@ -1079,7 +1111,9 @@ def save_raw_config(config_id: str, text: str) -> dict[str, Any]:
             if "wheel_compliance" in data.get(axle, {}):
                 normalize(data[axle]["wheel_compliance"])
     _validate_model_dof(data)
-    if config_id == "ymd":
+    if config_id in {"ggv", "ymd"} and isinstance(data, dict) and data.get("engine") == compiled_case.ENGINE:
+        compiled_case.settings(config_id, data)
+    elif config_id == "ymd":
         if not isinstance(data, dict):
             raise ValueError("YMD settings must be a mapping.")
         from simulations.envelope.ymd.ymd_generation import config_to_ymd_config
@@ -1235,22 +1269,6 @@ def delete_saved_sim_config(source_id: str) -> dict[str, Any]:
     return sim_config_library_payload(workflow_id)
 
 
-def _ggv_link_signature() -> str:
-    """## GGV Input Signature
-
-    Returns
-    -------
-    str
-        Digest of the current vehicle, tires and envelope physics.
-    """
-    from simulations.lap.lap_time_eval_sim import _ggv_provenance
-
-    return str(_ggv_provenance(
-        vehicle_path=_safe_repo_path("vehicle.yml"), model_dof=3,
-        qss_config={}, effective_power_limit_w=0.,
-    )["fingerprint"])
-
-
 def _simulation_line_input(item: dict[str, Any], items: list[dict[str, Any]], key: str,
                            *, runs: list[dict] | None = None) -> dict[str, Any]:
     """## Racing-Line Connection
@@ -1336,18 +1354,23 @@ def _simulation_ggv_input(item: dict[str, Any], items: list[dict[str, Any]], key
             raise ValueError("Invalid analysis settings")
         if _safe_repo_path(lap_config.get("vehicle", "vehicle.yml")) != _safe_repo_path("vehicle.yml"):
             return {**result, "status": "Incompatible", "message": "The linked lap must use this workspace's vehicle."}
-        if int(lap_config.get("model_dof", 3)) != int(source_config.get("generation", {}).get("model_dof", 3)):
+        compiled = source_config.get("engine") == compiled_case.ENGINE
+        dof = None
+        if ("model_dof" in lap_config or lap_config.get("event", {}).get("drive_power_limit_w") is not None):
+            return {**result, "status": "Incompatible",
+                    "message": "Create a Lite lap using vehicle power limits."}
+        if not compiled or lap_config.get("engine") != compiled_case.ENGINE:
             return {**result, "status": "Incompatible", "message": "The lap and GGV must use the same model fidelity."}
         archived_config = run.get("config_snapshot")
         if not archived_config or safe_load(_safe_repo_path(archived_config).read_text()) != source_config:
             return {**result, "status": "Stale", "message": "GGV settings changed. Rerun the connected analysis."}
-        if run.get("input_capture_phase") != "job_start" or not run.get("ggv_signature") \
-                or run["ggv_signature"] != _ggv_link_signature():
+        signature = compiled_case.signature(source_config, ROOT / "vehicle.yml") if compiled else None
+        if run.get("input_capture_phase") != "job_start" or run.get("ggv_signature") != signature:
             return {**result, "status": "Stale", "message": "Rerun the GGV for the current vehicle, tires and solver."}
         parameters = run.get("ggv_parameters")
         if not parameters:
             return {**result, "status": "Stale", "message": "Rerun the GGV to record its model and power limit."}
-        if parameters.get("model_dof") != int(source_config.get("generation", {}).get("model_dof", 3)):
+        if parameters.get("model_dof") != dof or compiled != (parameters.get("engine") == compiled_case.ENGINE):
             return {**result, "status": "Incompatible",
                     "message": "The saved GGV model differs from its settings. Rerun it."}
         file = next((file for file in run.get("files", []) if file.get("label") == "Raw CSV"), None)
@@ -1356,6 +1379,18 @@ def _simulation_ggv_input(item: dict[str, Any], items: list[dict[str, Any]], key
         csv_digest = hashlib.sha256(_safe_repo_path(file["path"]).read_bytes()).hexdigest()
         if file.get("sha256") != csv_digest:
             return {**result, "status": "Stale", "message": "The saved GGV file changed. Rerun its analysis."}
+        if compiled:
+            proof = next((file for file in run["files"] if file["label"] == "Qualification"), None)
+            if not proof:
+                raise ValueError("Missing Lite comparison record")
+            payload = _safe_repo_path(proof["path"]).read_bytes()
+            if hashlib.sha256(payload).hexdigest() != proof.get("sha256"):
+                raise ValueError("Lite comparison record changed")
+            receipt = json.loads(payload)
+            if receipt.get("csv_sha256") != csv_digest:
+                raise ValueError("The linked map differs from the qualified result")
+            compiled_case.verify(source_config, ROOT / "vehicle.yml", receipt["id"], csv_digest)
+            result["compiled"] = dict(config=source_config, run=receipt["id"])
         latest_lap = next((entry for entry in runs if (entry.get("simulation") or {}).get("id") == item["id"]), None)
         previous = {}
         if latest_lap and latest_lap.get("config_snapshot"):
@@ -1396,6 +1431,8 @@ def linked_lap_config(item: dict, items: list[dict], key: str, *, runs: list[dic
     qss["generate_if_missing"] = False
     qss["linked_ggv"] = {name: ggv[name] for name in (
         "source_id", "run_id", "signature", "csv_sha256", "model_dof", "power_limit_w")}
+    if "compiled" in ggv:
+        qss["linked_ggv"]["compiled"] = ggv["compiled"]
     return yaml.safe_dump(config, sort_keys=False)
 
 
@@ -1412,12 +1449,11 @@ def _inherit_ggv_fidelity(items: list[dict[str, Any]]) -> None:
                        and item["workflow_id"] == "ggv"), None)
         if lap["workflow_id"] != "lap-qss" or source is None:
             continue
-        dof = int(safe_load(source["config_text"]).get("generation", {}).get("model_dof", 3))
+        generation = safe_load(source["config_text"])
         config = safe_load(lap["config_text"])
-        config["model_dof"] = dof
-        config.setdefault("event", {})["drive_power_limit_w"] = None
-        lap["config_text"] = yaml.safe_dump(config, sort_keys=False)
-        lap["model"] = {**lap.get("model", {}), "model_dofs": [dof], "fidelity": f"{dof} DOF QSS"}
+        if (generation.get("engine") == config.get("engine") == compiled_case.ENGINE
+                and "model_dof" not in config and config.get("event", {}).get("drive_power_limit_w") is None):
+            lap["model"] = compiled_case.model()
 
 
 def _snapshot_changes(before: Any, after: Any, path: str) -> list[dict[str, Any]]:
@@ -1560,13 +1596,6 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
             entry.setdefault("model", workflow_model(_workflow_by_id(entry["workflow_id"]), root=ROOT))
     outputs_migrated = False
     for entry in items:
-        if entry["workflow_id"] == "ymd":
-            config = safe_load(entry["config_text"])
-            if config.setdefault("generation", {}).get("model_dof") != 14:
-                config["generation"]["model_dof"] = 14
-                entry["config_text"] = yaml.safe_dump(config, sort_keys=False)
-                entry.setdefault("model", {}).update(model_dofs=[14], fidelity="14 DOF QSS")
-                outputs_migrated = True
         model = entry.get("model") or {}
         known_engine = bool(model.get("engine"))
         modelica = model.get("engine") == "BobLib"
@@ -1652,6 +1681,9 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
                 "name": str(payload.get("name") or workflow.label).strip()[:120],
                 "model": workflow_model(workflow, root=ROOT),
                 "config_text": _config_file_path(spec).read_text(encoding="utf-8")}
+        vehicles = ([v["vehicle"] for v in study_document["vehicles"]] if study_document is not None
+                    else [load_yaml(ROOT / "vehicle.yml")]) if workflow.id in {"ggv", "ymd", "lap-qss"} else []
+        compiled_case.select(item, vehicles)
         modelica = item["model"].get("engine") == "BobLib"
         item["supports_animation"] = modelica
         if item["model"].get("engine"):
@@ -1661,7 +1693,7 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
         items.append(item)
         if study_document is not None:
             from app.study_dependencies import ensure_inputs
-            ensure_inputs(items, item)
+            ensure_inputs(items, item, vehicles)
     elif action in {"duplicate", "set-baseline", "comparison"}:
         if item is None:
             raise ValueError("Simulation not found for this vehicle.")
@@ -1791,6 +1823,8 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
     elif action in {"load", "prepare-run", "save", "delete"}:
         if item is None:
             raise ValueError("Simulation not found for this vehicle.")
+        if action == "prepare-run" and item["workflow_id"] == "lap-transient":
+            raise ValueError("Archived lap. Open Michigan driver & advanced studies.")
         if action == "prepare-run" and item["workflow_id"] in app_registry.LEGACY_RESPONSE_WORKFLOWS:
             raise ValueError(app_registry.MODELICA_RESPONSE_REASON)
         if payload.get("workflow_id", item["workflow_id"]) != item["workflow_id"]:
@@ -1798,6 +1832,8 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
         spec = _sim_config_spec(item["workflow_id"])
         if action in {"load", "prepare-run"}:
             config_text = item["config_text"]
+            if action == "prepare-run" and item["workflow_id"] in {"ggv", "ymd", "lap-qss"}:
+                compiled_case.require_current(item["workflow_id"], safe_load(config_text))
             if action == "prepare-run" and item["workflow_id"] == "lap-qss":
                 config_text = linked_lap_config(item, items, key)
             _config_file_path(spec).write_text(config_text, encoding="utf-8")
@@ -2390,6 +2426,15 @@ def workflow_model(workflow: WorkflowSpec, *, root: Path) -> dict[str, Any]:
         Engine, fidelity, runtime and configured reduced model DOFs.
     """
     dofs: set[int] = set()
+    if workflow.id in {"ggv", "ymd", "lap-qss"}:
+        active = config_io.resolve(root / workflow.config, root=root)
+        if active.is_file():
+            data = safe_load(active.read_text()) or {}
+            if data.get("engine") != compiled_case.ENGINE and (
+                    "model_dof" in data or "model_dof" in data.get("generation", {})):
+                dof = int(data.get("model_dof", data.get("generation", {}).get("model_dof")))
+                return dict(engine="DynPy", fidelity=f"{dof} DOF QSS", runtime="Python",
+                            model_dofs=[dof], method="QSS")
     if workflow.engine.startswith("DynPy"):
         configs = [root / workflow.config] if workflow.config else []
         if workflow.id == "vehicle-review":
@@ -2400,6 +2445,8 @@ def workflow_model(workflow: WorkflowSpec, *, root: Path) -> dict[str, Any]:
             if not path.is_file():
                 continue
             config = safe_load(path.read_text(encoding="utf-8")) or {}
+            if workflow.id in {"ggv", "ymd", "lap-qss"} and config.get("engine") == compiled_case.ENGINE:
+                return compiled_case.model()
             dofs.add(int(config.get("model_dof", config.get("generation", {}).get("model_dof", 3))))
     fidelity = workflow.fidelity
     if dofs:
@@ -2435,10 +2482,16 @@ def capture_workflow_inputs(workflow_id: str) -> dict[str, Any]:
         from simulations.envelope.vehicle_yaml import project_vehicle_yaml
 
         config = safe_load(config_path.read_text(encoding="utf-8"))
-        ggv_parameters = {
-            "model_dof": int(config.get("generation", {}).get("model_dof", 3)),
-            "power_limit_w": project_vehicle_yaml(vehicle_data).ggv.max_drive_power,
-        }
+        if config.get("engine") == compiled_case.ENGINE:
+            from common.powertrain import project_powertrain_limits
+            power = project_powertrain_limits(
+                vehicle_data, driven_wheel_radius_m=vehicle_data["rear"]["wheel"]["radius_m"])
+            ggv_parameters = dict(model_dof=None, power_limit_w=power.peak_power_w, engine=compiled_case.ENGINE)
+        else:
+            ggv_parameters = {
+                "model_dof": int(config.get("generation", {}).get("model_dof", 3)),
+                "power_limit_w": project_vehicle_yaml(vehicle_data).ggv.max_drive_power,
+            }
     return {
         "tire_texts": tire_texts,
         "ggv_parameters": ggv_parameters,
@@ -2446,7 +2499,9 @@ def capture_workflow_inputs(workflow_id: str) -> dict[str, Any]:
         "vehicle_text": vehicle_text,
         "config_text": config_path.read_text(encoding="utf-8") if config_path and config_path.is_file() else None,
         "config_source": config_path.relative_to(ROOT).as_posix() if config_path else None,
-        "ggv_signature": _ggv_link_signature() if workflow_id == "ggv" and vehicle_path.is_file()
+        "ggv_signature": (compiled_case.signature(config, vehicle_path)
+                          if ggv_parameters and ggv_parameters.get("engine") == compiled_case.ENGINE
+                          else None) if workflow_id == "ggv" and vehicle_path.is_file()
         and config_path is not None and config_path.is_file()
         and (config_path.parent / (safe_load(config_path.read_text()).get("vehicle_template")
                                    or "../../../vehicle.yml")).resolve() == vehicle_path.resolve() else None,
@@ -2679,7 +2734,18 @@ def vehicle_template_payloads() -> dict[str, Any]:
                 **_powertrain_payload(data),
             }
         )
-    return {"templates": templates, "powertrains": [dict(item) for item in POWERTRAIN_IMPLEMENTATIONS]}
+    templates.sort(key=lambda item: item["id"] != "PracticeEV")
+    result: dict[str, Any] = {"templates": templates, "powertrains": list(map(dict, POWERTRAIN_IMPLEMENTATIONS))}
+    marker = ROOT / "Build/example.json"
+    if marker.is_file():
+        try:
+            example = json.loads(marker.read_bytes()).get("study_id")
+        except (OSError, ValueError, AttributeError):
+            example = None
+        if isinstance(example, str) and re.fullmatch("[0-9a-f]{32}", example):
+            if (ROOT / "app/user_data/workspaces/studies" / f"{example}.json").is_file():
+                result["example_id"] = example
+    return result
 
 
 def _powertrain_payload(data: dict[str, Any]) -> dict[str, Any]:
@@ -2711,6 +2777,8 @@ def _vehicle_summary(source_id: str, source_type: str, path: Path, data: dict[st
     vehicle = data.get("vehicle", {})
     architecture = data.get("architecture", {})
     label = vehicle.get("name", path.stem) if isinstance(vehicle, dict) else path.stem
+    if source_id == "template:PracticeEV":
+        label = "Practice EV"
     return {
         "id": source_id,
         "type": source_type,
@@ -2787,9 +2855,15 @@ def save_active_vehicle(name: str | None = None) -> dict[str, Any]:
     vehicle_id = _saved_vehicle_id(saved_name)
     data.setdefault("vehicle", {})["name"] = saved_name
     saved_path = _saved_vehicle_path(vehicle_id)
+    if saved_path.exists() and (saved_name != default_name or
+                                _load_vehicle_yaml_file(saved_path).get("vehicle", {}).get("name") != saved_name):
+        raise ValueError("A saved vehicle already uses that name. Choose another name or load the saved vehicle.")
     saved_path.parent.mkdir(parents=True, exist_ok=True)
-    saved_path.write_text(dump_vehicle(data), encoding="utf-8")
+    encoded = dump_vehicle(data)
+    saved_path.write_text(encoded, encoding="utf-8")
     _sync_vehicle_workspace_config(vehicle_id, saved_path, data)
+    if saved_name != default_name:
+        active_path.write_text(encoded, encoding="utf-8")
     return {
         "saved": _vehicle_summary(f"saved:{vehicle_id}", "saved", saved_path, data),
         "workspace": vehicle_workspace_payload(vehicle_id),

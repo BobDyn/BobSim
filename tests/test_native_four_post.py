@@ -39,13 +39,10 @@ def test_axle_adapter_preserves_four_corners_and_uses_rear_drive_torque(tmp_path
         return {"csv": path.name}
     monkeypatch.setattr(native_four_post.native_runs, "run", simulate)
     case = dict(heaveMagnitude=.02, rollMagnitude=.01, forceMagnitude=500, steerMagnitude=.1)
-    for side, prefix, bar in (("front", "pVehicle.pFrAxleDW", "pFrStabar"),
-                              ("rear", "pVehicle.pRrAxleDW", "pRrStabar")):
-        case[prefix + ".springFreeLength"] = .21
-        case[bar + ".barRate"] = 123
-        for i, row in enumerate(vehicle[side]["actuation"]["shock"]["spring_table"]["table"], 1):
-            for j, value in enumerate(row, 1):
-                case[f"{prefix}.springTable[{i},{j}]"] = value
+    from simulations.response.mbd.four_post.four_post_eval_sim import FourPostEvalSim
+    case.update(FourPostEvalSim({"model_overrides": {"suspension": {
+        side: {"spring_free_length_m": .21} for side in ("front", "rear")
+    }}}).build_model_setup_overrides())
     signals = [prefix + "." + side + "Toe" for prefix in ("frKnC", "rrKnC") for side in ("left", "right")]
     result = native_four_post.AxleRunner(vehicle, tmp_path, {
         "front_left_lateral_share": .8, "rear_left_lateral_share": .2}).run(

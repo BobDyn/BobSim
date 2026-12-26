@@ -33,7 +33,7 @@ test('scope, pending and active execution have distinct controls', async ({ page
   await expect(page.locator('[data-run-total]')).toHaveText('9 cases');
   await page.getByText('Step steer', {exact:true}).click();
   await page.getByText('Sine steer', {exact:true}).click();
-  await page.getByText('YMD', { exact: true }).click();
+  await page.getByText('YMD (registered vehicle)', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Run simulation' })).toBeDisabled();
   await page.getByText('Step steer', {exact:true}).click();
   await page.getByText('Sine steer', {exact:true}).click();
@@ -45,7 +45,7 @@ test('scope, pending and active execution have distinct controls', async ({ page
   await expect(page.getByRole('button', { name: 'Cancel run' })).toBeEnabled();
   await expect(page.locator('#preview')).toHaveScreenshot('run-review-active.png');
   await page.evaluate(() => window.fixture.update({ active: false }));
-  await expect(page.getByRole('checkbox', { name: 'YMD', exact: true })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'YMD (registered vehicle)', exact: true })).not.toBeChecked();
 });
 
 test('missing calibration and broken references block execution', async ({ page }) => {
@@ -53,7 +53,7 @@ test('missing calibration and broken references block execution', async ({ page 
   await expect(page.getByRole('alert')).toContainText('Select an available compiled vehicle');
   await expect(page.getByRole('button', { name: 'Run simulation' })).toBeDisabled();
   await expect(page.locator('#preview')).toHaveScreenshot('run-review-invalid.png');
-  await page.getByText('YMD', { exact: true }).click();
+  await page.getByText('YMD (registered vehicle)', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Run simulation' })).toBeEnabled();
   await page.evaluate(() => window.fixture.mount({ vehicles: [] }));
   await expect(page.getByRole('alert').first()).toContainText('unavailable vehicle or simulation');

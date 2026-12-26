@@ -407,7 +407,7 @@ class StagedBobLib:
 
 
 def stage_modelica_stack(
-    vehicle_path: str | Path, stage_dir: str | Path, *, root: str | Path | None = None
+    vehicle_path: str | Path, stage_dir: str | Path, *, root: str | Path | None = None, settle: bool = False
 ) -> StagedBobLib:
     """Copy BobLib to ``stage_dir`` and write a vehicle's Modelica stack into the copy.
 
@@ -425,6 +425,8 @@ def stage_modelica_stack(
         inside the pinned package.
     root : str | Path | None
         BobSim checkout that relative paths in the vehicle resolve against.
+    settle : bool
+        Start from the uncalibrated suspension in this copy only.
 
     Returns
     -------
@@ -433,7 +435,7 @@ def stage_modelica_stack(
         file changed. Unchanged files keep their timestamps, so ``make`` only
         rebuilds an executable whose inputs really changed.
     """
-    plan = plan_modelica_stack(vehicle_path, root=root)
+    plan = _plan_modelica_stack(vehicle_path, root=root, settle=settle)
     if plan.initialization_error:
         raise ValueError(plan.initialization_error)
     stage = Path(stage_dir).resolve()
@@ -443,13 +445,44 @@ def stage_modelica_stack(
             f"Refusing to stage BobLib at {stage}. It overlaps the pinned package {source}. "
             "No Modelica files were written."
         )
+    _check_stage_destination(Path(stage_dir), stage)
     stage.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=stage.parent, prefix=f".{stage.name}-") as scratch_root:
         scratch = Path(scratch_root) / "BobLib"
         shutil.copytree(source, scratch, ignore=shutil.ignore_patterns(".git"))
         result = write_modelica_plan(plan, boblib_root=scratch)
+        # Keep the ownership marker outside the Modelica package so its
+        # source fingerprint stays identical to an in-place generation.
+        marker = stage.with_name(stage.name + ".bobsim-stage")
+        if not marker.exists():
+            marker.write_text("BobSim stage 1\n", encoding="ascii")
         changed = _sync_tree(scratch, stage)
     return StagedBobLib(result=result, package=stage, changed=changed)
+
+
+def _check_stage_destination(requested: Path, stage: Path) -> None:
+    """Only mirror files into a new folder or an existing BobSim stage."""
+    marker = stage.with_name(stage.name + ".bobsim-stage")
+    stamp = stage.with_name(stage.name + ".stamp")
+    message = f"Choose a new, empty directory for --stage. Refusing to replace files at {stage}."
+    if requested.is_symlink() or marker.is_symlink() or stamp.is_symlink():
+        raise BobLibRootError(message)
+    if stage.exists() and not stage.is_dir():
+        raise BobLibRootError(message)
+    owned = marker.is_file() and marker.read_bytes() == b"BobSim stage 1\n"
+    if marker.exists() and not owned:
+        raise BobLibRootError(message)
+    if stage.is_dir() and any(p.is_symlink() for p in stage.rglob("*")):
+        raise BobLibRootError(message)
+    if owned or (not stamp.exists() and (not stage.exists() or not any(stage.iterdir()))):
+        return
+    # Older CLI stages have a vehicle stamp and a matching generated template.
+    entry = stage / "Experiments/Standards/VehicleSim.mo"
+    if stamp.is_file() and entry.is_file():
+        name = stamp.read_bytes().strip()
+        if name and b"extends BobSimTemplates.VehicleSim_" + name + b"(" in entry.read_bytes():
+            return
+    raise BobLibRootError(message)
 
 
 def _sync_tree(source: Path, target: Path) -> bool:
@@ -477,12 +510,20 @@ def _sync_tree(source: Path, target: Path) -> bool:
 
 
 def plan_modelica_stack(vehicle_path: str | Path, *, root: str | Path | None = None) -> ModelicaStackPlan:
+    return _plan_modelica_stack(vehicle_path, root=root, settle=False)
+
+
+def _plan_modelica_stack(vehicle_path: str | Path, *, root: str | Path | None, settle: bool) -> ModelicaStackPlan:
     repo_root = Path(root).resolve() if root is not None else Path(vehicle_path).resolve().parent
     source_path = Path(vehicle_path)
     if not source_path.is_absolute():
         source_path = repo_root / source_path
     source_path = source_path.resolve()
     data = load_yaml(source_path)
+    if settle:
+        if data.get("modelica_initialization", "preserve") not in {"preserve", "legacy"}:
+            raise ValueError("modelica_initialization must be 'preserve' or 'legacy'")
+        data = {**data, "modelica_initialization": "legacy"}
 
     vehicle = _mapping(data.get("vehicle"), "vehicle")
     vehicle_name = _modelica_identifier(str(vehicle.get("name") or source_path.stem))
@@ -1779,16 +1820,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--stage",
         metavar="DIR",
         help=(
-            "Write the records into a copy of BobLib at DIR and leave the submodule alone. "
+            "Use an empty directory or a previous BobSim stage. Restaging replaces its contents. "
             "DIR.stamp changes only when a staged file does."
         ),
     )
+    parser.add_argument("--settle", action="store_true",
+                        help="Use an uncalibrated settling start in a staged copy only.")
     args = parser.parse_args(argv)
+    if args.settle and not args.stage:
+        parser.error("--settle requires --stage DIR to protect the calibrated package")
 
     root = Path(args.root).resolve()
     if args.stage:
         try:
-            staged = stage_modelica_stack(args.vehicle, args.stage, root=root)
+            staged = stage_modelica_stack(args.vehicle, args.stage, root=root, settle=args.settle)
         except ValueError as exc:  # BobLibRootError, or a blocked initialization.
             print(f"error: {exc}", file=sys.stderr)
             return 2
@@ -1796,6 +1841,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if staged.changed or not stamp.is_file():
             stamp.write_text(f"{staged.result.vehicle_name}\n", encoding="utf-8")
         state = "updated" if staged.changed else "unchanged"
+        if args.settle:
+            print("Settling start selected. Allow the suspension to settle before applying the maneuver.")
         print(f"Staged BobLib for {staged.result.vehicle_name} at {staged.package} ({state}).")
         return 0
     try:
@@ -1808,8 +1855,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("\n".join(_cli_status_lines(status)))
         if status["state"] == "written":
             return 0
-        print(f"\nRecords are {status['state']}. Rerun with --write to regenerate them.")
-        return 1
+        if not status.get("initialization_error"):
+            print(f"\nRecords are {status['state']}. Rerun with --write to regenerate them.")
+            return 1
+    if status.get("initialization_error"):
+        if args.write:
+            print(status["initialization_error"], file=sys.stderr)
+        print("To use a settling start in a separate copy, rerun with --stage Build/Settling/BobLib --settle.",
+              file=sys.stderr)
+        return 2 if args.write else 1
 
     result = generate_modelica_stack(args.vehicle, root=root)
     after = modelica_stack_status_payload(args.vehicle, root)
