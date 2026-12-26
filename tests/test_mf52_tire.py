@@ -8,13 +8,13 @@ import subprocess
 import numpy as np
 import pytest
 
-from common.vehicle_io import parse_tir, repo_root
-from engines.dynpy.tire import MF52_COEFFICIENTS, MF52Tire
+from bobsim.vehicle.vehicle_io import parse_tir, repo_root
+from bobsim.vehicle.mf52 import MF52_COEFFICIENTS, MF52Tire
 
 
 @pytest.fixture
 def coefficients():
-    values = parse_tir(repo_root() / "common/tire_templates/16x7p5_10_12psi.tir")
+    values = parse_tir(repo_root() / "bobsim/vehicle/tires/16x7p5_10_12psi.tir")
     return {name: float(values[name]) for name in MF52_COEFFICIENTS}
 
 
@@ -97,7 +97,7 @@ def test_boblib_wrench_parity(coefficients, tmp_path, variant):
         list(product([0, 50, 100, 650, 1800], [-0.25, -0.08, 0, 0.08, 0.25], [-0.15, 0, 0.07, 0.15], [-0.06, 0, 0.06]))
     )
     points = np.column_stack((points, np.resize([-12.0, 0.0, 24.0], len(points))))
-    root = repo_root() / "engines/boblib/BobLib"
+    root = repo_root() / "external/BobLib/BobLib"
     records = root / "Records/VehicleRecord/Chassis/Suspension/Templates/Tire/MF52"
     declarations = []
     for group, record, variable in [

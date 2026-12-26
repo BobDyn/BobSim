@@ -5,12 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from app import study_results
-from common.reporting.metrics import Metrics
-from common.results.assemble import assemble
-from common.results.calculations import derive
-from common.results.catalog import method
-from common.results.schema import validate
+from bobsim.studies import study_results
+from bobsim.reporting.metrics import Metrics
+from bobsim.results.assemble import assemble
+from bobsim.results.calculations import derive
+from bobsim.results.catalog import method
+from bobsim.results.schema import validate
 
 
 def observations():
@@ -50,7 +50,7 @@ def test_rejection_preserves_evidence_without_presenting_a_valid_value():
 
 
 def test_registered_units_are_checked_without_silently_scaling_values():
-    from common.results.catalog import METRICS, DEFINITIONS
+    from bobsim.results.catalog import METRICS, DEFINITIONS
     assert set(METRICS) == set(DEFINITIONS)
     metrics = Metrics('four-post')
     for unit in ('N*m/rad', 'N*m/deg'):
@@ -161,7 +161,7 @@ def test_legacy_read_is_nonmutating_and_saved_result_remains_authoritative(tmp_p
 
 def test_public_json_schema_accepts_portable_document_and_rejects_unit_type():
     jsonschema = pytest.importorskip('jsonschema')
-    schema = json.loads((Path(__file__).parents[1] / 'common/results/study-results.schema.json').read_text())
+    schema = json.loads((Path(__file__).parents[1] / 'bobsim/results/study-results.schema.json').read_text())
     document = assemble(observations(), [dict(id='curve', title='Recorded curve')])
     jsonschema.Draft202012Validator(schema).validate(document)
     document['results'][0]['units'] = 1

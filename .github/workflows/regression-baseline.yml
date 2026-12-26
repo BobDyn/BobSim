@@ -30,7 +30,7 @@ jobs:
         run: make docker-build
 
       - name: Verify OpenModelica toolchain
-        run: docker compose -f common/deploy/docker/compose.yml -p bobsim run --rm -T bobsim omc --version
+        run: docker compose -f app/desktop/docker/compose.yml -p bobsim run --rm -T bobsim omc --version
 
       # SteadyStateEval uses 8 workers. On small runners, case timeouts can look like physics failures.
       - name: Report available cores
@@ -41,7 +41,7 @@ jobs:
 
       - name: Make generated reports readable
         if: always()
-        run: sudo chmod -R a+rX simulations/mbd
+        run: sudo chmod -R a+rX bobsim/analyses/mbd
 
       - name: Upload regenerated reports
         if: always()
@@ -49,7 +49,7 @@ jobs:
         with:
           name: standard-sim-reports
           path: |
-            simulations/mbd/generated_results/*_report_metrics.csv
-            simulations/mbd/generated_results/*_report.pdf
+            bobsim/analyses/mbd/generated_results/*_report_metrics.csv
+            bobsim/analyses/mbd/generated_results/*_report.pdf
           if-no-files-found: warn
           retention-days: 30

@@ -1,5 +1,5 @@
 """Replay coordinates must not expand the automatic analysis appendix."""
-from common.reporting.report_engine import _raw_time_series_frame
+from bobsim.reporting.report_engine import _raw_time_series_frame
 
 
 def test_appendix_uses_declared_analysis_signals_without_changing_source(tmp_path):

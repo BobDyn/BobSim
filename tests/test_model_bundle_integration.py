@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from common import dae_artifacts as dae, model_bundles, native_artifacts as native
+from bobsim.build import dae_artifacts as dae, model_bundles, native_artifacts as native
 
 
 @pytest.mark.skipif(os.environ.get('BOBSIM_DAE_INTEGRATION') != '1', reason='Requires native and DAE compilation')

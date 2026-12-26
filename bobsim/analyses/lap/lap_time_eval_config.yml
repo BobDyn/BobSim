@@ -1,0 +1,25 @@
+schema: bobsim.lap-time.v2
+engine: BobLib.LiteDirect
+vehicle: vehicle.yml
+
+event:
+  name: endurance
+  drive_power_limit_w: null
+
+track:
+  boundary_csv: bobsim/tracks/endurance_michigan_2019.csv
+  safety_margin_m: 0.15
+  sample_step_m: 1.0
+  gate_sampling: track_rows
+
+racing_line:
+  mode: minimum_curvature  # centerline, minimum_curvature, minimum_time_qss
+  curvature_max_iterations: 10000
+  lap_time_max_iterations: 15
+
+qss:
+  ggv_csv: bobsim/analyses/envelope/Build/GGV/ggv_first_principles.csv
+  max_speed_mps: null
+
+output:
+  directory: bobsim/analyses/lap/results

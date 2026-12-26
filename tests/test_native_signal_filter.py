@@ -1,8 +1,8 @@
 """Native studies retain their analysis and replay data without whole-model CSVs."""
 import re
 
-from simulations.response.mbd._modelica_runner import ModelicaRunner
-from visualization.from_results import frame_paths
+from bobsim.analyses.response.mbd._modelica_runner import ModelicaRunner
+from bobsim.visualization.from_results import frame_paths
 
 
 def _filter(tmp_path, simulation, signals):

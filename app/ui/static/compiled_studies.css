@@ -1,0 +1,33 @@
+#lite-studies {
+  width: min(1100px, 94vw);
+  max-height: 92dvh;
+  padding: 0;
+  margin: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+}
+#lite-studies::backdrop { background: rgb(0 0 0 / 58%); }
+#lite-studies [hidden] { display: none; }
+#lite-studies header, #lite-studies footer, #lite-studies .lite-pair {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+#lite-studies header { padding: 14px 22px; border-bottom: 1px solid var(--line); }
+#lite-studies h2 { margin: 0; font-size: 18px; }
+.lite-columns { display: grid; grid-template-columns: 280px minmax(0, 1fr); }
+.lite-columns :is(form,section) { padding: 20px; min-width: 0; display: grid; align-content: start; gap: 14px; }
+.lite-columns form { border-right: 1px solid var(--line); }
+.lite-columns label { display: grid; gap: 6px; min-width: 0; font-size: 13px; font-weight: 500; }
+.lite-columns :is(input,select) { min-width: 0; width: 100%; font-size: 13px; }
+.lite-columns p, .lite-columns footer { margin: 0; color: var(--muted); line-height: 1.5; font-size: 13px; overflow-wrap: anywhere; }
+#lite-status[data-error] { color: var(--red); }
+#lite-plot { min-width: 0; height: clamp(280px, 46vh, 490px); }
+#lite-download { white-space: nowrap; color: var(--blue); }
+@media (max-width: 780px) {
+  .lite-columns { grid-template-columns: minmax(0, 1fr); }
+  .lite-columns form { border-right: none; border-bottom: 1px solid var(--line); }
+}

@@ -4,12 +4,12 @@ import math
 import pytest
 import yaml
 
-from app.modelica_generator import plan_modelica_stack
-from app.native_calibration import vehicle_overrides
-from common.powertrain import gear_schedule, motor_curve
-from common.vehicle_io import load_yaml
-from simulations.envelope.ggv.ggv_generation import powertrain_force_limit
-from simulations.envelope.vehicle_yaml import project_vehicle_yaml
+from bobsim.build.modelica_generator import plan_modelica_stack
+from bobsim.interfaces.native.calibration import vehicle_overrides
+from bobsim.vehicle.powertrain import gear_schedule, motor_curve
+from bobsim.vehicle.vehicle_io import load_yaml
+from bobsim.analyses.ggv.ggv_generation import powertrain_force_limit
+from bobsim.analyses.envelope.vehicle_yaml import project_vehicle_yaml
 
 
 @pytest.fixture
@@ -80,7 +80,7 @@ def test_fixed_reduction_can_use_a_curve_without_a_schedule(vehicle):
 def test_documented_six_speed_example(vehicle, tmp_path):
     """The documented total reductions reach both GGV and the scheduled transmission."""
     root = Path(__file__).resolve().parents[1]
-    section = (root / "docs/conventions.md").read_text().split("## Motor curves and scheduled gearing")[1]
+    section = (root / "bobsim/vehicle/README.md").read_text().split("## Motor curves and scheduled gearing")[1]
     example = yaml.safe_load(section.split("```yaml")[1].split("```")[0])
     for key, fields in example.items():
         vehicle["powertrain"].setdefault(key, {}).update(fields)

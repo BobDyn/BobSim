@@ -4,15 +4,15 @@ import subprocess
 
 import pytest
 
-from common.results.assemble import view_definition
-from common.vehicle_io import repo_root
+from bobsim.results.assemble import view_definition
+from bobsim.vehicle.vehicle_io import repo_root
 
 
 def test_browser_result_selection():
     node = shutil.which('node')
     if node is None:
         pytest.skip('Node.js is not installed')
-    subprocess.run([node, 'tests/app_result_catalog.cjs'], cwd=repo_root(), check=True)
+    subprocess.run([node, 'app/tests/app_result_catalog.cjs'], cwd=repo_root(), check=True)
 
 
 @pytest.mark.parametrize('workflow,page,group,dimensions,description', [

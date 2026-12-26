@@ -1,0 +1,17 @@
+schema: bobsim.ymd.v2
+engine: BobLib.LiteDirect
+base: auto
+vehicle_template: ../../../vehicle.yml
+generation:
+  speeds_mps: [15]
+report:
+  enabled: true
+  brand: BobSim
+  title: Yaw Moment Diagram Characterization
+  subtitle: BobLib Lite operating points
+  output_path: ../envelope/results/ymd_report.pdf
+  metrics_output_path: ../envelope/results/ymd_report_metrics.csv
+  trim_output_path: ../envelope/Build/YMD/ymd_trim_curve.csv
+  raw_output_path: ../envelope/Build/YMD/ymd_first_principles.csv
+  notes:
+  - BobLib Lite uses the selected vehicle calibration and the matched Full MBD reference.

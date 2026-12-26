@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from simulations.response.mbd.four_post.load_transfer import cornering_equilibrium
+from bobsim.analyses.four_post.load_transfer import cornering_equilibrium
 
 
 def solve(*, heights=(0, 0), mass=(0, 0), mh=(0, 0), stiffness=(12000, 18000), track=(1.2, 1.4)):

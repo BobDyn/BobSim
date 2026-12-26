@@ -1,16 +1,16 @@
 # BobSim App
 
 The browser app configures vehicles, runs simulations, and displays results.
-User documentation: [bobdyn.com/bobsim/app](https://bobdyn.com/bobsim/app).
+The [Practice EV walkthrough](desktop/practice-ev.md) covers the Linux development bundle.
 
 The frontend is migrating incrementally to React and TypeScript, with
-Study setup and Run Study. See [frontend development](../frontend/README.md) for component
+Study setup and Run Study. See [frontend development](ui/README.md) for component
 ownership, build requirements and Playwright visual regression checks. Run
 `make frontend-build` before launching Python directly; `make app` builds it.
 
 ```bash
 make app                  # Docker
-python -m app.app         # host Python and local simulation tools
+python -m app.server.app         # host Python and local simulation tools
 ```
 
 Open `http://127.0.0.1:8765`.
@@ -19,11 +19,11 @@ Open `http://127.0.0.1:8765`.
 
 | View | Contents |
 | --- | --- |
-| Architecture | Suspension, differential, brake placement, and reusable native binaries |
+| Architecture | Suspension layout, rod attachment, brake placement and driveline |
 | Setup | Calibration, geometry preview, and saved vehicles |
 | Study | One or more simulations, vehicle variants, sweeps, and comparison results |
 
-Setup uses the architecture templates in `common/vehicle_templates`, including
+Setup uses the architecture templates in `bobsim/vehicle/templates`, including
 direct, bellcrank, and bellcrank-stabar suspension. The preview shows hardpoints,
 links, masses, and inertia.
 
@@ -31,10 +31,50 @@ Architecture groups drive configuration by axle: Front is fixed to Undriven;
 Rear offers SingleMotorTransmission with its differential selection nested below.
 The rear drive selector retains the existing powertrain implementation binding.
 
+## Lite studies
+
+**Study → Setup → Add simulation** includes GGV and YMD for the assigned
+vehicles. BobSim checks the [Lite build layout](desktop/practice-ev.md#scope),
+packages each compatible calibration and verifies its operating points
+against Full MBD or matching earlier comparisons. A QSS lap references the
+radial GGV and an independently generated racing line. A change to a source
+or calibration can invalidate the link.
+
+**Study → Michigan driver & advanced studies** also offers individual
+maps and laps. The selected Study vehicle uses its saved variant.
+**Current Setup** reads `vehicle.yml` and its tire data. Both options fill
+in the maximum nominal outside-tire width for lap calculations. The selector
+identifies the base build and calibration. The job rechecks the selected
+calibration before packaging, leaving the active vehicle unchanged.
+Named FMUs use their embedded calibration and require a width for QSS laps.
+The [Michigan driver](../bobsim/analyses/lap/README.md) uses the practice EV
+footprint. It appears when a local BobDIL host and course are available.
+
+The Linux source app discovers `Build/driving` or `$BOBSIM_OUT/driving`.
+`BOBSIM_LITE_BUILDS` accepts a colon-separated list of trusted local build
+directories. Each contains `build.json` and `LiteDirect.fmu`. The server
+checks the archive and supplies its path to the job runner. The browser
+submits a vehicle identifier and a track name. Closing the window leaves a job
+running. **Cancel run** stops it.
+
+The plots and CSV downloads share the [compiled study results](../bobsim/workflows.md#matched-lite-studies)
+with the CLI. `BOBSIM_LITE_RESULTS` selects a separate local result directory
+when the CLI uses `NATIVE_OUT`. A saved comparison and a run using earlier
+qualification have distinct labels. The plot footer identifies the comparison
+run on hover.
+
+`node app/tests/compiled_studies_browser.cjs` exercises the study window against
+`BOBSIM_URL` with a qualified eight-direction Michigan lap and saved GGV
+and YMD plots. `BOBSIM_TEST_SETUP=1` also runs a qualified 15 m/s YMD for
+Current Setup. `BOBSIM_TEST_DRIVER=1` checks a saved, repeat-verified Michigan lap
+for that same archive. `make RUN= lap-eval-transient` produces the recording.
+`PLAYWRIGHT_MODULE` and `CHROMIUM_EXECUTABLE` select local
+installations of Playwright and Chromium.
+
 ## Data
 
-Development data lives under `app/user_data`. Packaged builds use the user's
-BobSim runtime directory. `storage.py` defines these paths:
+Development data lives under `app/user_data`. The Practice EV launcher uses
+`workspace/app/user_data` inside the extracted bundle. `bobsim/results/storage.py` defines these paths:
 
 | Path under `user_data/` | Contents |
 | --- | --- |
@@ -44,30 +84,24 @@ BobSim runtime directory. `storage.py` defines these paths:
 | `config/active` | Active simulation configs |
 | `results/saved` | Archive packages |
 | `workspaces/vehicles` | Per-vehicle generated configs and results |
-| `cache/modelica` | Cached Modelica builds |
+| `workspaces/studies` | Study snapshots, analyses and batch records |
+| `cache/native` | Compiled response and suspension models |
 
-The UI assets are in `static/`. Default run configs live with their workflows.
-`visualization/` captures scenes. `visual.py` and `static/visual.js` load and draw
-them under Simulation → Captured scenes. Captures are separate from ordinary
-simulation runs.
+The UI assets are in `app/ui/static/`. Default run configs live with their workflows.
+The [replay code](server/visual.py) and `app/ui/static/visual.js` use archived motion and
+geometry when a study result includes scene data.
 
-The app defaults to dark mode. The theme toggle saves `bobsim-theme` in
-`localStorage`. The early `static/theme.js` bootstrap applies the saved theme before first paint.
-Colors are defined in `static/styles.css` and `canvasPalette()` in `static/app.js`.
+BobSim follows the browser theme by default. A light or dark override in Settings
+is saved as `bobsim-theme` in `localStorage` until **Use browser theme** is selected. The early `app/ui/static/theme.js` bootstrap applies the saved theme before first paint.
+Colors are defined in `app/ui/static/styles.css` and `canvasPalette()` in `app/ui/static/app.js`.
 Theme changes repaint canvas plots and refresh report previews without replacing
 edited forms. BobVis uses the same surface palette, with contrasting neutral
 links in dark mode. Preview colors follow the app; PDF exports keep print styling.
 
-The outline groups simulations under Kinematics, Performance envelopes, Vehicle
-response, Track and Laptime. Kinematics and vehicle response use Modelica/BobLib;
-vehicle response no longer offers reduced-model selection. Performance envelopes
-retain DynPy fidelity selection, Track uses the local Python racing-line generator,
-and laptime retains its Python QSS/transient workflows. Historical reduced response
-results remain readable, but their configurations cannot be run or silently
-converted into Modelica handwheel-angle inputs. Each overview shows inputs and
-results, with the method in a disclosure. QSS Lap connects to reusable GGV and racing-line analyses.
-Its Run action is available when both linked results are valid. Existing BobLib
-steady-state studies remain accessible under Vehicle response.
+The [analysis catalog](../bobsim/analyses/README.md#app-simulations)
+separates vehicle simulations from track and lap calculations. New maneuvers
+use handwheel angles in degrees. Earlier results retain the steering convention
+and model recorded with the run.
 
 Four Post runs the cached front/rear KnC and rear traction binaries directly;
 it does not generate a vehicle record or invoke OpenModelica. Missing, stale, or damaged
@@ -111,57 +145,42 @@ that starting equilibrium for arbitrary geometry or calibration changes.
 
 ## Module layout
 
-- `app.py`: compatibility facade for existing imports plus the CLI entrypoint.
-- `contracts.py`: shared dataclasses for workflows, actions, configs, fields,
-  and outputs.
-- `registry.py`: declarative workflow/action/build-target/config-field
-  registry.
-- `python_simulations.py`: app entry point for steering maneuvers, racing lines and DynPy lap runs.
-- `runtime.py`: packaged-app runtime seeding, manifests, and cache invalidation.
-- `toolchain.py`: OpenModelica discovery, verification, and environment setup.
-- `server.py`: HTTP routing, JSON/file responses, and static/repo file serving.
-- `actions.py`: job start, workflow dispatch, subprocess environment setup, and
-  action result handling.
-- `modelica_build.py`: Modelica executable detection, build signatures, build
-  cache archives, and cache restore logic.
-- `data_services.py`: app data layer for configs, vehicle libraries, result
-  archives, processing workflows, and CSV result exploration.
-- `jobs.py`: thread-safe job log/state store.
-- `http_utils.py`: small HTTP parsing helpers.
-- `storage.py`: canonical folder layout for shipped app assets and mutable user
-  data.
-- `tracks.py`: track CSV import and boundary previews.
-- `tire_eval.py`: MF52 tire-load and curve payload generation for the UI.
-- `modelica_generator.py`: vehicle YAML to BobLib Modelica generation.
-  `plan_modelica_stack` plans the files without writing. `write_modelica_plan`
-  writes a plan into BobLib, or into a staged copy of BobLib so a consumer
-  such as an FMU export can build without touching the submodule.
-- `desktop.py`: desktop/webview wrapper for packaged builds.
-- `static/`: `index.html`, `app.js`, `styles.css`, and the vendored Inter font.
+| Area | Entry points |
+| --- | --- |
+| HTTP server | [Launch](server/app.py), [routing](server/server.py), [request and response types](server/contracts.py) |
+| Study execution | [Registry](server/registry.py), [jobs](server/jobs.py), [dispatch](server/actions.py), [case workers](server/study_workers.py) |
+| Vehicle setup | [Data services](server/data_services.py), [toolchain](server/toolchain.py), [builds](server/modelica_build.py) |
+| Browser | [React views](ui/src/study), [shared controls](ui/src/ui), [controllers and styles](ui/static) |
+| Desktop | [Launcher](desktop/desktop.py), [packaging](desktop/deploy.py), [runtime inputs](server/runtime.py) |
+| Verification | [Controller tests](tests), [browser tests](ui/tests), [package checks](../tests) |
+
+The server calls the [BobSim package](../bobsim/README.md) for vehicle generation,
+analysis and reporting. [Storage](../bobsim/results/storage.py) defines the paths
+for workspace data and archived results.
 
 ## Shared frontend interfaces
 
-`static/ui/forms.js` is the common form renderer and value reader. It uses native
+`app/ui/static/ui/forms.js` is the common form renderer and value reader. It uses native
 HTML inputs, labels, fieldsets, legends, and disclosure elements, with no runtime
 package or CDN dependency. It has no application state or network access.
-`static/ui/forms.css` owns shared control dimensions and analysis form layout;
+`app/ui/static/ui/forms.css` owns shared control dimensions and analysis form layout;
 colors come from the existing semantic light/dark theme tokens.
 
-`static/ui/tabs.js` provides native-button ARIA tabs with arrow, Home, and End
+`app/ui/static/ui/tabs.js` provides native-button ARIA tabs with arrow, Home, and End
 keyboard navigation. It controls focus and panel visibility without owning
 application state or fetching data; callers retain the selected view.
-`static/ui/result_header.js` and its stylesheet own the common Study Results
+`app/ui/static/ui/result_header.js` and its stylesheet own the common Study Results
 header: saved run, simulation, archived vehicle, optional analysis, status and
 document actions. Selecting another simulation retains the saved run. Missing
-simulations produce an explicit empty view rather than selecting a different run. Standard reports and native YMD use this same component. Native plot
+simulations produce an explicit empty view rather than selecting a different run. Standard reports and registered YMD use this same component. Native plot
 controls stay in the plot workspace, without a second run selector or heading.
-`static/ui/result_plot.js` and its stylesheet own the shared plot selector,
+`app/ui/static/ui/result_plot.js` and its stylesheet own the shared plot selector,
 previous/next buttons and position indicator. GGV, standard reports and YMD
 use it; YMD adds its 2D/3D controls and captured-state inspector.
-`static/ui/study_progress.js` groups execution by simulation type, retaining
+`app/ui/static/ui/study_progress.js` groups execution by simulation type, retaining
 per-variant status, elapsed time and failures. Its header disclosure opens for
 active runs and remains available after completion. Progress bars count finished
-cases; successful and failed cases remain distinct. Native YMD counts accepted
+cases; successful and failed cases remain distinct. Registered YMD counts accepted
 points per velocity. Unknown solver progress has no fabricated percentage.
 The component reads no app state or network resources; Study supplies snapshots
 and the existing job log. The workbench previews the same controls with fixtures.
@@ -176,14 +195,14 @@ saving. Labels are associated with their actual input controls.
 An analysis supplies the existing `FieldSpec` payload shape (`key`, `path`,
 `label`, `kind`, `value`, `group`, units and choices). `BobSimForms.analysis`
 renders sections and places numerical/execution controls under Advanced.
-`static/analyses/native_ymd.js` contains only native YMD field definitions and
+`app/ui/static/analyses/native_ymd.js` contains only registered YMD field definitions and
 settings validation. Its UI uses that same renderer; execution and captured-state
-visualization remain in `static/operating_points.js`. Study results selection is
+visualization remain in `app/ui/static/operating_points.js`. Study results selection is
 held in application state, rather than inferred from a select element.
 
 The component workbench at `/static/ui/workbench.html` renders these production
 components with fixture data. It includes Four Post, transient response, GGV,
-and the actual native YMD field definition, light/dark themes, disabled and invalid
+and the actual registered YMD field definition, light/dark themes, disabled and invalid
 states, and inspectable field definitions. It never starts jobs or edits saved
 vehicles. Fixture values for non-native analyses are presentation examples, not
 solver defaults. Run `pytest tests/test_shared_forms.py` for the shared input
@@ -191,24 +210,25 @@ contracts; browser verification also covers live setup and results navigation.
 
 The rest of `app.js` remains legacy orchestration and visualization code. This
 extraction does not claim that the entire frontend has been converted to separate
-components, or that native YMD accepts arbitrary study vehicle variants.
+components, or that registered YMD accepts arbitrary study vehicle variants.
 
 ## Native architecture workflow
 
-This integration branch pins BobLib PR #58 (`f35fa2f`) before merge. Select front
-and rear suspension, differential, and brake placement in Architecture.
-Full-vehicle simulations always include spatial rotor mechanics. This is fixed
-model behavior, not a configuration option. Legacy `architecture.rotor_effects`
-values are ignored by native execution and removed when vehicle data is normalized.
+Architecture selects the front and rear suspension, differential and brake placement.
+Native Full MBD maneuvers include spatial rotor mechanics. Normalization removes
+the obsolete `architecture.rotor_effects` setting. The Lite operating-point
+comparison uses scalar rotor inertia on both sides.
+
 KnC and Four Post rigs continue without rotor effects. Each supported combination has separate front KnC, rear braking KnC, rear traction,
 and maneuver executables. Rear traction uses the existing static differential-input
 shaft/housing reaction path, independent of rear brake placement. It applies
 equal contact forces and equal shaft torques; differential slip/locking dynamics,
 CV-joint force distribution and shaft bending are outside this geometry test. Other included components are listed in that view.
 
-Run prepares missing executables automatically; **Build locally** in Architecture
-can also prepare them ahead of time. Compilation requires OpenModelica,
-Modelica 4.1.0, and VehicleInterfaces 2.0.2. Builds run as cancellable app jobs.
+Run prepares missing executables automatically. Compilation requires
+OpenModelica, Modelica 4.1.0 and VehicleInterfaces 2.0.2. Builds run as
+cancellable app jobs.
+
 Successful bundles are cached in `app/user_data/cache/native`; subsequent runs
 reuse them. Architecture, BobLib source, wrapper, or host-platform changes select
 a different cache entry. Bundle checksums detect missing or changed files.
@@ -260,21 +280,19 @@ Jacobian, matching BobLib's simulation settings.
 
 Maneuvers currently inherit BobLib's saved starting pose. Changed setups are not
 automatically re-equilibrated; do not interpret their initial transient as a
-settled-state comparison. KnC and maneuver runtime validation does not certify
-all catalog combinations. KinPy remains a dependency of the reduced DynPy
-workflows. The legacy generated-record/DOE workflows still require migration to
-the new BobLib record layout; their regression gate is separate from native runs.
+settled-state comparison. KnC and maneuver validation covers the tested architectures.
+Historical record-based DOE studies have a separate regression gate.
 The legacy record writer is blocked on this revision to prevent overwriting the
 new architecture models with incompatible generated files.
 
-Ownership: `common/native_artifacts.py` builds and verifies bundles;
-`native_calibration.py` translates setup inputs; `native_runs.py` executes and
-converts results; `native_four_post.py` adapts axle runs to the four-corner report;
-`native_service.py` exposes native build/run jobs.
+Ownership: `bobsim/build/native_artifacts.py` builds and verifies bundles;
+[calibration.py](../bobsim/interfaces/native/calibration.py) translates setup inputs; [runs.py](../bobsim/interfaces/native/runs.py) executes and
+converts results; [four_post.py](../bobsim/analyses/four_post/native.py) adapts axle runs to the four-corner report;
+`app/server/native_service.py` exposes native build/run jobs.
 
 Geometry's **Travel** button opens heave, roll and front pinion sliders. They
 impose simultaneous displacements on the cached native KnC axle binaries through
-`native_travel.py`, using an unloaded initialization solve rather than the full
+[travel.py](../bobsim/interfaces/native/travel.py), using an unloaded initialization solve rather than the full
 plot protocol. Positions come from solved multibody frames; rear steering stays
 locked and stabilizer rate is zero. Positive heave raises the chassis, and roll
 is about +X. Travel never writes setup coordinates; hardpoint dragging is disabled
@@ -339,14 +357,14 @@ reaction path. The opposite axle, differential model, and spatial rotor setting
 cannot invalidate a KnC artifact. Rear traction aliases the locked rear
 DifferentialInput artifact, while its result processing still labels the run as
 traction. `make knc-catalog` prebuilds all 15 unique artifacts; see
-[the workflow](../docs/workflows.md#precompiled-geometry-catalog).
+[the workflow](../bobsim/workflows.md#precompiled-geometry-catalog).
 
 Field help popups link to the relevant BobDocs Vehicle Dynamics section, or to
 the BobSim app guide for operational controls.
 
 Section help maps Setup areas and registered workflows to the public
-[Section Reference](https://bobdyn.com/bobsim/section-reference). The maps in
-`static/app.js` are checked by `tests/app_help_traceability.cjs`; add a documented
+[Section Reference](https://bobdyn.org/bobsim/section-reference). The maps in
+`app/ui/static/app.js` are checked by `app/tests/app_help_traceability.cjs`; add a documented
 topic when adding a section/workflow. To verify built BobDocs anchors locally,
 pass its `docs/.vitepress/dist` directory as the test's third command-line
 argument (after a JSON array of workflow IDs). Keep field-level physics links
@@ -399,7 +417,7 @@ settings retain native scrolling. Loading replaces the old preview before the
 first request, and hidden Results views do not instantiate a legacy PDF viewer.
 `report_metrics.js` maps named metric views onto the underlying plot definitions.
 
-`report_editor.py` reads archived inputs, caches processed plot data, and renders
+`app/server/report_editor.py` reads archived inputs, caches processed plot data, and renders
 previews with BobSim's palette. Every page is preloaded; scrolling does not launch
 new render requests. Export renders the same definitions with print styling and
 writes a separate PDF and layout YAML. Original run files remain unchanged.
@@ -414,39 +432,16 @@ recorded CSV signals and identify unavailable processed series. Layouts are save
 per run; shared-engine simulation layouts can also be reused for subsequent runs.
 Custom Four Post layouts bypass automatic replacement of default plot definitions.
 
-Simulation results default to Animation for BobLib/Modelica and Signal Explorer
-for Python analyses, including YMD and GGV. Reports remain available for both.
-Modelica output archives trigger geometry conversion automatically; native Four
-Post uses its archived binaries and calibration. Animation failures preserve the
-simulation results and are recorded on the saved run. Legacy results without
-geometry need a new run. Reduced Python states are not offered as animations.
+**Study → Results** presents the recorded plots and signals. Native runs
+with scene data also support replay. A failed scene conversion leaves the
+numerical results intact.
 
-YMD uses 14DOF only. Every run solves nine speeds from one ninth of the
-vehicle drivetrain speed limit through that limit, using up to four workers.
-The report reference speed selects the nearest accepted recorded slice; it
-does not restrict coverage. Legacy optional speed-sweep settings are ignored.
-Its Raw CSV retains every computed speed-sweep map. Signal Explorer defaults to yaw moment versus lateral
-acceleration, with a velocity slider through recorded speeds. Both constant
-sideslip and constant steering families retain gaps at rejected points. All
-slices are preloaded and use common axis limits; dragging never starts a solve.
-Older archives with one speed remain viewable at that speed.
-
-YMD exports the sampled outer yaw-moment limits versus lateral acceleration
-and speed as CSV, PNG, and a PDF page. The explorer overlays those limits on
-each recorded carpet. Unsolved or slip-invalid triangles and empty speed slices remain gaps.
-These are sampled bounds within the configured steer/sideslip grid, not a
-guarantee of a global optimum; internal gaps in yaw authority still require
-reading the carpet. Motor power/force and braking limits also gate acceptance.
-Tire load-fit excursions are advisory in the file-backed YMD workflow: those
-states stay visible. CSV rows record equilibrium convergence, slip-fit validity,
-load-fit validity, actuator validity, actual min/max tire loads and fit limits.
-The velocity slider flags the number of displayed extrapolated states and its
-hover text gives the load range. Surface images/PDFs label extrapolation, and
-surface CSVs include a per-slice extrapolation flag. Legacy `converged` means
-accepted for display; `equilibrium_converged` distinguishes numerical closure.
-The low-level generator can still enforce load validity for strict comparisons.
-Rejected moment-state solves get bounded cold and neutral-state retries; CSV `solver_attempts` records
-this separately from convergence and fit-validity flags.
+Standard YMD evaluates nine sideslips and thirteen handwheel angles at each
+requested speed. Each accepted point gives lateral acceleration and yaw
+moment. The report plots constant-steering and constant-sideslip curves.
+The [registered grid](#native-operating-point-grid) uses its own compiled source.
+Older archives may also include sampled limits and trim curves. Their
+recorded solver settings and validity flags apply to those results.
 
 ### Lap envelope usage
 
@@ -454,20 +449,19 @@ Lap results include GGV usage images and downloadable operating-state and state-
 frequency CSVs. Frequency weights each state by time, with separate QSS prediction
 and actual transient outputs. The lap PDF includes these pages automatically.
 The exact linked GGV is archived with the run. See
-[Operating-state frequency](../docs/lap-time-simulation.md#operating-state-frequency)
+[Operating-state frequency](../bobsim/analyses/lap/README.md#operating-state-frequency)
 for axis, binning and validity conventions.
 
 ### Architecture owns compilation
 
-All app vehicle-response workflows (ramp steer, steady state, transient, step steer
-and configurable maneuver) run the cached Architecture maneuver executable through
-`native_response.py`. Four Post uses the cached axle rigs. Simulation resolves its required bundles within the run job, using the same
+Maneuver and previously saved Full MBD response procedures run the cached vehicle executable through
+[maneuver.py](../bobsim/analyses/maneuver/native.py). Four Post uses the cached axle rigs. Simulation resolves its required bundles within the run job, using the same
 preparation path as Study. Missing, stale or damaged bundles are built with the
 configured OpenModelica toolchain; compilation failures or cancellation stop the
 run before simulation. Setup-only changes reuse compatible binaries, while
 structural changes select a different cache entry. Runtime execution does not require the OpenModelica compiler.
 
-Before each app MBD setup runs, `native_balance.py` performs fresh, short neutral
+Before each app MBD setup runs, [balance.py](../bobsim/interfaces/native/balance.py) performs fresh, short neutral
 checks with the front and rear KnC binaries. It solves for effective spring free
 lengths using measured fixture reactions, with a per-corner tolerance of 2 N or
 0.5% of supported load (whichever is larger). Nonlinear curves are evaluated by
@@ -495,12 +489,9 @@ parameters. Unknown or frozen overrides fail rather than being silently ignored.
 Reports and captured Modelica signals retain the existing processing paths. The
 standalone CLI standard-study commands retain their explicit build workflow.
 
-YMD Setup offers Quick, Standard, Fine and Custom angular resolution, with full
-vehicle speed coverage and 14DOF in every mode. Angular ranges/custom point counts
-sit under Advanced; report reference speed affects only the exported report.
-Results retain the velocity slider. Completed speed slices are reused when vehicle,
-tires, solver sources and numerical settings match; report edits do not trigger
-new equilibrium solves. Job logs show cached and completed slice counts.
+The archived grid records the speeds used for a solve. Report layout edits
+reuse those samples. Changing the study inputs can require new operating
+points and a new comparison with Full MBD.
 
 Results opens directly as the interactive report for a completed run, with inline
 layout editing, Save and Export PDF. There is no separate editor or Files/back
@@ -510,14 +501,11 @@ simulation settings. Legacy runs with only a PDF show that report directly.
 
 ## Vehicle studies and sweeps
 
-`static/study_plan.js` normalizes the vehicle-case and registered DAE execution
-adapters into one simulation contract for Setup and Run review. YMD is added
-through the simulation picker, appears only when configured, and uses the same
-Configure button and per-simulation run selection. Removing its configuration
-preserves its saved runs. Existing registered calibrations retain their scope;
-the native solver does not yet bind arbitrary Study vehicle variants. Existing
-QSS YMD configurations and results retain their original model identity.
-
+`app/ui/static/study_plan.js` presents a common setup and run plan for the two YMD
+paths. **YMD** applies to the assigned study vehicles. **YMD (registered
+vehicle)** appears separately when a local source is registered and the
+study has no active registered grid. It retains that source’s calibration.
+Removing the configuration preserves saved runs.
 
 **Study** uses **Setup**, **Run** and **Results** navigation. Setup contains the
 baseline, parameter-sweep action and configured simulations. Existing variants
@@ -529,7 +517,7 @@ edits; leaving Study restores the editors to their normal screens.
 The run log stays in the Study header. **Run** opens the review page and does not
 launch simulations. The review page
 lists the actual vehicle/simulation pairs, including required lap inputs, using
-`run_plan` from the backend dependency planner. It also shows the configured native
+`run_plan` from the backend dependency planner. It also shows the configured registered
 YMD sweep and its compiled vehicle in that same table. Each simulation can be
 included or excluded explicitly. Required inputs follow their consumer selection. **Run simulation** starts the displayed selection
 and stays on the review page with progress and cancellation; **View results** opens
@@ -537,12 +525,12 @@ the shared result viewer. Empty selections and invalid dependency plans cannot r
 Pending edits are saved before review, and changes detected at submission require
 reviewing the refreshed plan. A submission guard prevents duplicate clicks.
 
-`frontend/src/study/RunReview.tsx` is the pure shared review component; `studies.js` owns navigation,
+`app/ui/src/study/RunReview.tsx` is the pure shared review component; `studies.js` owns navigation,
 selection and requests. Native sweep registration happens before the vehicle batch
 reserves the shared workspace; both retain their existing execution budgets and
 archives. If one launch succeeds and the next fails, the error identifies which
 group started. Cancel run cancels both active groups; native cancellation does not
-require the workspace lock. `tests/study_run_browser.cjs` exercises the flow with
+require the workspace lock. `app/tests/study_run_browser.cjs` exercises the flow with
 all execution requests intercepted, so it never runs simulations.
 
 Results shows live case status, progress logs, cancellation, saved run history,
@@ -572,16 +560,13 @@ vehicles and a batch to 1,000 cases. Sweeps change only the requested values:
 saved free lengths stay unchanged. Native suspension runs calibrate neutral spring support
 in the run workspace for every setup, including spring-rate variants.
 
-Add simulations directly in Study → Simulations, or copy a configured simulation
-from the existing simulation library. Open simulation exposes its own setup and
-results. Each simulation targets all vehicles (including future variants), or
-an explicit selection of one or more vehicles. Removing a targeted vehicle never
-silently changes that selection to all vehicles. Vehicle targeting remains inside each simulation's setup; the main view
-runs all configured pairs. Adding a simulation opens its setup immediately. Edits update only
-that study simulation; previous run snapshots stay intact.
-Four Post, GGV, YMD, racing lines, QSS laps, and the native Modelica response workflows are supported. QSS laps run their linked GGV and racing-line cases first for each vehicle; a failed prerequisite blocks that lap. Transient laps are not yet supported in studies.
+**Add simulation** opens the new analysis settings. The target can include
+all vehicles, including future variants, or an explicit selection. Removing
+one vehicle from a selection preserves the scope of that selection.
+The run plan schedules linked GGV and racing-line cases before each QSS lap.
+A failed prerequisite blocks that lap. The Michigan driver runs separately.
 
-Run cases creates an immutable batch of the targeted vehicle/simulation pairs.
+**Run simulation** creates an immutable batch of the targeted vehicle/simulation pairs.
 Native cases execute concurrently in private workspaces within the device CPU/RAM
 budget. Shared-input workflows execute exclusively in dependency order. Native bundles are reused or built locally
 when missing. Each successful case retains the normal report, vehicle/config
@@ -601,16 +586,16 @@ including PDF-only archives without reconstructible plot data. Metrics and raw c
 are available in the Signals tab. Old batches
 remain unchanged when the study is edited.
 
-`studies.py` owns storage, sweep expansion, execution, comparisons and export;
-`study_reports.py` shares the archived report inputs and renderer;
-`common/reporting/envelope_results.py` supplies GGV and native YMD plot definitions
-from recorded samples. Native YMD uses the same load/preview/export report API,
+`app/server/studies.py` owns storage, sweep expansion, execution, comparisons and export;
+`app/server/study_reports.py` shares the archived report inputs and renderer;
+`bobsim/reporting/envelope_results.py` supplies GGV and registered YMD plot definitions
+from recorded samples. Registered YMD uses the same load/preview/export report API,
 validates study attachment and exports one accepted-grid plot per velocity.
 PDFs identify the compiled calibration and acceptance status; missing grid points
 remain gaps. This does not make that calibration an editable study vehicle.
-`study_insights.py` derives parameter axes and input differences from archived batch vehicles;
-`static/study_insights.js` supplies workflow output labels and sensitivity comparisons;
-`static/studies.js` owns the study UI. Data lives in
+`app/server/study_insights.py` derives parameter axes and input differences from archived batch vehicles;
+`app/ui/static/study_insights.js` supplies workflow output labels and sensitivity comparisons;
+`app/ui/static/studies.js` owns the study UI. Data lives in
 `app/user_data/workspaces/studies`. The runners still consume shared active
 inputs: a durable journal restores their exact original bytes on completion,
 cancellation or next app startup after interruption. Inputs remain locked for
@@ -637,7 +622,7 @@ Selecting a type exposes the selected archive's vehicle results: Baseline,
 Variant 1, Variant 2, and so on (or their custom names). Selecting a variant
 sets the report reference and displays that vehicle; Compare vehicles adds
 overlays. The archive library selects a different imported or retained batch.
-Native YMD retains its named calibration results in the same header.
+Registered YMD retains its named calibration results in the same header.
 Opening the index does not load comparison data or render plots.
 The Analysis selector appears only when the selected result set has multiple
 analyses of that type. Result-set selection persists separately for each type.
@@ -656,7 +641,7 @@ Execution status appears separately from recorded acceptance metrics. Case
 failures, model fidelity, archived report notes, and configured acceptance criteria
 are available alongside the plots. Missing acceptance diagnostics remain explicit;
 configured thresholds alone do not establish that an archived result passed them.
-Native YMD uses the same Results selectors and actions, retaining its
+Registered YMD uses the same Results selectors and actions, retaining its
 2D/3D plots, accepted-point inspector, and study-scoped history. Its run, velocity,
 and view mode persist in session storage. Its compiled calibration and separate
 generation lifecycle remain explicit; it does not inherit vehicle sweep edits.
@@ -666,7 +651,7 @@ The Four Post LLTD page compares the elastic prediction
 with a **derived cornering equilibrium**. Both stiffnesses include springs and
 anti-roll bars. The arbitrary 40/50/60% reference lines are removed.
 
-`simulations/response/mbd/four_post/load_transfer.py` closes roll-moment balance
+`bobsim/analyses/four_post/load_transfer.py` closes roll-moment balance
 using measured unloaded MBD reaction moments and pulse-minus-unloaded response
 per unit lateral force. Sprung lateral-force shares follow longitudinal CG
 position and zero steady yaw moment. Lateral acceleration is solved for each
@@ -709,26 +694,26 @@ vehicles remain identifiable in their archived configuration tables.
 **Import results** adds it to the current study, with new archive identities and
 rebased attachments. It preserves the editable vehicle and simulation setup.
 Standard batches carry their archived vehicle/configuration snapshots, report
-layouts, signals and available scenes; native YMD packages retain the calibration
+layouts, signals and available scenes; registered YMD packages retain the calibration
 contract, captured operating-point states and slice results. Imported native
 archives do not register or execute code. Repeated imports remain distinct.
 The Results header's **Export → Archive package** uses the same export operation;
 report PDF export remains separate.
 
-`study_status.py` compares current vehicle and simulation inputs with captured
+`app/server/study_status.py` compares current vehicle and simulation inputs with captured
 batch inputs, including linked simulation dependencies. The overview distinguishes
 matching successful inputs, changed inputs and cases that have not run. This is
 input coverage, not source/binary equivalence or physical validation. Historical
 completion is shown in run review; active progress remains visible throughout Study.
-`study_setup.py` derives procedure summaries for the execution review. The GGV
-summary describes the effective automatic nine-speed grid, not ignored legacy
-speed settings. The reference-metric speed remains editable independently.
+`app/server/study_setup.py` derives the displayed speeds and sampling from the analysis
+configuration. GGV reports radial directions and YMD reports the size of
+the sideslip and handwheel grid.
 
-`study_runs.py` owns result-set descriptions and metadata updates;
-`static/study_runs.js` owns the saved-run library interface. `packages.py` handles validated
+`app/server/study_runs.py` owns result-set descriptions and metadata updates;
+`app/ui/static/study_runs.js` owns the saved-run library interface. `app/server/packages.py` handles validated
 attachments for result sets and whole studies through the same package format.
-`study_variants.py` owns stable variant names and configuration summaries;
-`static/ui/variant_summary.js` renders those differences in setup and archives.
+`app/server/study_variants.py` owns stable variant names and configuration summaries;
+`app/ui/static/ui/variant_summary.js` renders those differences in setup and archives.
 
 **Export study** writes a `.study.bobsim` package. **Import study** opens it as a
 new study with its vehicles, simulation setups, run history, report layouts,
@@ -749,11 +734,11 @@ or built for their platform. They are not copied into every study. Archived
 results can be viewed without rerunning a solver; rerunning requires a compatible
 BobSim version and the appropriate native binaries. Study batch execution supports the workflows listed above.
 
-`packages.py` owns portable attachment discovery, integrity checks, and import;
-`static/packages.js` provides the import/export controls. Import uses a streamed
+`app/server/packages.py` owns portable attachment discovery, integrity checks, and import;
+`app/ui/static/packages.js` provides the import/export controls. Import uses a streamed
 ZIP upload and never extracts archive entries into arbitrary filesystem paths.
 
-`study_dependencies.py` owns QSS lap input creation and dependency ordering for
+`app/server/study_dependencies.py` owns QSS lap input creation and dependency ordering for
 Study execution. Study laps reuse the shared Setup and input picker, and
 `data_services.linked_lap_config` validates and binds archived inputs for both
 ordinary laps and study cases. Study binding receives only the current vehicle's
@@ -778,9 +763,8 @@ BobLib's elastic element; maneuvers use its damped element with BobLib's existin
 damping calibration, using the mean one-sided stiffness at the unloaded origin.
 Table values and active row counts are runtime parameters of the same binary.
 Runtime table edits go through the manifest setter checks;
-a rigid or obsolete binary cannot silently accept them. Reduced-order envelope
-and lap models do not consume these wheel-bearing rates. Compliant variants
-require compatible local builds until corresponding artifacts are published.
+a rigid or obsolete binary cannot silently accept them. The packaged Lite configuration requires wheel-bearing compliance to be
+disabled. A compliant variant requires a compatible native model.
 
 ### Differential setup
 
@@ -804,14 +788,12 @@ not establish a hardware calibration; the existing 0.85 reference law is retaine
 
 ## Native operating-point grid
 
-Study → **Simulations → YMD** runs speed slices of the exported BobLib DAE
-through the shared **Run analysis** / **Cancel run** commands. Settings remain
-in the analysis view; **Study Results → study type → analysis → run** opens
-the saved output. The 2D view shows yaw moment versus
-lateral acceleration at a selected velocity; the rotatable 3D view adds velocity
-as its third axis. Click or keyboard-select a computed point in either view to
-open the same vehicle-state inspector. Curves preserve missing-point gaps; no
-interpolated surface or inferred operating points are added.
+**Study → Add simulation → YMD (registered vehicle)** uses the exported BobLib
+DAE selected in its setup. **Run → Run simulation** launches its speed slices.
+**Results** opens the saved output. The 2D view shows yaw moment versus
+lateral acceleration at a selected speed. The 3D view adds speed as its
+third axis. Selecting a computed point opens the same vehicle-state
+inspector in either view. Missing points leave gaps in the curves.
 
 The sideslip × steering-command grid remains under **Run progress**,
 opening automatically while a batch runs. Red cells are queued/solving;
@@ -833,9 +815,14 @@ it does not apply the currently open Setup vehicle. Register trusted local code
 and an existing dedicated YMD native export using:
 
 ```sh
-python -m app.operating_points --package /path/to/ymd_package \
+python -m app.server.operating_points --package /path/to/ymd_package \
   --boblib /path/to/BobLib --label "My compiled vehicle"
 ```
+
+A repeat request reuses a complete slice from the same archive when the
+compiled vehicle, runner code, capture signals and speed match. Each new
+run has its own copies of the captured points. Removing or changing the
+original files invalidates that cache entry.
 
 The BobLib checkout must include `Tests/native_ymd.py` with `--speed`,
 `--jacobian-cache` and `--capture-signals` support. Each slice runs in a separate
@@ -844,14 +831,14 @@ speeds, defaults to two workers, and limits each slice to 300 seconds. No FMU or
 reduced model substitutes for the registered DAE. Preparing an export for an
 arbitrary Setup configuration is not yet automated by this view.
 
-`app/operating_points.py` owns registration, status and archives;
-`simulations/envelope/native/ymd.py` supervises the processes;
-`visualization/operating_point.py` maps native frames into the existing viewer;
-`static/operating_points.js` owns the grid and inspector. Data resides under
+`app/server/operating_points.py` owns registration, status and archives;
+`bobsim/interfaces/equations/ymd.py` supervises the processes;
+`bobsim/visualization/operating_point.py` maps native frames into the existing viewer;
+`app/ui/static/operating_points.js` owns the grid and inspector. Data resides under
 `app/user_data/results/operating-points/`. Local code paths are registered by CLI,
 not accepted from browser requests.
 
-Native YMD plots are embedded in the shared Study results workspace. The Run study page owns launch and cancellation requests;
+Registered YMD plots are embedded in the shared Study results workspace. The Run study page owns launch and cancellation requests;
 the native component owns setup, 2D/3D plots, progress and captured-state inspection.
 Compiled-source selection, speeds and worker count are saved in the study's
 `operating_points` record, together with references to its archived batches.
@@ -871,7 +858,7 @@ fresh per request, including both Modelica build targets.
 
 ### Study workspace responsiveness
 
-`static/study_workspace.css` owns the native-analysis styling and compact Study
+`app/ui/static/study_workspace.css` owns the native-analysis styling and compact Study
 chrome. Setup, Run and Results share a compact navigation strip; there is no
 second vehicle/simulation selection tree. The editor scrolls within the workspace,
 including in smaller windows. Plot colors follow the app theme.
@@ -880,7 +867,7 @@ Enter or Space opens the state inspector. Loading a different point clears the
 old state and download until the new snapshot arrives.
 
 Startup reads independent configuration resources concurrently. Vehicle and
-saved-scene metadata use `common.yaml_io.safe_load`, which selects LibYAML's
+saved-scene metadata use `bobsim.vehicle.yaml_io.safe_load`, which selects LibYAML's
 safe parser when installed and otherwise uses the Python safe parser. Values
 and object-construction restrictions remain the same. Diagnostics are loaded
 for the visible setup panel; stale tire responses cannot replace newer data.
@@ -905,7 +892,7 @@ parsing, and legacy YAML uses the same safe compiled parser as vehicle loading.
 
 ### Local compute budget
 
-`common/compute_budget.py` sizes worker pools from the available CPU affinity and
+`bobsim/studies/compute_budget.py` sizes worker pools from the available CPU affinity and
 free RAM, including Linux cgroup v2 limits. It reserves 2 GiB and up to two CPU
 threads for the UI and other applications. The CPU reserve is at most a quarter
 of the host, so a 4-thread CI runner keeps 3 workers. `BOBSIM_RESERVED_CPUS`
@@ -914,7 +901,7 @@ ceiling of eight workers; isolated axle probes budget 512 MiB each. Unknown memo
 capacity falls back to one worker. `BOBSIM_MAX_WORKERS` can lower the ceiling.
 These are conservative admission estimates, not enforced OS memory limits.
 
-`app/study_workers.py` runs independent Four Post and MBD response cases in
+`app/server/study_workers.py` runs independent Four Post and MBD response cases in
 separate processes under `workspaces/study-runs`. Inputs and outputs are private;
 verified runtime files are hard-linked where possible, then copied by the binary
 runner before execution. Completed archives appear in the ordinary result library.
@@ -937,8 +924,8 @@ user-facing configuration setting.
 The Study results contract has four parts: plotted curves, scalar metrics,
 raw signals, and diagnostics/provenance. The archive is authoritative. Viewing
 results never solves a model or substitutes the current setup for archived inputs.
-The following inventory was checked against the workflow producers and registry;
-individual archives may contain only the configured subset of these outputs.
+This inventory covers current and archived procedures. Each archive contains
+the outputs selected when the study ran.
 
 | Study | Recorded information | Presentation and interpretation |
 | --- | --- | --- |
@@ -948,44 +935,45 @@ individual archives may contain only the configured subset of these outputs.
 | Step steer / transient step | Lateral acceleration, yaw rate, sideslip and roll histories; peaks, final values, DC gains, rise/peak/settling times, overshoot and velocity sensitivity | Time histories and metrics, with source velocity and representative maneuver retained. Empty or nonfinite metrics remain unavailable. |
 | Sine / transient frequency | Steering and response histories; lateral/yaw gain and phase versus frequency; peak gain/frequency, approximate bandwidth, lag, phase thresholds/slopes, gain variation and sine-fit errors | Gain/phase plots plus metric definitions. Step and frequency metrics with the same name retain separate group keys; they must not overwrite each other. |
 | MBD maneuver | Configured steering-input response, recorded vehicle signals and associated report curves | Time-domain inspection. Available outputs depend on the maneuver/report configuration; this is not a promise of an FRF for every arbitrary input. |
-| GGV | Velocity, lateral acceleration, acceleration/braking boundary values and feasibility flags; envelope area/volume, reference/mean/min/max limits, speeds of extrema, fill factor and longitudinal balance; configured track-proxy metrics | Interactive 2D boundaries, velocity slices, 3D closed surfaces with recorded points, sampled extrema versus velocity, scalar metrics and CSV. Invalid samples split curves. Complete closed slices are triangulated between adjacent recorded velocities, with end caps at the sampled speed limits. Incomplete or open boundaries remain unfilled. The surface interpolates between samples; its faces are not additional solved states. Sampled peak acceleration is distinct from zero-lateral acceleration. This registered workflow and the inspected archive use DynPy QSS; their CSV has no full MBD state. |
-| Native YMD | Accepted/rejected steering × sideslip × velocity cells; lateral acceleration, yaw moment, residual/contact/acceptance data; captured state, derivatives/algebraics, controls, tire loads and scene geometry where capture supplies them | Existing 2D/3D grid, progress and point/state inspector. A held operating point is not a restartable integrator checkpoint. The selected compiled calibration does not apply editable vehicle variants automatically. |
+| GGV | Speed, lateral acceleration, drive and braking limits | The signed acceleration table supplies each speed slice. A radial GGV provides the limits for a QSS lap. Interpolated surfaces connect the recorded samples. |
+| YMD | Speed, sideslip, handwheel angle, lateral acceleration, yaw moment and holding torque, pedal, yaw rate, maximum residual and lock state | Lite solves the grid for the assigned study vehicle. The report groups points by steering angle and sideslip at each speed. |
+| Registered YMD | Accepted/rejected steering × sideslip × velocity cells; lateral acceleration, yaw moment, residual/contact/acceptance data; captured state, derivatives/algebraics, controls, tire loads and scene geometry where capture supplies them | Existing 2D/3D grid, progress and point/state inspector. A held operating point is not a restartable integrator checkpoint. The selected compiled calibration does not apply editable vehicle variants automatically. |
 | Legacy YMD | Raw yaw-moment map, scalar metrics, limit-surface CSV/image and zero-yaw trim CSV where exported | Preserve these as separate archived products; they do not imply a native capture. Native and legacy exports must not be silently interchanged. |
 | Racing line | Line coordinates, path/track geometry and clearance signals, saved line JSON and original report | Raw signals and saved line product. A dedicated linked track view remains a presentation gap. |
 | QSS lap | Lap times, speed/acceleration versus distance, line and optimizer convergence, GGV range/use, track length, model/power/provenance context, selected track/usage images | Top-level saved Summary scalars, raw signals and original report. A linked track/distance/limit-utilization view remains a presentation gap. Summary structures and line geometry are not flattened into scalar metrics. |
 
 ### Interactive report adapter
 
-`common/reporting/interactive.py` resolves the same processed curves, axis scales,
-linear fits and references as the PDF plot definitions. `app/study_reports.py`
+`bobsim/reporting/interactive.py` resolves the same processed curves, axis scales,
+linear fits and references as the PDF plot definitions. `app/server/study_reports.py`
 serves them with `action: data`, enforcing the existing study/archive/vehicle
 selection. No Matplotlib rasterization occurs for browser plots. GGV capability
 curves use only finite feasible samples and are explicitly labelled sampled limits.
 PDF export retains the common report pipeline.
 
-`ui/plot_camera.js` supplies the common above/front orientation for GGV and YMD:
+`app/ui/static/ui/plot_camera.js` supplies the common above/front orientation for GGV and YMD:
 lateral acceleration and response span the horizontal plane; velocity is
 vertical, so velocity slices stack from low speed at the bottom to high speed at
 the top. Initial views and reset use the same orthographic camera convention.
 
-`ui/envelope_plot.js` is the shared SVG renderer for GGV and native YMD. Their
+`app/ui/static/ui/envelope_plot.js` is the shared SVG renderer for GGV and registered YMD. Their
 adapters supply the recorded curves, point identity and labels. Velocity remains
 vertical in 3D; both views share rotation, zoom, reset, selection and the compact
 legend. GGV displays every recorded point over a translucent surface, built by
-`ui/envelope_surface.js` from explicit branch/completeness metadata. Mesh faces
+`app/ui/static/ui/envelope_surface.js` from explicit branch/completeness metadata. Mesh faces
 are batched by color and depth for responsive rotation; missing slices and
 vehicles are never bridged. YMD retains its grid curves and marker density limit;
 all samples remain in paths and hit testing.
 
-`ui/result_chart.js` accepts resolved data and uses that renderer for envelope
+`app/ui/static/ui/result_chart.js` accepts resolved data and uses that renderer for envelope
 plots, with an injected Plotly instance for other report curves. It provides
 expansion, keyboard-accessible numeric sample inspection, and plot CSV. `result_assets.js`
 lazily loads the pinned offline Plotly bundle; shared UI components make no result
 API calls. Charts purge their render state and resize observers when replaced.
-`ui/result_summary.js` is the shared scientific-results component for standard
-studies and native YMD. It presents key values at an explicit condition, quantity
+`app/ui/static/ui/result_summary.js` is the shared scientific-results component for standard
+studies and registered YMD. It presents key values at an explicit condition, quantity
 definitions, model/method context, a searchable full-value table and summary JSON.
-`ui/result_catalog.js` provides pure selection of quantities, conditions and result
+`app/ui/static/ui/result_catalog.js` provides pure selection of quantities, conditions and result
 groups. Conditions are the union across compared vehicles; missing observations
 stay missing, and repeated frequency samples are not arbitrarily collapsed into
 one headline value. Comparison cards show each selected vehicle explicitly.
@@ -997,14 +985,14 @@ and incompatible axis definitions or conditions are omitted with an explicit not
 The table renders at most 25 observations at a time, retaining all observations in
 the summary export. Search and condition/group changes reset its page.
 The Study Results tab keeps these values alongside the existing curve/surface
-viewer; raw signals live under Diagnostics. `ui/result_metrics.js` retains the
+viewer; raw signals live under Diagnostics. `app/ui/static/ui/result_metrics.js` retains the
 legacy metric-table adapter for other consumers. Neither shared component reads
 application state or calls APIs.
 
 Remaining data-contract gaps: GGV's configured track-performance and velocity
 profile CSVs are produced outside the currently registered archive outputs, so
 older packages cannot recreate those detailed curves from the aggregate metrics.
-`common/reporting/lap_results.py` now adapts saved lap/line CSVs into common views
+`bobsim/reporting/lap_results.py` now adapts saved lap/line CSVs into common views
 for speed versus distance, path, curvature and tracking errors. QSS path-axis and
 transient body-axis accelerations occupy separate plots. Missing samples and
 station wraps break curves; track-coordinate views preserve equal axis scale.
@@ -1014,9 +1002,9 @@ remain separate work. No proxy is relabeled as a measured or MBD result.
 ### Standard scientific results
 
 New archives also contain the study archive entry **files/study-results.json**, schema
-`bobsim.study-results.v1`. Native YMD saves the same contract at sweep completion,
+`bobsim.study-results.v1`. Registered YMD saves the same contract at sweep completion,
 including failed/cancelled runs. The machine-readable transport schema is
-`common/results/study-results.schema.json`; `schema.py` additionally validates
+`bobsim/results/study-results.schema.json`; `schema.py` additionally validates
 definition references, duplicate identities, finite coordinates, units and
 acceptance/availability relationships.
 
@@ -1031,8 +1019,8 @@ The contract separates:
 - **Method/correlation:** recorded engine and procedure, model assumptions,
   measurable counterpart and conditions needed for a fair comparison.
 
-`common/results/catalog.py` declares the public quantities and expected units.
-`common/results/view_catalog.py` declares curve/surface families and physical
+`bobsim/results/catalog.py` declares the public quantities and expected units.
+`bobsim/results/view_catalog.py` declares curve/surface families and physical
 dimensions independently of plot layouts. Unknown views retain their archived
 axis definitions and appear under Other outputs.
 Only matching definitions are promoted into the primary viewer. Unit spelling
@@ -1044,7 +1032,7 @@ original producer descriptions, calculation details and source hashes remain
 available. Unknown conventions remain explicit.
 
 `assemble.py` adapts the metric observations and registers archived curve/surface
-references. Large arrays stay in processed report data. `app/study_results.py`
+references. Large arrays stay in processed report data. `bobsim/studies/study_results.py`
 loads durable results as authoritative and adapts older archives read-only.
 `POST /api/studies/report` with `action: results` returns selected cases using the
 same study/archive membership checks as plots. Optional `scope: summary` excludes
@@ -1053,7 +1041,7 @@ the full YMD table for the headline view. Point selection still loads its captur
 state. Summary JSON is this declared projection; portable result packages retain
 the complete stored contract and source artifacts.
 
-`common/results/calculations.py` supports declarative version 1 `difference` and
+`bobsim/results/calculations.py` supports declarative version 1 `difference` and
 `ratio` recipes in the archived analysis configuration. Example:
 
 ```yaml
@@ -1083,18 +1071,18 @@ transient lap with a QSS reference. Correlation is `not_assessed` until a separa
 measured-data comparison exists; numerical feasibility is recorded independently.
 No vehicle simulation or solver setting changes are introduced by this layer.
 
-Browser regression coverage lives in `tests/result_viewer_browser.cjs`. Run it
+Browser regression coverage lives in `app/tests/result_viewer_browser.cjs`. Run it
 against an app server with `BOBSIM_URL`, `PLAYWRIGHT_MODULE` (or an installed
 `playwright-core`) and `CHROMIUM_EXECUTABLE` configured. Default mode checks the
 fixture-only workbench. `--live` additionally navigates existing GGV, Four Post
-and native YMD archives and selects a captured state; it never launches a study.
+and registered YMD archives and selects a captured state; it never launches a study.
 
 ### Study metric records
 
 New saved runs include the study archive entry **files/study-metrics.json** (`bobsim.study-metrics.v1`).
-Native YMD writes the same schema alongside `run.json` when the sweep terminates,
+Registered YMD writes the same schema alongside `run.json` when the sweep terminates,
 including failed or cancelled sweeps. The existing metrics CSV, report data and
-raw signals remain intact. `app/study_metrics.py` reads the durable artifact when
+raw signals remain intact. `bobsim/studies/study_metrics.py` reads the durable artifact when
 present; legacy archives are adapted in memory without rewriting their files.
 Study report action `metrics` returns this contract for selected standard cases
 or an attached native run, independently of plot rendering. This is the data
@@ -1127,8 +1115,8 @@ artifacts; metrics do not duplicate them.
 | Step / transient | Final/peak response, rise and peak response times, DC gains, absolute/percent overshoot and available settling measures, for acceleration/yaw/sideslip/roll | Preserve velocity and maneuver settings. Do not conflate a final-window average with independently established steady state. Generic/legacy step implementations require their own timing-method audit. |
 | Sinusoidal / frequency | Per-frequency lateral-acceleration and yaw gains, phase and normalized fit residuals; reported bandwidth, resonance/peak gains and velocity trends | Retain both velocity and frequency on every fitted observation. Phase is in degrees in the current evaluator. Bandwidth requires an observed crossing; missing coverage cannot establish a bandwidth. |
 | GGV | Existing area/volume, reference-speed and track-proxy metrics; additionally per-speed signed acceleration/braking and left/right lateral extrema, extremum location and feasible/rejected sample counts | New per-slice values are **sampled extrema**, not interpolated limits or zero-lateral trims. Global producer metrics retain their original definitions. No surface interpolation becomes an additional solved operating point. |
-| Native YMD | Per-speed accepted/rejected/unresolved counts and sampled lateral/yaw extrema; pointwise acceleration, yaw moment, residual, acceptance and reported differential state | Retain velocity, sideslip and steering coordinates. Rejected finite values remain diagnostic. Full captured states are separate. Derivatives, normalized moments, stability index and yaw-moment reserve require verified constraints/reference quantities before being introduced. |
-| Legacy YMD | Existing peak/trim/gradient/range/balance and convergence metrics, including producer speed-sweep summaries | Preserve producer definitions and raw/trim/limit-surface files; do not equate legacy calibration or acceptance with native YMD. |
+| Registered YMD | Per-speed accepted/rejected/unresolved counts and sampled lateral/yaw extrema; pointwise acceleration, yaw moment, residual, acceptance and reported differential state | Retain velocity, sideslip and steering coordinates. Rejected finite values remain diagnostic. Full captured states are separate. Derivatives, normalized moments, stability index and yaw-moment reserve require verified constraints/reference quantities before being introduced. |
+| Legacy YMD | Existing peak/trim/gradient/range/balance and convergence metrics, including producer speed-sweep summaries | Preserve producer definitions and raw/trim/limit-surface files; do not equate legacy calibration or acceptance with registered YMD. |
 | Maneuver | Existing producer summaries/metrics and full response signals | An arbitrary maneuver does not automatically define a step-response or frequency-response experiment. Additional reductions need an explicit procedure. |
 | Racing line | Recorded line length, gate count, clearance, vehicle width and construction method | Keep geometry and its source signature; line geometry is not a tire-limit performance result. |
 | QSS / transient lap | Lap time and delta, completion/convergence, track length and maximum speed, tracking errors, runtime and recorded GGV-range/usage diagnostics | Preserve method, linked envelope/line provenance and time-weighted usage. Nested `envelope_usage` scalar diagnostics are retained explicitly; arbitrary nested state arrays are not flattened. |
@@ -1136,7 +1124,7 @@ artifacts; metrics do not duplicate them.
 #### SAE J670 terminology basis
 
 The checked local reference is **SAE J670 JAN2008, Vehicle Dynamics Terminology**.
-`common/reporting/metric_catalog.py` stores section references and producer-specific
+`bobsim/reporting/metric_catalog.py` stores section references and producer-specific
 clarifications, without bundling the publication. These are marked
 `reference_only`, not a statement that every existing calculation conforms.
 The recorder distinguishes producer standard labels from verified terminology.
@@ -1168,12 +1156,12 @@ execution status and measured correlation.
 
 ### Study usability checks
 
-`tests/study_usability_browser.cjs` verifies that a saved multivehicle run survives
+`app/tests/study_usability_browser.cjs` verifies that a saved multivehicle run survives
 simulation switching, a missing simulation is explicit, vehicle selections remain
 scoped to their archive, and both themes fit the result plot in a 1366 × 768 viewport.
 It also checks YMD speed selection and the selected-state inspector. It uses the
-same browser environment variables as `tests/result_viewer_browser.cjs` and rejects
-configuration writes and execution requests. `tests/study_run_browser.cjs` checks
+same browser environment variables as `app/tests/result_viewer_browser.cjs` and rejects
+configuration writes and execution requests. `app/tests/study_run_browser.cjs` checks
 launch and cancellation with intercepted requests; it does not execute solvers.
 
 Result summaries and plots share a plot/inspector layout. Displayed acceleration
@@ -1182,7 +1170,7 @@ JSON exports remain unchanged. Solver diagnostics and report formatting are
 secondary disclosures. Sweep labels include component context; raw array cells
 and categorical configuration fields remain under All configuration fields.
 
-`tests/study_workspace_browser.cjs` checks study switching and failed-switch
+`app/tests/study_workspace_browser.cjs` checks study switching and failed-switch
 recovery, sweep preview, direct simulation picking and creation into settings.
 Creation is intercepted and no simulations run. Opening an existing simulation
 uses its normal load endpoint, which installs the saved settings as the active

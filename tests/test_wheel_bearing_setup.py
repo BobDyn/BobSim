@@ -5,8 +5,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from app import data_services, native_calibration
-from common import native_artifacts as native
+from app.server import data_services
+from bobsim.interfaces.native import calibration as native_calibration
+from bobsim.build import native_artifacts as native
 
 
 def vehicle():
@@ -63,7 +64,7 @@ def test_bearing_calibration_uses_si_axes_and_rejects_rigid_binary(monkeypatch):
 
 
 def test_linear_migration_preserves_each_axis_and_stores_only_tables():
-    from common.bearing_curves import normalize
+    from bobsim.vehicle.bearing_curves import normalize
     value = {'enabled': True, 'translation_stiffness': {'x': 12345., 'y': 67890., 'z': 24680.}}
     normalize(value)
     assert 'translation_stiffness' not in value
@@ -77,13 +78,13 @@ def test_linear_migration_preserves_each_axis_and_stores_only_tables():
                                   [[-1, -1], [1, 1]], [[0, 0], [1, float('inf')]],
                                   [[0, 0], [True, 1]], [[0, 0]] * 65])
 def test_invalid_bearing_curves_are_rejected(table):
-    from common.bearing_curves import validate_table
+    from bobsim.vehicle.bearing_curves import validate_table
     with pytest.raises(ValueError):
         validate_table(table)
 
 
 def test_maneuver_bearing_tables_do_not_skip_mass_and_powertrain_setters(monkeypatch):
-    from common.bearing_curves import center_stiffness
+    from bobsim.vehicle.bearing_curves import center_stiffness
     data = vehicle()
     data['front']['wheel_compliance']['enabled'] = True
     rows = [[-.001, -200], [0, 0], [.001, 100], [.002, 2000]]

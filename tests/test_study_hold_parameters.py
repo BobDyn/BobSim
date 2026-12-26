@@ -12,15 +12,15 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-BOBLIB = ROOT / "engines" / "boblib" / "BobLib"
+BOBLIB = ROOT / "external/BobLib/BobLib"
 VEHICLE_SIM_BASE = BOBLIB / "Experiments" / "Standards" / "BaseClasses" / "PartialVehicleSim.mo"
 MANEUVER = BOBLIB / "Drivers" / "Internal" / "Maneuver.mo"
-STUDY_CONFIGS = sorted((ROOT / "simulations").rglob("*_config.yml"))
+STUDY_CONFIGS = sorted((ROOT / "bobsim/analyses").rglob("*_config.yml"))
 
 
 def _require_boblib() -> None:
     if not VEHICLE_SIM_BASE.is_file() or not MANEUVER.is_file():
-        pytest.skip("engines/boblib is not checked out (run make init)")
+        pytest.skip("external/BobLib is not checked out (run make init)")
 
 
 def _mode_numbers() -> dict[str, int]:

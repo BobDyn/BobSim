@@ -6,8 +6,8 @@ import os
 import pytest
 import yaml
 
-from app.native_travel import point_frames, travel_payload
-from common.native_artifacts import ROOT
+from bobsim.interfaces.native.travel import point_frames, travel_payload
+from bobsim.build.native_artifacts import ROOT
 
 
 @pytest.mark.parametrize("pose", [None, {}, {"heave_mm": math.nan, "roll_deg": 0, "steer_deg": 0},
@@ -22,7 +22,8 @@ def test_direct_and_bellcrank_use_connected_rod_frames():
     direct = point_frames("front", "direct")
     bellcrank = point_frames("front", "bellcrank_stabar")
     assert direct["front-left-rod"] == "axle.leftShockLinkage.frame_a.r_0"
-    assert bellcrank["front-left-rod"] == "axle.leftPushrod.frame_b.r_0"
+    assert bellcrank["front-left-rod"] == "axle.leftBellcrank.rodFrame.r_0"
+    assert bellcrank["front-right-stabar-arm"] == "axle.stabar.toRightArmEnd.frame_b.r_0"
     assert bellcrank["front-right-bellcrank-rod"] == "axle.rightBellcrank.pickupFrame1.r_0"
     assert not any("bellcrank" in key for key in direct)
 
@@ -40,7 +41,8 @@ def test_native_combined_travel_preserves_links_and_calibration():
             for side in ("left", "right"):
                 prefix = f"{axle}-{side}-"
                 for a, b in (("lower-fore-i", "lower-o"), ("upper-aft-i", "upper-o"),
-                             ("rack", "tie-o"), ("rod", "bellcrank-rod")):
+                             ("rack", "tie-o"), ("rod", "bellcrank-rod"),
+                             ("stabar-bar", "stabar-arm"), ("stabar-arm", "bellcrank-stabar")):
                     before = math.dist(base["points"][prefix + a], base["points"][prefix + b])
                     after = math.dist(moved["points"][prefix + a], moved["points"][prefix + b])
                     assert after == pytest.approx(before, abs=1e-7)
@@ -60,7 +62,7 @@ def test_travel_editor_request_lifecycle():
     node = shutil.which("node")
     if not node:
         pytest.skip("Node is required for editor behavior checks")
-    subprocess.run([node, "tests/app_travel.cjs"], cwd=ROOT, check=True, timeout=20)
+    subprocess.run([node, "app/tests/app_travel.cjs"], cwd=ROOT, check=True, timeout=20)
 
 
 @pytest.mark.skipif(os.environ.get("BOBSIM_NATIVE_INTEGRATION") != "1", reason="Requires cached native binaries")

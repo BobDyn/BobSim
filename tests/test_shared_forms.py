@@ -11,4 +11,4 @@ def test_shared_form_contracts():
     node = shutil.which('node')
     if node is None:
         pytest.skip('Node.js is required for frontend contract checks')
-    subprocess.run([node, str(Path(__file__).with_name('app_shared_forms.cjs'))], check=True)
+    subprocess.run([node, str(Path(__file__).parents[1] / "app/tests" / 'app_shared_forms.cjs')], check=True)

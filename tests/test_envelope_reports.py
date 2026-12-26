@@ -5,9 +5,9 @@ import json
 import matplotlib.pyplot as plt
 import pytest
 
-from app import report_editor, studies, study_reports
-from common.plotting.plot_types.signal_plot import SignalPlot
-from common.reporting.envelope_results import ggv, ymd
+from app.server import report_editor, studies, study_reports
+from bobsim.plotting.plot_types.signal_plot import SignalPlot
+from bobsim.reporting.envelope_results import ggv, ymd
 
 
 def test_ggv_preserves_units_feasibility_gaps_and_isolated_points():
@@ -87,7 +87,7 @@ def test_archived_ggv_supports_selection_comparison_preview_and_pdf(archive):
 
 
 def test_native_report_uses_same_actions_and_enforces_study_attachment(archive, monkeypatch):
-    from app import operating_points
+    from app.server import operating_points
     root, study = archive
     run = native_run()
     monkeypatch.setattr(operating_points, 'status', lambda _: run)
@@ -159,7 +159,7 @@ def test_comparison_does_not_relabel_incompatible_vehicle_data(archive, monkeypa
 
 def test_new_ggv_report_archives_shared_plot_inputs(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from simulations.envelope.ggv import ggv_generation as generator
+    from bobsim.analyses.ggv import ggv_generation as generator
     for name in ('title', 'ggv_summary', 'ggv_envelope', 'ggv_capability', 'ggv_track'):
         monkeypatch.setattr(generator, '_add_' + name + '_page', lambda *args: None)
     envelope = SimpleNamespace(speed=10, ay=[-1, 0, 1], ax_accel=[2, float('nan'), 3], ax_brake=[-4, -5, -4])
@@ -193,7 +193,7 @@ def test_interactive_data_uses_recorded_speed_and_does_not_bridge_rejection(arch
 
 
 def test_interactive_fits_axes_and_scale_match_report_coordinates():
-    from common.reporting.interactive import plot_data
+    from bobsim.reporting.interactive import plot_data
     page = dict(title='Response', x=dict(key='x', scale=2, label='Time (s)'),
                 y=dict(key='y', scale=100, label='Response (%)'), fit=True, xlim=[0, 4],
                 reference=dict(type='horizontal', y=50))
@@ -208,7 +208,7 @@ def test_interactive_fits_axes_and_scale_match_report_coordinates():
 
 
 def test_surface_topology_survives_processing_and_rejects_missing_samples(archive):
-    from common.reporting.interactive import plot_data
+    from bobsim.reporting.interactive import plot_data
     rows = [dict(speed_mps=v, ay_mps2=x, ax_accel_mps2=1 - x*x,
                  ax_brake_mps2=x*x - 1, accel_feasible=1, brake_feasible=1)
             for v in (10, 20, 30) for x in (-1, 0, 1)]
@@ -233,7 +233,7 @@ def test_surface_topology_survives_processing_and_rejects_missing_samples(archiv
 
 
 def test_metric_action_is_independent_of_plot_rendering_and_checks_membership(archive, monkeypatch):
-    from app import operating_points
+    from app.server import operating_points
     body = dict(id='study', batch='batch', analysis_id='ggv', vehicles=['v1'], action='metrics')
     monkeypatch.setattr(study_reports, '_inputs', lambda *_: pytest.fail('Metrics must not render/load plots'))
     response = study_reports.report(body)
@@ -251,7 +251,7 @@ def test_metric_action_is_independent_of_plot_rendering_and_checks_membership(ar
 
 
 def test_standard_results_use_selected_cases_without_loading_plots(archive, monkeypatch):
-    from app import operating_points
+    from app.server import operating_points
     monkeypatch.setattr(study_reports, '_inputs', lambda *_: pytest.fail('Results must not load plots'))
     body = dict(id='study', batch='batch', analysis_id='ggv', vehicles=['v1'], action='results', scope='summary')
     response = study_reports.report(body)

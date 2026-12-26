@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from simulations.lap.driver.clearance import evaluate, footprint
-from simulations.lap.driver.study import speed_cap
+from bobsim.analyses.driver.clearance import evaluate, footprint
+from bobsim.analyses.driver.study import speed_cap
 
 
 def test_marker_envelopes() -> None:

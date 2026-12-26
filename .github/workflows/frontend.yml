@@ -17,14 +17,14 @@ jobs:
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: frontend
+        working-directory: app/ui
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: app/ui/package-lock.json
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run build
       - run: npx playwright install --with-deps chromium
@@ -34,6 +34,6 @@ jobs:
         with:
           name: frontend-visual-differences
           path: |
-            frontend/playwright-report/
-            frontend/test-results/
+            app/ui/playwright-report/
+            app/ui/test-results/
           retention-days: 14

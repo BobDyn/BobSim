@@ -16,12 +16,12 @@ import pytest
 
 pytest.importorskip("scipy", reason="the OptSim pipeline package imports scipy")
 
-from optimization.response.pipeline import generate_configs, generator, overrides  # noqa: E402
-from optimization.response.pipeline.modelica_params import read_table  # noqa: E402
-from optimization.response.pipeline.sampler import read_baseline  # noqa: E402
+from bobsim.optimization.response.pipeline import generate_configs, generator, overrides  # noqa: E402
+from bobsim.optimization.response.pipeline.modelica_params import read_table  # noqa: E402
+from bobsim.optimization.response.pipeline.sampler import read_baseline  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-RECORD = ROOT / "engines/boblib/BobLib/Records/VehicleDefn/EVBatInvMotDiff_DWBCStabar_DWBCStabarRecord.mo"
+RECORD = ROOT / "external/BobLib/BobLib/Records/VehicleDefn/EVBatInvMotDiff_DWBCStabar_DWBCStabarRecord.mo"
 BLOCK = "chassis.frontAxle.actuation"
 
 # Digressive like a real damper: 600 N*s/m just below zero, softer at speed.
@@ -90,7 +90,7 @@ def test_a_curve_outside_the_sweep_range_fails_generation() -> None:
 
 @pytest.mark.skipif(not RECORD.is_file(), reason="needs the BobLib submodule")
 def test_the_real_curves_match_what_the_vehicle_review_reports() -> None:
-    from simulations.envelope.vehicle_review.vehicle_review_sim import _table_rate_at_value
+    from bobsim.analyses.envelope.vehicle_review.vehicle_review_sim import _table_rate_at_value
 
     text = RECORD.read_text()
     for axle in ("frontAxle", "rearAxle"):

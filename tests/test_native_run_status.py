@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from simulations.response.mbd._modelica_runner import ModelicaRunner
+from bobsim.analyses.response.mbd._modelica_runner import ModelicaRunner
 
 
 def runner(tmp_path):
@@ -94,7 +94,7 @@ def test_small_step_retry_is_distinct_from_assertion(tmp_path, message, rejected
 
 
 def test_runtime_identity_tracks_library_changes_without_recording_secrets(tmp_path):
-    from simulations.response.mbd._modelica_runner import _runtime_identity
+    from bobsim.analyses.response.mbd._modelica_runner import _runtime_identity
     executable = tmp_path / "Native"
     library = tmp_path / "correction.so"
     executable.write_bytes(b"executable")
@@ -110,7 +110,7 @@ def test_runtime_identity_tracks_library_changes_without_recording_secrets(tmp_p
 
 
 def test_runtime_options_preserve_explicit_policy_and_do_not_invent_defaults():
-    from simulations.response.mbd._modelica_runner import _requested_runtime_options
+    from bobsim.analyses.response.mbd._modelica_runner import _requested_runtime_options
     options = _requested_runtime_options([
         "Native", "-s=ida", "-jacobian=coloredNumerical", "-tolerance=1e-7",
         "-tolerance=1e-8", "-nls", "mixed", "-noSuppressAlg", "-overrideFile=/tmp/inputs.txt",

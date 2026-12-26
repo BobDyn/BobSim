@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OPTSIM_DIR = ROOT / "optimization"
+OPTSIM_DIR = ROOT / "bobsim/optimization"
 ARCHITECTURE_CONFIG = OPTSIM_DIR / "response/configs/vehicle_architecture.yaml"
 
 
@@ -29,7 +29,7 @@ pytest.importorskip("scipy", reason="DOE sampling requires scipy")
 pd = pytest.importorskip("pandas", reason="the reverse-lookup guards operate on DataFrames")
 np = pytest.importorskip("numpy", reason="normalization ranges are numpy arrays")
 
-from optimization.response.pipeline import generate_configs, generator, search  # noqa: E402
+from bobsim.optimization.response.pipeline import generate_configs, generator, search  # noqa: E402
 
 
 def _resolved(cfg: dict, config_dir: Path) -> dict:
@@ -153,7 +153,7 @@ def test_checked_in_config_matches_regeneration(doe_config: Path) -> None:
     assert committed == regenerated, (
         "_doe_config.yaml is stale or was hand-edited; it is generated from "
         "configs/vehicle_architecture.yaml. Regenerate it with "
-        "'python -m optimization.response.pipeline.generate_configs' and commit the result."
+        "'python -m bobsim.optimization.response.pipeline.generate_configs' and commit the result."
     )
 
 
@@ -541,10 +541,10 @@ def test_search_warns_when_results_predate_their_inputs(tmp_path: Path) -> None:
 def test_four_post_metrics_resolve_to_generated_results() -> None:
     """FourPostEval writes to generated_results/; the DOE must look there."""
     primary = generator.FOUR_POST_METRICS_CANDIDATES[0]
-    assert primary.parts[-4:-1] == ("simulations", "mbd", "generated_results")
+    assert primary.parts[-5:-1] == ("bobsim", "analyses", "mbd", "generated_results")
 
     report_cfg = yaml.safe_load(
-        (ROOT / "simulations/response/mbd/four_post/four_post_eval_config.yml").read_text()
+        (ROOT / "bobsim/analyses/four_post/four_post_eval_config.yml").read_text()
     )["report"]
     assert Path(report_cfg["metrics_csv_path"]) == primary.relative_to(ROOT)
 
@@ -574,7 +574,7 @@ def test_small_doe_generates_variants(
     if not _boblib_record_available(doe_config_path):
         pytest.skip("BobLib submodule is not checked out; run 'make init'")
 
-    from optimization.response.pipeline.sampler import sample
+    from bobsim.optimization.response.pipeline.sampler import sample
 
     variants = sample(doe_config_path)
     assert len(variants) == samples + 1, "LHS returns the baseline plus N samples"
@@ -614,7 +614,7 @@ def test_build_template_renders(tmp_path: Path) -> None:
     Literal Modelica braces such as the MSL version list `{"4.1.0"}` must be
     escaped as `{{...}}` or format() reads them as replacement fields.
     """
-    from optimization.response.pipeline import compiler
+    from bobsim.optimization.response.pipeline import compiler
 
     rendered = compiler.generate_mos(
         variant_mo=tmp_path / "variant.mo",
@@ -642,11 +642,11 @@ def test_optsim_entrypoints_import() -> None:
     import importlib
 
     for module in (
-        "optimization.response.pre_screen_sensitivities",
-        "optimization.response.refined_response_surfaces",
-        "optimization.response.pipeline.aggregator",
-        "optimization.response.pipeline.search",
-        "optimization.response.solve_setup",
+        "bobsim.optimization.response.pre_screen_sensitivities",
+        "bobsim.optimization.response.refined_response_surfaces",
+        "bobsim.optimization.response.pipeline.aggregator",
+        "bobsim.optimization.response.pipeline.search",
+        "bobsim.optimization.response.solve_setup",
     ):
         importlib.import_module(module)
 
@@ -655,7 +655,7 @@ def test_optsim_entrypoints_import() -> None:
 
 def test_soft_compile_failure_cannot_reuse_old_variant(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from optimization.response.pipeline import compiler
+    from bobsim.optimization.response.pipeline import compiler
     (tmp_path / 'variant.mo').write_text('record Variant end Variant;')
     build = tmp_path / 'build/SteadyStateEval'
     build.mkdir(parents=True)
@@ -672,7 +672,7 @@ def test_soft_compile_failure_cannot_reuse_old_variant(tmp_path, monkeypatch):
 
 def test_restore_sweep_rebuilds_targets_for_current_record(doe_config: Path, tmp_path: Path):
     """Older damper sweeps wrote only two cells, even on a measured curve."""
-    from optimization.response.pipeline.sampler import read_baseline
+    from bobsim.optimization.response.pipeline.sampler import read_baseline
 
     current = yaml.safe_load(doe_config.read_text())
     specs = {v["path"]: v for v in current["variables"]}

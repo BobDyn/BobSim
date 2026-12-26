@@ -11,10 +11,10 @@ import numpy as np
 import pytest
 import yaml
 
-from app import app, data_services as ds
-from app.report_editor import report_editor
-from common.plotting.plot_engine import PlotEngine
-from common.reporting.editable import save_report_data, validate_plots
+from app.server import app, data_services as ds
+from app.server.report_editor import report_editor
+from bobsim.plotting.plot_engine import PlotEngine
+from bobsim.reporting.editable import save_report_data, validate_plots
 
 
 def definition():
@@ -136,8 +136,8 @@ def test_snapshot_handles_numpy_missing_values_and_raw_signals(tmp_path: Path):
 
 
 def test_custom_four_post_pages_are_not_replaced_by_default_migrations():
-    from app.native_four_post import report_plots
-    from simulations.response.mbd.four_post.four_post_eval_sim import _normalize_four_post_report_config
+    from bobsim.analyses.four_post.native import report_plots
+    from bobsim.analyses.four_post.four_post_eval_sim import _normalize_four_post_report_config
     plots = {"jacking_roll": definition()["response"]}
     cfg = {"report": {"custom_plots": True}, "plots": copy.deepcopy(plots)}
     _normalize_four_post_report_config(cfg)
@@ -146,8 +146,8 @@ def test_custom_four_post_pages_are_not_replaced_by_default_migrations():
 
 @pytest.mark.parametrize("action", ["load", "preview", "export", "save"])
 def test_report_view_operations_do_not_take_the_simulation_workspace_lock(monkeypatch, action):
-    from app import execution, server
-    from app import report_editor as module
+    from app.server import execution, server
+    from app.server import report_editor as module
     handler = object.__new__(server.BobSimHandler)
     handler.headers = {"Host": "127.0.0.1:8765", "Content-Type": "application/json"}
     handler.path = "/api/reports/editor"
@@ -166,8 +166,8 @@ def test_report_view_operations_do_not_take_the_simulation_workspace_lock(monkey
 
 
 def test_reusing_layout_respects_a_running_simulation(monkeypatch):
-    from app import execution, server
-    from app import report_editor as module
+    from app.server import execution, server
+    from app.server import report_editor as module
     handler = object.__new__(server.BobSimHandler)
     handler.headers = {"Host": "127.0.0.1:8765", "Content-Type": "application/json"}
     handler.path = "/api/reports/editor"
@@ -208,11 +208,11 @@ def test_report_browser_metric_logic(script):
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node.js is not installed")
-    subprocess.run([node, str(Path(__file__).with_name(script))], cwd=app.PACKAGE_ROOT, check=True)
+    subprocess.run([node, str(Path(__file__).parents[1] / "app/tests" / script)], cwd=app.PACKAGE_ROOT, check=True)
 
 
 def test_fit_equation_uses_displayed_units_and_skips_constant_x():
-    from common.plotting.plot_types.signal_plot import SignalPlot
+    from bobsim.plotting.plot_types.signal_plot import SignalPlot
     plotter = SignalPlot()
     fig, ax = plt.subplots()
     try:
@@ -230,7 +230,7 @@ def test_comparison_input_cache_keeps_twelve_vehicles_and_detects_rewrites(tmp_p
     import os
     from collections import OrderedDict
     from types import SimpleNamespace
-    editor = importlib.import_module('app.report_editor')
+    editor = importlib.import_module('app.server.report_editor')
     monkeypatch.setattr(editor, '_INPUT_CACHE', OrderedDict())
     source = SimpleNamespace(ROOT=tmp_path, _safe_repo_path=lambda name: tmp_path / name)
     reads = []
@@ -261,7 +261,7 @@ def test_comparison_input_cache_keeps_twelve_vehicles_and_detects_rewrites(tmp_p
 
 
 def test_lltd_default_has_only_nominal_and_cornering_equilibrium_curves():
-    from simulations.response.mbd.four_post.four_post_eval_sim import lltd_plot_config, refresh_lltd_plot
+    from bobsim.analyses.four_post.four_post_eval_sim import lltd_plot_config, refresh_lltd_plot
     default = lltd_plot_config()
     assert 'reference' not in default
     assert len(default['overlay']) == 1

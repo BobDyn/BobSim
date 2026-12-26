@@ -2,8 +2,8 @@ from pathlib import Path
 
 import yaml
 
-from common.vehicle_io import dump_vehicle, load_yaml, vehicle_yaml_path
-from app import data_services
+from bobsim.vehicle.vehicle_io import dump_vehicle, load_yaml, vehicle_yaml_path
+from app.server import data_services
 
 
 def test_vehicle_round_trip_keeps_vectors_and_table_rows_compact(tmp_path: Path) -> None:

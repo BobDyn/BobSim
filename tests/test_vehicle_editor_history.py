@@ -10,7 +10,7 @@ def test_vehicle_undo_redo_preserves_states_and_skips_selection_only_entries():
     node = shutil.which("node")
     if not node:
         pytest.skip("Node is not installed")
-    source = (Path(__file__).parents[1] / "app/static/app.js").read_text()
+    source = (Path(__file__).parents[1] / "app/ui/static/app.js").read_text()
     history = source[source.index("function restoreVehicleEdit("):source.index("function handleUndoShortcut(")]
     script = r'''
 const assert = require('node:assert/strict');
@@ -45,7 +45,7 @@ def test_tire_preview_shows_loading_instead_of_empty_force_plots():
     node = shutil.which("node")
     if not node:
         pytest.skip("Node is not installed")
-    source = (Path(__file__).parents[1] / "app/static/app.js").read_text()
+    source = (Path(__file__).parents[1] / "app/ui/static/app.js").read_text()
     preview = source[source.index("function drawTirePreview("):source.index("function drawTirePreviewError(")]
     script = r'''
 const assert = require('node:assert/strict');

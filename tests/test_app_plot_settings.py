@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from app import app
+from app.server import app
 
 
 def test_plot_settings_behavior() -> None:
@@ -12,6 +12,6 @@ def test_plot_settings_behavior() -> None:
     if node is None:
         pytest.skip("Node.js is not installed")
     subprocess.run(
-        [node, "tests/app_plot_settings.cjs"],
+        [node, "app/tests/app_plot_settings.cjs"],
         cwd=app.PACKAGE_ROOT, check=True,
     )

@@ -4,8 +4,8 @@ import copy
 import yaml
 import pytest
 
-from app import data_services
-from app.contracts import FieldSpec
+from app.server import data_services
+from app.server.contracts import FieldSpec
 
 
 def test_tie_rod_inertia_with_yaml_exponents_is_a_numeric_matrix():

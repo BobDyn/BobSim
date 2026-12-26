@@ -4,9 +4,9 @@ import threading
 
 import pytest
 
-from app import studies, study_workers
-from app.jobs import JobStore
-from common import compute_budget
+from app.server import native_preparation, studies, study_workers
+from app.server.jobs import JobStore
+from bobsim.studies import compute_budget
 
 
 @pytest.mark.parametrize('process_count', [None, 6])
@@ -57,6 +57,7 @@ def test_scheduler_overlaps_cases_and_waits_before_shared_work(tmp_path, monkeyp
             'reserved_memory_bytes': 2 * compute_budget.GIB, 'memory_per_worker_bytes': compute_budget.GIB}
     monkeypatch.setattr(studies, 'worker_budget', lambda _: plan)
     monkeypatch.setattr(studies, '_prepare_binary', lambda *args: None)
+    monkeypatch.setattr(native_preparation, 'missing', lambda *args: [])
     barrier = threading.Barrier(2)
     finished = []
     def execute(vehicle, analysis, job_id, label):
@@ -80,6 +81,31 @@ def test_scheduler_overlaps_cases_and_waits_before_shared_work(tmp_path, monkeyp
     assert all(c['duration_s'] >= 0 for c in batch['cases'])
 
 
+def test_scheduler_publishes_completed_cases_before_another_binary_build(tmp_path, monkeypatch):
+    jobs = JobStore(1000)
+    job = jobs.create('study', 'study', [])
+    monkeypatch.setattr(studies.actions, 'JOBS', jobs)
+    monkeypatch.setattr(studies, '_write', lambda *args: None)
+    monkeypatch.setattr(studies, '_path', lambda _: tmp_path / 'study.json')
+    plan = {'workers': 2, 'cpu_threads': 8, 'available_memory_bytes': 12 * compute_budget.GIB,
+            'reserved_memory_bytes': 2 * compute_budget.GIB, 'memory_per_worker_bytes': compute_budget.GIB}
+    monkeypatch.setattr(studies, 'worker_budget', lambda _: plan)
+    batch = {'vehicles': [{'id': 'v', 'vehicle': {}}],
+             'analyses': [{'id': 'a', 'workflow_id': 'four-post'},
+                          {'id': 'b', 'workflow_id': 'mbd-maneuver'}],
+             'cases': [{'vehicle_id': 'v', 'analysis_id': a, 'label': a, 'status': 'queued'}
+                       for a in ('a', 'b')]}
+    monkeypatch.setattr(native_preparation, 'missing',
+                        lambda vehicle, action: ['maneuver'] if action == 'run-mbd-maneuver' else [])
+    def prepare(vehicle, workflow, job_id):
+        if workflow == 'mbd-maneuver':
+            assert batch['cases'][0]['status'] == 'succeeded'
+    monkeypatch.setattr(studies, '_prepare_binary', prepare)
+    monkeypatch.setattr(study_workers, 'execute', lambda *args: {'id': args[-1]})
+    studies._run_cases({'id': 'study'}, batch, job['id'])
+    assert [case['status'] for case in batch['cases']] == ['succeeded', 'succeeded']
+
+
 def test_cancellation_does_not_dispatch_queued_cases(tmp_path, monkeypatch):
     jobs = JobStore(1000)
     job = jobs.create('study', 'study', [])
@@ -94,7 +120,7 @@ def test_cancellation_does_not_dispatch_queued_cases(tmp_path, monkeypatch):
 
 
 def test_neutral_axles_do_not_share_mutable_calibration(tmp_path, monkeypatch):
-    from app import native_balance
+    from bobsim.interfaces.native import balance as native_balance
     vehicle = {'front': {'actuation': {'shock': {'free_length_m': .2}}},
                'rear': {'actuation': {'shock': {'free_length_m': .3}}}}
     original = copy.deepcopy(vehicle)
@@ -119,7 +145,7 @@ def test_neutral_axles_do_not_share_mutable_calibration(tmp_path, monkeypatch):
 
 
 def test_worker_archive_ids_cannot_collide(tmp_path, monkeypatch):
-    from app import data_services as data
+    from app.server import data_services as data
     monkeypatch.setattr(data, 'ROOT', tmp_path)
     paths = []
     for name in ('a' * 32, 'b' * 32):
@@ -130,7 +156,7 @@ def test_worker_archive_ids_cannot_collide(tmp_path, monkeypatch):
 
 def test_worker_snapshots_external_tires_and_confines_outputs(tmp_path, monkeypatch):
     import json
-    from app import runtime, native_preparation
+    from app.server import runtime, native_preparation
     external = tmp_path / 'tires'
     external.mkdir()
     (external / 'tire.tir').write_text('FZ0 = 1000')
@@ -147,7 +173,7 @@ def test_worker_snapshots_external_tires_and_confines_outputs(tmp_path, monkeypa
     vehicle['brake']['front_bias'] = .6
     second = study_workers.stage(vehicle, analysis)
     assert first != second
-    assert (first / 'common/tire_templates/tire.tir').read_text() == 'FZ0 = 1000'
+    assert (first / 'bobsim/vehicle/tires/tire.tir').read_text() == 'FZ0 = 1000'
     request = json.loads((first / 'request.json').read_text())
     assert request['vehicle']['brake']['front_bias'] == .4
     assert json.loads((second / 'request.json').read_text())['vehicle']['brake']['front_bias'] == .6

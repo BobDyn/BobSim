@@ -1,4 +1,0 @@
-track:
-  boundary_csv: simulations/lap/tracks/endurance_michigan_2019.csv
-  safety_margin_m: 0.15
-mode: minimum_curvature

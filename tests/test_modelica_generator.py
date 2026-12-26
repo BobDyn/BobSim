@@ -6,8 +6,8 @@ import shutil
 import pytest
 import yaml
 
-from common.vehicle_io import load_yaml
-from app.modelica_generator import (
+from bobsim.vehicle.vehicle_io import load_yaml
+from bobsim.build.modelica_generator import (
     ARCHITECTURES,
     BobLibRootError,
     generate_modelica_stack,
@@ -18,8 +18,8 @@ from app.modelica_generator import (
 )
 
 BOBLIB_PACKAGE_MO = "within ;\npackage BobLib\nend BobLib;\n"
-# The package that simulations/response/mbd/build_*_sim.mos load.
-BUILD_BOBLIB = "engines/boblib/BobLib"
+# The package that bobsim/analyses/response/mbd/build_*_sim.mos load.
+BUILD_BOBLIB = "external/BobLib/BobLib"
 
 
 def _write_boblib_package(path: Path) -> None:
@@ -30,7 +30,7 @@ def _write_boblib_package(path: Path) -> None:
 def _write_temp_vehicle(
     repo_root: Path, tmp_path: Path, *, boblib: str = BUILD_BOBLIB, brake: bool = False
 ) -> Path:
-    data = load_yaml(repo_root / "common/vehicle_templates/DWBCStabar_DWBCStabarRecord.yml")
+    data = load_yaml(repo_root / "bobsim/vehicle/templates/DWBCStabar_DWBCStabarRecord.yml")
     active_data = load_yaml(repo_root / "vehicle.yml")
     if isinstance(active_data.get("powertrain"), dict):
         data["powertrain"] = active_data["powertrain"]
@@ -40,7 +40,7 @@ def _write_temp_vehicle(
     tire_name = data["aero"].get("tire_template") or data["front"]["tire"]["template"]
     tire_root = tmp_path / "tires"
     tire_root.mkdir()
-    shutil.copy(repo_root / "common/tire_templates" / f"{tire_name}.tir", tire_root / f"{tire_name}.tir")
+    shutil.copy(repo_root / "bobsim/vehicle/tires" / f"{tire_name}.tir", tire_root / f"{tire_name}.tir")
     _write_boblib_package(tmp_path / BUILD_BOBLIB)
 
     vehicle_path = tmp_path / "vehicle.yml"
@@ -158,7 +158,7 @@ def test_runtime_damper_changes_do_not_hide_other_pending_vehicle_changes(tmp_pa
     assert status["written_to_boblib"] is True
     assert len(status["warnings"]) == 1
     assert "Embedded damper tables differ" in status["warnings"][0]
-    from app.modelica_generator import _cli_status_lines
+    from bobsim.build.modelica_generator import _cli_status_lines
 
     assert any(line.startswith("warning:  Embedded damper tables differ") for line in _cli_status_lines(status))
     shock["spring_table"]["table"][-1][1] *= 1.5
@@ -170,7 +170,7 @@ def test_runtime_damper_changes_do_not_hide_other_pending_vehicle_changes(tmp_pa
 
 @pytest.mark.parametrize("change", ["front", "rear", "roundoff"])
 def test_named_damper_warnings_preserve_runtime_and_pending_updates(tmp_path: Path, change: str, capsys) -> None:
-    from app.modelica_generator import main
+    from bobsim.build.modelica_generator import main
 
     repo_root = Path(__file__).resolve().parents[1]
     vehicle_path = _write_temp_vehicle(repo_root, tmp_path, brake=True)
@@ -244,8 +244,8 @@ def test_bellcrank_pickup_indices_come_from_geometry_not_the_order_list() -> Non
 
     Expected values are the ones BobLib ships in its own checked-in record.
     """
-    from common.vehicle_io import load_yaml, vehicle_yaml_path
-    from app.modelica_generator import _pickup_order
+    from bobsim.vehicle.vehicle_io import load_yaml, vehicle_yaml_path
+    from bobsim.build.modelica_generator import _pickup_order
 
     vehicle = load_yaml(vehicle_yaml_path())
     expected = {
@@ -265,8 +265,8 @@ def test_bellcrank_pickup_indices_come_from_geometry_not_the_order_list() -> Non
 
 
 def test_modelica_generator_cli_reports_then_writes(tmp_path: Path, capsys) -> None:
-    """`python -m app.modelica_generator` checks by default and writes on --write."""
-    from app import modelica_generator
+    """`python -m bobsim.build.modelica_generator` checks by default and writes on --write."""
+    from bobsim.build import modelica_generator
 
     repo_root = Path(__file__).resolve().parents[1]
     vehicle_path = _write_temp_vehicle(repo_root, tmp_path)
@@ -289,13 +289,13 @@ def test_modelica_generator_cli_reports_then_writes(tmp_path: Path, capsys) -> N
 
 def test_calibrated_initialization_survives_generation_and_rejects_changed_inputs(tmp_path):
     import pytest
-    from app.modelica_generator import plan_modelica_stack, _record_parameters
+    from bobsim.build.modelica_generator import plan_modelica_stack, _record_parameters
     root = Path(__file__).resolve().parents[1]
     vehicle_path = _write_temp_vehicle(root, tmp_path)
     result = generate_modelica_stack(vehicle_path, root=tmp_path)
     record, entry_path = result.files[0].path, result.files[3].path
     # BobLib keeps the solved pose on VehicleSim. Give the generated entry one, as a recalibration would.
-    pinned = root / 'engines/boblib/BobLib/Experiments/Standards/VehicleSim.mo'
+    pinned = root / 'external/BobLib/BobLib/Experiments/Standards/VehicleSim.mo'
     calibration = _record_parameters(pinned.read_text())["pInitialization"]
     entry_path.write_text(entry_path.read_text().replace('  annotation(', calibration + '\n  annotation(', 1))
     generate_modelica_stack(vehicle_path, root=tmp_path)
@@ -330,7 +330,7 @@ def test_calibrated_initialization_survives_generation_and_rejects_changed_input
 
 def test_pose_solved_for_another_record_blocks_generation(tmp_path):
     import pytest
-    from app.modelica_generator import plan_modelica_stack
+    from bobsim.build.modelica_generator import plan_modelica_stack
     root = Path(__file__).resolve().parents[1]
     vehicle_path = _write_temp_vehicle(root, tmp_path)
     data = load_yaml(vehicle_path)
@@ -339,7 +339,7 @@ def test_pose_solved_for_another_record_blocks_generation(tmp_path):
     entry = tmp_path / BUILD_BOBLIB / 'Experiments/Standards/VehicleSim.mo'
     entry.parent.mkdir(parents=True)
     # BobLib's own entry point carries a pose for its default record.
-    shutil.copy(root / 'engines/boblib/BobLib/Experiments/Standards/VehicleSim.mo', entry)
+    shutil.copy(root / 'external/BobLib/BobLib/Experiments/Standards/VehicleSim.mo', entry)
 
     error = plan_modelica_stack(vehicle_path, root=tmp_path).initialization_error
     assert error and 'EVBatInvMotDiff_DWBCStabar_DWBCStabarRecord' in error and 'OtherCarRecord' in error
@@ -348,7 +348,7 @@ def test_pose_solved_for_another_record_blocks_generation(tmp_path):
 
 
 def test_current_pinned_calibration_cannot_be_silently_transplanted():
-    from app.modelica_generator import plan_modelica_stack
+    from bobsim.build.modelica_generator import plan_modelica_stack
     root = Path(__file__).resolve().parents[1]
     plan = plan_modelica_stack(root / 'vehicle.yml', root=root)
     # The current YAML aero and VCU inputs differ from the solved BobLib car.
@@ -399,7 +399,7 @@ def test_stale_boblib_root_fails_the_status_check(tmp_path: Path) -> None:
 
 
 def test_cli_write_with_stale_boblib_root_fails_and_writes_nothing(tmp_path: Path, capsys) -> None:
-    from app import modelica_generator
+    from bobsim.build import modelica_generator
 
     repo_root = Path(__file__).resolve().parents[1]
     vehicle_path = _write_temp_vehicle(repo_root, tmp_path, boblib=STALE_LAYOUT_BOBLIB)
@@ -440,12 +440,12 @@ def test_uninitialized_boblib_submodule_fails_before_writing(tmp_path: Path) -> 
 
 
 def test_build_scripts_load_the_package_the_generator_writes() -> None:
-    from app.modelica_generator import BUILD_BOBLIB_DIR
+    from bobsim.build.modelica_generator import BUILD_BOBLIB_DIR
 
     repo_root = Path(__file__).resolve().parents[1]
     assert BUILD_BOBLIB_DIR == BUILD_BOBLIB
     for script in ("build_vehicle_sim.mos", "build_four_post_sim.mos"):
-        text = (repo_root / "simulations/response/mbd" / script).read_text(encoding="utf-8")
+        text = (repo_root / "bobsim/analyses/response/mbd" / script).read_text(encoding="utf-8")
         default = f'boblibDir := if stagedBoblib == "" then root + "/{BUILD_BOBLIB_DIR}" else stagedBoblib;'
         assert default in text, script
 
@@ -558,7 +558,7 @@ def test_vehicle_template_binds_front_brake_bias_from_the_vehicle_file(tmp_path:
 
 
 def test_vehicle_template_follows_a_changed_front_brake_bias(tmp_path: Path) -> None:
-    from app.modelica_generator import plan_modelica_stack
+    from bobsim.build.modelica_generator import plan_modelica_stack
 
     repo_root = Path(__file__).resolve().parents[1]
     vehicle_path = _write_temp_vehicle(repo_root, tmp_path, brake=True)
@@ -576,7 +576,7 @@ def test_vehicle_template_follows_a_changed_front_brake_bias(tmp_path: Path) -> 
 
 
 def test_default_vehicle_yaml_plans_the_front_brake_bias_binding() -> None:
-    from app.modelica_generator import plan_modelica_stack
+    from bobsim.build.modelica_generator import plan_modelica_stack
 
     root = Path(__file__).resolve().parents[1]
     plan = plan_modelica_stack(root / "vehicle.yml", root=root)
@@ -587,7 +587,7 @@ def test_default_vehicle_yaml_plans_the_front_brake_bias_binding() -> None:
 
 @pytest.mark.parametrize("brake", [None, {}, {"front_bias": None}])
 def test_missing_front_brake_bias_binds_nothing_and_says_so(tmp_path: Path, capsys, brake) -> None:
-    from app import modelica_generator
+    from bobsim.build import modelica_generator
 
     repo_root = Path(__file__).resolve().parents[1]
     vehicle_path = _write_temp_vehicle(repo_root, tmp_path, brake=True)
@@ -608,14 +608,14 @@ def test_missing_front_brake_bias_binds_nothing_and_says_so(tmp_path: Path, caps
 
 
 SHIPPED_TEMPLATES = sorted(
-    path.name for path in (Path(__file__).resolve().parents[1] / "common/vehicle_templates").glob("*.yml")
+    path.name for path in (Path(__file__).resolve().parents[1] / "bobsim/vehicle/templates").glob("*.yml")
 )
 
 
 @pytest.mark.parametrize("template", SHIPPED_TEMPLATES)
 def test_shipped_vehicle_templates_plan_without_a_brake_section(template: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    template_path = root / "common/vehicle_templates" / template
+    template_path = root / "bobsim/vehicle/templates" / template
     assert "brake" not in load_yaml(template_path)
 
     status = modelica_stack_status_payload(template_path, root)
@@ -650,19 +650,9 @@ def test_malformed_front_brake_bias_fails_before_writing(tmp_path: Path, brake) 
     assert _tree(tmp_path) == before
 
 
-UNBOUND_DRIVELINE_FIELDS = [
-    "diff_T_capacity_max",
-    "diff_clutchEffectiveRadius",
-    "diff_w_transition",
-    "diff_c_viscous",
-    "halfshaftLeftJEquivalent",
-    "halfshaftRightJEquivalent",
-]
-
-
-def test_driveline_fields_map_to_the_boblib_records_or_are_reported_unbound(tmp_path: Path, capsys) -> None:
-    from app import modelica_generator
-    from app.modelica_generator import _record_parameters
+def test_default_driveline_fields_map_to_boblib_records(tmp_path: Path, capsys) -> None:
+    from bobsim.build import modelica_generator
+    from bobsim.build.modelica_generator import _record_parameters
 
     repo_root = Path(__file__).resolve().parents[1]
     vehicle_path = _write_temp_vehicle(repo_root, tmp_path)
@@ -688,9 +678,7 @@ def test_driveline_fields_map_to_the_boblib_records_or_are_reported_unbound(tmp_
     assert "pDriveline" not in record_text
 
     status = modelica_stack_status_payload(vehicle_path, tmp_path)
-    assert [item["path"] for item in status["unbound_inputs"]] == [
-        f"powertrain.pDriveline.{name}" for name in UNBOUND_DRIVELINE_FIELDS
-    ]
+    assert status["unbound_inputs"] == []
     assert status["brake_placement"] == {
         "front": "Outboard",
         "rear": "Inboard",
@@ -699,13 +687,36 @@ def test_driveline_fields_map_to_the_boblib_records_or_are_reported_unbound(tmp_
     }
     assert modelica_generator.main([str(vehicle_path), "--root", str(tmp_path)]) == 0
     out = capsys.readouterr().out
-    for name in UNBOUND_DRIVELINE_FIELDS:
-        assert f"unbound:  powertrain.pDriveline.{name}." in out
+    assert "unbound:" not in out
     assert "no brake placement input" in out
 
 
+def test_legacy_driveline_fields_are_reported_without_changing_the_model(tmp_path: Path) -> None:
+    vehicle_path = _write_temp_vehicle(Path(__file__).resolve().parents[1], tmp_path)
+    original = generate_modelica_stack(vehicle_path, root=tmp_path)
+    records = {f.path: f.path.read_bytes() for f in original.files}
+    retired = {
+        "diff_T_capacity_max": 1000,
+        "diff_clutchEffectiveRadius": 1,
+        "diff_w_transition": 1,
+        "diff_c_viscous": 0.05,
+        "halfshaftLeftJEquivalent": 0.03,
+        "halfshaftRightJEquivalent": 0.04,
+    }
+    vehicle = load_yaml(vehicle_path)
+    vehicle["powertrain"]["pDriveline"].update(retired)
+    vehicle_path.write_text(yaml.safe_dump(vehicle, sort_keys=False), encoding="utf-8")
+
+    legacy = generate_modelica_stack(vehicle_path, root=tmp_path)
+    assert {f.path: f.path.read_bytes() for f in legacy.files} == records
+    status = modelica_stack_status_payload(vehicle_path, tmp_path)
+    assert {item["path"] for item in status["unbound_inputs"]} == {
+        f"powertrain.pDriveline.{name}" for name in retired
+    }
+
+
 def test_open_differential_is_selected_when_the_lsd_is_off(tmp_path: Path) -> None:
-    from app.modelica_generator import plan_modelica_stack
+    from bobsim.build.modelica_generator import plan_modelica_stack
 
     repo_root = Path(__file__).resolve().parents[1]
     vehicle_path = _write_temp_vehicle(repo_root, tmp_path)
@@ -749,3 +760,21 @@ def test_controller_final_drive_ratio_comes_from_the_transmission(tmp_path: Path
 
     with pytest.raises(ValueError, match="pVCU.finalDriveRatio cannot be set"):
         generate_modelica_stack(vehicle_path, root=tmp_path)
+
+
+def test_settling_start_is_only_available_in_a_separate_package(tmp_path):
+    from bobsim.build.modelica_generator import main
+    root = Path(__file__).resolve().parents[1]
+    source = root / "external/BobLib/BobLib/Experiments/Standards/VehicleSim.mo"
+    original = source.read_bytes()
+    package = tmp_path / "BobLib"
+    args = ["--root", str(root), "--stage", str(package)]
+    assert main(args) == 2
+    assert not package.exists()
+    with pytest.raises(SystemExit):
+        main(["--write", "--settle"])
+    assert main([*args, "--settle"]) == 0
+    entry = package / "Experiments/Standards/VehicleSim.mo"
+    assert "pInitialization" not in entry.read_text()
+    assert source.read_bytes() == original
+    assert plan_modelica_stack(root / "vehicle.yml", root=root).initialization_error

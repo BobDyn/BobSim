@@ -7,9 +7,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from simulations.lap.driver.geometry import loop
-from simulations.lap.driver.stint import summarize
-from simulations.lap.driver.study import saved_settings, digest
+from bobsim.analyses.driver.geometry import loop
+from bobsim.analyses.driver.stint import summarize
+from bobsim.analyses.driver.study import saved_settings, digest
 
 
 def circle(path: Path, *, contact: bool = False):
