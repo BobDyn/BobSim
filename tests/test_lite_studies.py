@@ -8,7 +8,8 @@ from zipfile import ZipFile
 import numpy as np
 import pytest
 
-from bobsim.interfaces.equations import lite, parity, scalar_runtime
+from bobsim.build.native_artifacts import BOBLIB
+from bobsim.interfaces.equations import cache, lite, parity, scalar_runtime
 
 
 def test_body_rates_and_velocity_chain_rule():
@@ -285,3 +286,23 @@ def test_wide_front_is_separate_and_checked(tmp_path, monkeypatch):
     (copy / "_build/model_init.xml").write_text("<changed/>")
     with pytest.raises(ValueError, match="differs"):
         actuation.wide_front(package, tmp_path)
+
+
+def test_extract_takes_the_runtime_libraries_that_the_package_has(tmp_path):
+    """Ubuntu's OpenModelica names its libraries differently and links fewer of them."""
+    fmu = tmp_path / "ubuntu.fmu"
+    core = ["bridge.so", "model_init.xml", "model_info.json", "model_JacLSJac1.bin", "libSimulationRuntimeC.so"]
+    libraries = ["libSimulationRuntimeC.so", "libomcgc.so.1", "libsundials_cvode.so.5"]
+    names = {*core, *libraries, "stepper.so"}
+    with ZipFile(fmu, "w") as out:
+        packaged = {}
+        for name in names:
+            out.writestr("resources/" + name, name)
+            packaged["resources/" + name] = hashlib.sha256(name.encode()).hexdigest()
+        out.writestr("resources/boblib-build.json", json.dumps(dict(
+            backend="direct-fmu", packaged_sha256=packaged, recipe_calibration={})))
+    package = tmp_path / "package"
+    lite.extract(fmu, package, "ggv")
+    assert {path.name for path in (package / "_build").iterdir()} == names - {"stepper.so"}
+    files = cache.identity(package, BOBLIB, "ggv")["files"]
+    assert {"_build/" + name for name in libraries} <= files.keys()

@@ -27,6 +27,27 @@ def test_dae_identity_tracks_wrapper_bridge_and_compiler(monkeypatch, tmp_path):
     assert dae.identity({}, 'maneuver')['wrapper_sha256'] != baseline['wrapper_sha256']
 
 
+@pytest.mark.parametrize('folder', ['lib/omc', 'lib/x86_64-linux-gnu/omc'])
+def test_toolchain_finds_the_runtime_of_each_packaging(monkeypatch, tmp_path, folder):
+    compiler = tmp_path / 'bin/omc'
+    compiler.parent.mkdir()
+    compiler.touch()
+    (tmp_path / folder).mkdir(parents=True)
+    for name in ('libSimulationRuntimeC.so', 'libOpenModelicaRuntimeC.so', 'libomcgc.so'):
+        (tmp_path / folder / name).write_text(name)
+    monkeypatch.setattr(dae.shutil, 'which', lambda name: str(compiler))
+    monkeypatch.setattr(dae.subprocess, 'check_output', lambda *a, **k: 'version 1\n')
+    assert set(dae.toolchain()['runtime_sha256']) == {
+        'libSimulationRuntimeC.so', 'libOpenModelicaRuntimeC.so', 'libomcgc.so'}
+
+
+def test_toolchain_names_a_missing_runtime(monkeypatch, tmp_path):
+    (tmp_path / 'bin').mkdir()
+    monkeypatch.setattr(dae.shutil, 'which', lambda name: str(tmp_path / 'bin/omc'))
+    with pytest.raises(ValueError, match='No OpenModelica runtime'):
+        dae.toolchain()
+
+
 @pytest.fixture
 def package(tmp_path):
     directory = tmp_path / 'cached'
