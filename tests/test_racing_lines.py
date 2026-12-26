@@ -7,9 +7,15 @@ import numpy as np
 import pytest
 import yaml
 
-from app.tracks import import_track, track_payload
-from simulations.lap.core.track import TrackCorridor
-from simulations.lap.racing_line_sim import line_signature, load_line, run, vehicle_wheelbase_m, vehicle_width_m
+from app.server.tracks import import_track, track_payload
+from bobsim.analyses.lap.core.track import TrackCorridor
+from bobsim.analyses.racing_line.racing_line_sim import (
+    line_signature,
+    load_line,
+    run,
+    vehicle_wheelbase_m,
+    vehicle_width_m,
+)
 
 
 @pytest.fixture
@@ -17,7 +23,7 @@ def track_workspace(tmp_path):
     vehicle = {axle: {"suspension": {"wheel_center_m": [x, y, .2]}, "tire": {"template": axle}}
                for axle, x, y in [("front", 0., .6), ("rear", -1.5, .65)]}
     (tmp_path / "vehicle.yml").write_text(yaml.safe_dump(vehicle))
-    tires = tmp_path / "common/tire_templates"
+    tires = tmp_path / "bobsim/vehicle/tires"
     tires.mkdir(parents=True)
     (tires / "front.tir").write_text("WIDTH = 0.21\n")
     (tires / "rear.tir").write_text("WIDTH = 0.19\n")
@@ -78,7 +84,7 @@ def test_legacy_headers_and_repeated_closure(track_workspace):
 
 
 def test_racing_line_link_checks_inputs_and_result_integrity(track_workspace, monkeypatch):
-    from app import data_services
+    from app.server import data_services
     root, vehicle, config = track_workspace
     result = run(config, root)
     path = "app/user_data/results/racing-line/line.json"
@@ -154,10 +160,11 @@ def test_gate_spacing_uses_wheelbase(track_workspace):
 
 
 def test_lap_rejects_track_clearance_before_building_vehicle(track_workspace, monkeypatch):
-    from simulations.lap import lap_time_eval_sim as lap
+    from bobsim.analyses.lap import lap_time_eval_sim as lap
 
     root, _, config = track_workspace
     monkeypatch.setattr(lap, "repo_root", lambda: root)
+    config["engine"] = "BobLib.LiteDirect"
     config["track"]["safety_margin_m"] = 4.
     path = root / "lap.yml"
     path.write_text(yaml.safe_dump(config))
@@ -165,15 +172,15 @@ def test_lap_rejects_track_clearance_before_building_vehicle(track_workspace, mo
     def unexpected_vehicle(*args, **kwargs):
         pytest.fail("Invalid track reached the dynamics model")
 
-    monkeypatch.setattr(lap.Vehicle, "from_yaml", unexpected_vehicle)
+    monkeypatch.setattr(lap, "_compiled_map", unexpected_vehicle)
     with pytest.raises(ValueError, match="Track gate .* require"):
         lap.run_lap_time_evaluation(path, scenario="qss")
 
 
 def test_michigan_boundary_width_and_cones_survive_interpolation():
-    from common.vehicle_io import repo_root
+    from bobsim.vehicle.vehicle_io import repo_root
 
-    track = TrackCorridor.from_csv(repo_root() / 'simulations/lap/tracks/endurance_michigan_2019.csv')
+    track = TrackCorridor.from_csv(repo_root() / 'bobsim/tracks/endurance_michigan_2019.csv')
     left, right = track.interpolated_boundaries(.2)
     assert np.linalg.norm(left - right, axis=1).min() >= track.gate_widths_m.min() - .01
     assert np.linalg.norm(left - right, axis=1).max() <= track.gate_widths_m.max() + .01
@@ -197,9 +204,9 @@ def test_michigan_boundary_width_and_cones_survive_interpolation():
 
 
 def test_boundary_width_constraint_is_independent_of_coordinate_frame():
-    from common.vehicle_io import repo_root
+    from bobsim.vehicle.vehicle_io import repo_root
 
-    track = TrackCorridor.from_csv(repo_root() / 'simulations/lap/tracks/endurance_michigan_2019.csv')
+    track = TrackCorridor.from_csv(repo_root() / 'bobsim/tracks/endurance_michigan_2019.csv')
     angle = .73
     rotation = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
     shift = np.array([137., -49.])
@@ -209,7 +216,7 @@ def test_boundary_width_constraint_is_independent_of_coordinate_frame():
 
 
 def test_curvature_gradient_matches_finite_differences_and_saved_path():
-    from simulations.lap.core.racing_line import _curvature_objective
+    from bobsim.analyses.lap.core.racing_line import _curvature_objective
 
     angles = 2. * np.pi * np.linspace(0., 1., 12, endpoint=False) ** 1.2
     directions = np.column_stack((np.cos(angles), np.sin(angles)))
@@ -231,10 +238,10 @@ def test_curvature_gradient_matches_finite_differences_and_saved_path():
 
 
 def test_michigan_minimum_curvature_converges_with_gate_clearance():
-    from common.vehicle_io import repo_root
-    from simulations.lap.core.racing_line import _curvature_objective, minimize_curvature
+    from bobsim.vehicle.vehicle_io import repo_root
+    from bobsim.analyses.lap.core.racing_line import _curvature_objective, minimize_curvature
 
-    track = TrackCorridor.from_csv(repo_root() / 'simulations/lap/tracks/endurance_michigan_2019.csv')
+    track = TrackCorridor.from_csv(repo_root() / 'bobsim/tracks/endurance_michigan_2019.csv')
     gates = track.resampled_gates(1.5494)
     lower, upper = gates.offset_bounds(vehicle_width_m=1.40272, safety_margin_m=.15)
     result = minimize_curvature(gates, vehicle_width_m=1.40272, safety_margin_m=.15)

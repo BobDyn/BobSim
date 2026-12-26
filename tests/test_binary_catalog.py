@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from common import binary_catalog as catalog, dae_artifacts as dae, native_artifacts as native
+from bobsim.build import binary_catalog as catalog, dae_artifacts as dae, native_artifacts as native
 
 
 def test_full_catalog_has_distinct_structural_wrappers():

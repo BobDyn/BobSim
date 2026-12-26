@@ -6,13 +6,27 @@ from pathlib import Path
 import pytest
 import yaml
 
-from common import differentials
-from app import data_services, native_calibration
+from bobsim.vehicle import differentials
+from app.server import data_services
+from app.server.registry import VEHICLE_FIELDS
+from bobsim.build.modelica_generator import DRIVELINE_UNBOUND
+from bobsim.interfaces.native import calibration as native_calibration
 
 
 def vehicle(kind, **setup):
     return {"architecture": {"differential": kind},
             "powertrain": {"pDriveline": setup}}
+
+
+def test_retired_driveline_fields_stay_out_of_new_vehicles_and_the_editor():
+    data = data_services._vehicle_with_powertrain_defaults({})
+    fields = data["powertrain"]["pDriveline"]
+    assert DRIVELINE_UNBOUND.keys().isdisjoint(fields)
+    assert DRIVELINE_UNBOUND.keys().isdisjoint(field.path[-1] for field in VEHICLE_FIELDS)
+
+    fields.update(dict.fromkeys(DRIVELINE_UNBOUND, 1))
+    visible = data_services._vehicle_config_fields(data)
+    assert DRIVELINE_UNBOUND.keys().isdisjoint(field["path"][-1] for field in visible)
 
 
 @pytest.mark.parametrize("kind", differentials.FIELDS)

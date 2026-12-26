@@ -15,10 +15,11 @@ from typing import Any, Iterable, Mapping, cast
 import pytest
 import yaml
 
-from common import config_io
-from common.damper_curves import vehicle_damper_provenance
-from common.metrics_csv import read_metric_status
-from simulations.response.mbd.four_post.four_post_eval_sim import FOUR_POST_SIMULATION, FourPostEvalSim
+from bobsim.studies import config_io
+from bobsim.vehicle import vehicle_io
+from bobsim.vehicle.damper_curves import vehicle_damper_provenance
+from bobsim.results.metrics_csv import read_metric_status
+from bobsim.analyses.four_post.four_post_eval_sim import FOUR_POST_SIMULATION, FourPostEvalSim
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,16 +78,16 @@ def _workflow_specs(baseline: Mapping[str, Any]) -> Mapping[str, Mapping[str, An
 
 
 STUDY_CONFIGS = {
-    "four_post": "simulations/response/mbd/four_post/four_post_eval_config.yml",
-    "ramp_steer": "simulations/response/mbd/ramp_steer/ramp_steer_eval_config.yml",
-    "steady_state": "simulations/response/mbd/steady_state/steady_state_eval_config.yml",
-    "transient": "simulations/response/mbd/transient/transient_eval_config.yml",
+    "four_post": "bobsim/analyses/four_post/four_post_eval_config.yml",
+    "ramp_steer": "bobsim/analyses/response/mbd/ramp_steer/ramp_steer_eval_config.yml",
+    "steady_state": "bobsim/analyses/response/mbd/steady_state/steady_state_eval_config.yml",
+    "transient": "bobsim/analyses/response/mbd/transient/transient_eval_config.yml",
 }
 
 # Only sections that can move a simulated number.
 RESULT_AFFECTING_SECTIONS = ("simulation", "sweep", "fit")
 
-BOBLIB_SUBMODULE = "engines/boblib"
+BOBLIB_SUBMODULE = "external/BobLib"
 
 
 def simulation_inputs_digest() -> str:
@@ -148,24 +149,36 @@ def _artifact_path(workflow: Mapping[str, Any], artifact_key: str) -> Path:
         return _repo_path(results_dir) / Path(raw_path).name
 
     path = _repo_path(raw_path)
-    generated_path = _standard_generated_artifact_path(path)
-    if generated_path is None:
+    generated, previous = vehicle_io.REPORT_METRICS_DIRS
+    if not path.is_relative_to(ROOT / previous):
         return path
-    if BASELINE_REGRESSION_ENABLED and generated_path.exists():
-        return generated_path
-    if path.exists():
-        return path
-    return generated_path
+    name = path.relative_to(ROOT / previous)
+    if BASELINE_REGRESSION_ENABLED:
+        return vehicle_io.output_path(ROOT / generated / name)
+    return vehicle_io.report_metrics_path(name.as_posix(), ROOT)
 
 
-def _standard_generated_artifact_path(path: Path) -> Path | None:
-    try:
-        relative = path.relative_to(ROOT)
-    except ValueError:
-        return None
-    if len(relative.parts) < 4 or relative.parts[:3] != ("simulations", "mbd", "results"):
-        return None
-    return ROOT / "simulations/mbd" / "generated_results" / Path(*relative.parts[3:])
+def test_standard_artifacts_follow_study_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("BOBSIM_REGRESSION_RESULTS_DIR", raising=False)
+    monkeypatch.setenv("BOBSIM_OUT", str(tmp_path))
+    monkeypatch.setattr(sys.modules[__name__], "BASELINE_REGRESSION_ENABLED", True)
+    for workflow in _workflow_specs(_load_baseline()).values():
+        for key in ("metrics_csv", "report_pdf"):
+            name = Path(workflow["artifacts"][key]).name
+            assert _artifact_path(workflow, key) == tmp_path / "generated_results" / name
+
+
+def test_fresh_baseline_never_uses_an_archived_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("BOBSIM_REGRESSION_RESULTS_DIR", raising=False)
+    monkeypatch.setenv("BOBSIM_OUT", str(tmp_path))
+    workflow = {"artifacts": {"report_pdf": "bobsim/analyses/mbd/results/report.pdf"}}
+    archived = tmp_path / "results/report.pdf"
+    archived.parent.mkdir()
+    archived.touch()
+    monkeypatch.setattr(sys.modules[__name__], "BASELINE_REGRESSION_ENABLED", False)
+    assert _artifact_path(workflow, "report_pdf") == archived
+    monkeypatch.setattr(sys.modules[__name__], "BASELINE_REGRESSION_ENABLED", True)
+    assert _artifact_path(workflow, "report_pdf") == tmp_path / "generated_results/report.pdf"
 
 
 def _min_report_bytes(workflow: Mapping[str, Any]) -> int:
@@ -569,7 +582,7 @@ def test_resolve_prefers_the_active_copy_until_seeds_are_pinned(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The pin is the only thing that overrides an active copy."""
-    relative = "simulations/response/mbd/ramp_steer/ramp_steer_eval_config.yml"
+    relative = "bobsim/analyses/response/mbd/ramp_steer/ramp_steer_eval_config.yml"
     seed = tmp_path / relative
     seed.parent.mkdir(parents=True)
     seed.write_text("simulation: {solver: dassl}", encoding="utf-8")
@@ -639,7 +652,7 @@ def test_provenance_includes_internal_four_post_solver_settings(monkeypatch: pyt
 
 def test_provenance_tracks_resolved_damper_data(monkeypatch: pytest.MonkeyPatch) -> None:
     original = simulation_inputs_digest()
-    dataset_path = ROOT / "common/damper_data/ttx25_mkii_c12_r12_pdf_v1.json"
+    dataset_path = ROOT / "bobsim/vehicle/dampers/ttx25_mkii_c12_r12_pdf_v1.json"
     raw = dataset_path.read_bytes()
     read_bytes = Path.read_bytes
     replacement = raw + b"\n"

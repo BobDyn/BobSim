@@ -5,7 +5,8 @@ import json
 import numpy as np
 import pytest
 
-from app import native_balance, native_response
+from bobsim.interfaces.native import balance as native_balance
+from bobsim.analyses.maneuver import native as native_response
 
 
 def test_nonlinear_spring_balance_uses_measured_reactions():
@@ -82,7 +83,7 @@ def test_response_configure_applies_derived_values_without_changing_input(tmp_pa
 
 
 def test_native_manifest_retains_balance_evidence(tmp_path):
-    from simulations.response.mbd._modelica_runner import ModelicaRunner
+    from bobsim.analyses.response.mbd._modelica_runner import ModelicaRunner
     runner = object.__new__(ModelicaRunner)
     runner.simulation = {'neutral_setup': {'axles': {'front': {'effective_free_length_m': .22}}}}
     target = tmp_path / 'manifest.json'
@@ -91,9 +92,9 @@ def test_native_manifest_retains_balance_evidence(tmp_path):
 
 
 def test_four_post_balances_the_selected_spring_rate_without_editing_vehicle(tmp_path, monkeypatch):
-    from app import native_four_post
-    from common.vehicle_io import load_yaml, repo_root
-    from simulations.response.mbd.four_post import four_post_eval_sim as evaluation
+    from bobsim.analyses.four_post import native as native_four_post
+    from bobsim.vehicle.vehicle_io import load_yaml, repo_root
+    from bobsim.analyses.four_post import four_post_eval_sim as evaluation
     vehicle = load_yaml(repo_root() / 'vehicle.yml')
     original = copy.deepcopy(vehicle)
     config = {'report': {'enabled': False}, 'model_overrides': {

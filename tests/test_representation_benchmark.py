@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from simulations.benchmarks.representation_report import compare
+from bobsim.analyses.benchmarks.representation_report import compare
 
 
 def trajectory(path: Path, times, values, names=('accY', 'velX')):
@@ -43,7 +43,7 @@ def test_duplicate_time_uses_post_event_value_and_compares_matching_signals(tmp_
 
 def test_reference_self_agreement_does_not_validate_a_failed_cross_runtime_comparison(tmp_path, monkeypatch):
     import json
-    from simulations.benchmarks import representation_report as reporting
+    from bobsim.analyses.benchmarks import representation_report as reporting
 
     records = []
     for kind, acceleration in [('native_cvode', 0.), ('fmu_cs', .5)]:
@@ -63,7 +63,7 @@ def test_reference_self_agreement_does_not_validate_a_failed_cross_runtime_compa
 
 
 def test_native_stats_keep_nested_nonlinear_cost_separate():
-    from simulations.benchmarks.representation_runtime import native_statistics
+    from bobsim.analyses.benchmarks.representation_runtime import native_statistics
     result = native_statistics('''LOG_STATS | info | 2.0s [100.0%] total
 | | 1.5s [75.0%] simulation
 | | 0 state events
@@ -80,7 +80,7 @@ LOG_SUCCESS | info | The simulation finished successfully.
 
 
 def test_stats_ignore_unlabelled_timers_and_unused_solver_nan():
-    from simulations.benchmarks.representation_runtime import native_statistics
+    from bobsim.analyses.benchmarks.representation_runtime import native_statistics
     result = native_statistics('''| | 1258 calls of functionODE
 | | 1.25s [ 74.5%]
 | | events
@@ -95,7 +95,7 @@ def test_stats_ignore_unlabelled_timers_and_unused_solver_nan():
 def test_resume_preserves_completed_work_and_does_not_repeat_failures(tmp_path, monkeypatch):
     import hashlib
     import json
-    from simulations.benchmarks import representations as bench, representation_report
+    from bobsim.analyses.benchmarks import representations as bench, representation_report
 
     output = tmp_path / 'build'
     output.mkdir()
@@ -123,7 +123,7 @@ def test_resume_preserves_completed_work_and_does_not_repeat_failures(tmp_path, 
 @pytest.mark.parametrize('kind, solver', [('native_dassl', 'dassl'), ('native_cvode', 'cvode')])
 def test_native_timeout_preserves_partial_solver_diagnostics(tmp_path, monkeypatch, kind, solver):
     import subprocess
-    from simulations.benchmarks import representation_runtime as runtime
+    from bobsim.analyses.benchmarks import representation_runtime as runtime
 
     executable = tmp_path / 'model'
     (tmp_path / 'model_init.xml').write_text('<Model><DefaultExperiment/></Model>')
@@ -142,7 +142,7 @@ def test_native_timeout_preserves_partial_solver_diagnostics(tmp_path, monkeypat
 
 def test_native_success_banner_cannot_hide_cvode_failure(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from simulations.benchmarks import representation_runtime as runtime
+    from bobsim.analyses.benchmarks import representation_runtime as runtime
 
     (tmp_path / 'model_init.xml').write_text('<Model><DefaultExperiment/></Model>')
     (tmp_path / 'model_info.json').write_text('{}')

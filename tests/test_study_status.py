@@ -1,8 +1,8 @@
 """Saved input status must not confuse old success with current configuration."""
 import copy
 
-from app.study_status import coverage
-from app.study_setup import specification
+from app.server.study_status import coverage
+from app.server.study_setup import specification
 
 
 def fixture():
@@ -75,4 +75,4 @@ def test_saved_run_selection_contract():
     node = shutil.which('node')
     if not node:
         pytest.skip('Node is required for the shared result selection contract')
-    subprocess.run([node, 'tests/app_study_selection.cjs'], cwd=Path(__file__).parents[1], check=True)
+    subprocess.run([node, 'app/tests/app_study_selection.cjs'], cwd=Path(__file__).parents[1], check=True)

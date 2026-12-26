@@ -6,8 +6,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from simulations.lap.driver.geometry import Course
-from simulations.lap.driver.line import optimize
+from bobsim.analyses.driver.geometry import Course
+from bobsim.analyses.driver.line import optimize
 
 
 def test_periodic_line(tmp_path: Path) -> None:

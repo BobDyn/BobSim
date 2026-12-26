@@ -5,14 +5,14 @@ from pathlib import Path
 import pytest
 import yaml
 
-from app import studies
-from app.jobs import JobStore
+from app.server import studies
+from app.server.jobs import JobStore
 
 
 @pytest.fixture
 def runtime(tmp_path, monkeypatch):
     monkeypatch.setenv('BOBSIM_MAX_WORKERS', '1')
-    from app import app
+    from app.server import app
     app._sync_data_services_runtime()
     monkeypatch.setattr(studies.data, 'ROOT', tmp_path)
     monkeypatch.setattr(studies.actions, 'JOBS', JobStore(100000))
@@ -199,14 +199,14 @@ def test_batch_dispatch_archives_each_case_and_restores_workspace(runtime, monke
     """Exercise the real subprocess/archive boundary with a deterministic probe."""
     import sys
     import time
-    from app import app
-    from app.contracts import ActionSpec
-    from visualization import saved_modelica
+    from app.server import app
+    from app.server.contracts import ActionSpec
+    from bobsim.visualization import saved_modelica
     monkeypatch.setattr(saved_modelica, 'capture_saved', lambda *args, **kwargs: [])
 
     repo = Path(__file__).parents[1]
-    (runtime / 'common').mkdir()
-    (runtime / 'common/tire_templates').symlink_to(repo / 'common/tire_templates', target_is_directory=True)
+    (runtime / 'bobsim/vehicle').mkdir(parents=True)
+    (runtime / 'bobsim/vehicle/tires').symlink_to(repo / 'bobsim/vehicle/tires', target_is_directory=True)
     workflow = studies.data._workflow_by_id('four-post')
     seed = runtime / workflow.config
     seed.parent.mkdir(parents=True)
@@ -347,7 +347,7 @@ def test_selected_case_execution_snapshots_only_requested_pairs(runtime, monkeyp
 @pytest.mark.parametrize('theme', ['light', 'dark'])
 def test_report_comparison_reuses_layout_units_groups_and_archived_edits(runtime, monkeypatch, theme):
     import json
-    from app import study_reports
+    from app.server import study_reports
     study = create()
     page = {'title': 'Response', 'layout': 'dual', 'subplots': [
         {'title': title, 'x': {'key': 'time', 'label': 'Time (ms)', 'scale': 1000},
@@ -372,7 +372,7 @@ def test_report_comparison_reuses_layout_units_groups_and_archived_edits(runtime
     plot, result, warnings = study_reports.comparison_page(batch, cases, 'response')
     assert not warnings
     assert len(plot['subplots']) == 2
-    from common.plotting.plot_types.signal_plot import SignalPlot
+    from bobsim.plotting.plot_types.signal_plot import SignalPlot
     traces = SignalPlot().get_xy(result, plot['subplots'][0])
     assert len(traces) == 2
     assert list(traces[0]['x']) == [0, 1000]  # Scaling applied exactly once.
@@ -430,7 +430,7 @@ def test_legacy_sweep_tree_infers_parent_without_mutating_document(runtime):
     assert 'parent_id' not in child
 
 
-def test_study_vehicle_uses_active_setup_and_saves_to_its_snapshot(runtime):
+def test_study_vehicle_never_overwrites_active_setup(runtime):
     import json
     study = create()
     parent = study['vehicles'][0]['id']
@@ -438,13 +438,15 @@ def test_study_vehicle_uses_active_setup_and_saves_to_its_snapshot(runtime):
     child = study['vehicles'][-1]['id']
     studies.request({'action': 'edit', 'id': study['id'], 'vehicle_id': child,
                      'changes': [{'path': ['brake', 'front_bias'], 'value': .42}]})
+    active = (runtime / 'vehicle.yml').read_bytes()
     payload = studies.request({'action': 'load-setup', 'id': study['id'], 'vehicle_id': child})
     assert payload['data']['brake']['front_bias'] == .42
     assert payload['vehicle_workspace']['key'] == studies.data._vehicle_workspace_key_from_data(payload['data'])
-    assert yaml.safe_load((runtime / 'vehicle.yml').read_text())['brake']['front_bias'] == .42
+    assert (runtime / 'vehicle.yml').read_bytes() == active
     saved = studies.request({'action': 'save-loaded-setup', 'id': study['id'], 'vehicle_id': child,
                              'values': {json.dumps(['brake', 'front_bias']): .55}})
     document = studies._read(study['id'])
+    assert (runtime / 'vehicle.yml').read_bytes() == active
     assert saved['data']['brake']['front_bias'] == .55
     assert document['vehicles'][-1]['vehicle']['brake']['front_bias'] == .55
     assert document['vehicles'][0]['vehicle']['brake']['front_bias'] != .55
@@ -453,7 +455,7 @@ def test_study_vehicle_uses_active_setup_and_saves_to_its_snapshot(runtime):
 
 def test_shared_simulation_library_edits_study_without_copying_to_vehicle_library(runtime):
     study = create()
-    seed = Path('simulations/response/mbd/four_post/four_post_eval_config.yml')
+    seed = Path('bobsim/analyses/four_post/four_post_eval_config.yml')
     (runtime / seed).parent.mkdir(parents=True, exist_ok=True)
     (runtime / seed).write_text((Path(__file__).parents[1] / seed).read_text())
     payload = {'study_id': study['id'], 'workflow_id': 'four-post'}
@@ -492,7 +494,7 @@ def lap_graph():
 
 
 def test_lap_dependencies_created_or_reuse_dedicated_inputs(runtime):
-    from app.study_dependencies import ensure_inputs
+    from app.server.study_dependencies import ensure_inputs
     repo = Path(__file__).parents[1]
     for kind in ('ggv', 'racing-line'):
         path = runtime / studies.data._sim_config_spec(kind).path
@@ -518,7 +520,7 @@ def test_lap_dependencies_created_or_reuse_dedicated_inputs(runtime):
 
 
 def test_lap_plan_orders_deduplicates_and_validates_targets():
-    from app.study_dependencies import ordered_cases
+    from app.server.study_dependencies import ordered_cases
     study = {'vehicles': [{'id': 'a', 'name': 'A'}, {'id': 'b', 'name': 'B'}], 'analyses': lap_graph()}
     study['analyses'].append({**study['analyses'][0], 'id': 'lap2'})
     pairs = [(v['id'], a['id']) for v, a in ordered_cases(study, strict=True)]
@@ -535,7 +537,7 @@ def test_lap_plan_orders_deduplicates_and_validates_targets():
 
 @pytest.mark.parametrize('fail_first', [False, True])
 def test_lap_batch_binds_only_same_vehicle_results_and_blocks_failed_inputs(runtime, monkeypatch, fail_first):
-    from app.study_dependencies import ordered_cases
+    from app.server.study_dependencies import ordered_cases
     study = create()
     second = copy.deepcopy(study['vehicles'][0])
     second.update(id='second', name='Second')
@@ -615,13 +617,13 @@ def test_shared_setup_creates_lap_inputs_and_can_rewire_to_dedicated_source(runt
 def test_lap_batch_archive_binding_integration(runtime, monkeypatch):
     """Exercise real input capture, archives and link checks with probe outputs."""
     import json
-    from app import app
+    from app.server import app
     monkeypatch.setattr(studies.actions, "ACTION_SPECS", app.ACTION_SPECS)
-    from app.study_dependencies import ordered_cases
-    from simulations.lap.racing_line_sim import line_signature
+    from app.server.study_dependencies import ordered_cases
+    from bobsim.analyses.racing_line.racing_line_sim import line_signature
     repo = Path(__file__).parents[1]
-    (runtime / 'common').mkdir()
-    (runtime / 'common/tire_templates').symlink_to(repo / 'common/tire_templates', target_is_directory=True)
+    (runtime / 'bobsim/vehicle').mkdir(parents=True)
+    (runtime / 'bobsim/vehicle/tires').symlink_to(repo / 'bobsim/vehicle/tires', target_is_directory=True)
     study = create()
     study['analyses'] = lap_graph()
     for a in study['analyses']:
@@ -647,7 +649,12 @@ def test_lap_batch_archive_binding_integration(runtime, monkeypatch):
         workflow = studies.data._workflow_by_id(kind)
         config = yaml.safe_load(studies._config_path({'workflow_id': kind}).read_text())
         if kind == 'ggv':
+            import hashlib
             label, content = 'Raw CSV', 'speed_mps,ay_mps2,ax_accel_mps2,ax_brake_mps2\n5,0,10,-10\n'
+            proof = runtime / next(o.path for o in workflow.outputs if o.label == 'Qualification')
+            proof.parent.mkdir(parents=True, exist_ok=True)
+            proof.write_text(json.dumps(dict(id='ggv-probe', csv_sha256=hashlib.sha256(content.encode()).hexdigest())))
+            monkeypatch.setattr(studies.data.compiled_case, 'verify', lambda *args: None)
         elif kind == 'racing-line':
             label, content = 'Racing line', json.dumps({'signature': line_signature(config, runtime)})
         else:
@@ -670,7 +677,7 @@ def test_lap_batch_archive_binding_integration(runtime, monkeypatch):
 
 
 def test_native_analysis_settings_and_runs_are_study_scoped(runtime, monkeypatch):
-    from app import operating_points as op
+    from app.server import operating_points as op
     monkeypatch.setattr(op, 'root', lambda: runtime / 'operating-points')
     run_id = 'a' * 32
     op._write(op._path(run_id) / 'run.json', dict(id=run_id, source_id='source',
@@ -713,7 +720,7 @@ def test_sweep_preview_respects_explicit_targets_and_retains_design(runtime):
 
 
 def test_report_reference_and_diagnostics_are_independent_of_execution_status(runtime, monkeypatch):
-    from app import study_reports
+    from app.server import study_reports
 
     study = create()
     cases = [{"vehicle_id": f"v{i}", "analysis_id": "rig", "label": f"Vehicle {i}",
@@ -743,7 +750,7 @@ def test_report_reference_and_diagnostics_are_independent_of_execution_status(ru
 
 
 def test_study_report_notices_preserve_scope_without_repetition():
-    from app.study_reports import _group_notices
+    from app.server.study_reports import _group_notices
 
     assert _group_notices([("A", "Shared assumption"), ("B", "Shared assumption"),
                            ("A", "Missing signal")], ["A", "B"]) == [
@@ -808,3 +815,82 @@ def test_remove_all_vehicles_and_running_guard(runtime):
     result = studies.request({'action': 'remove-vehicles', 'id': study['id'], 'vehicle_ids': [base]})
     assert result['vehicles'] == []
     assert result['run_count'] == 0
+
+
+def test_compiled_selection_only_considers_assigned_vehicles(runtime, monkeypatch):
+    from app.server import compiled_studies
+
+    repo = Path(__file__).parents[1]
+    for kind in ("ggv", "ymd", "lap-qss", "racing-line"):
+        path = runtime / studies.data._sim_config_spec(kind).path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((repo / path.relative_to(runtime)).read_bytes())
+    study = create()
+    first = study["vehicles"][0]["id"]
+    study = studies.request(dict(action="duplicate", id=study["id"], vehicle_id=first))
+    study = studies._read(study["id"])
+    study["vehicles"][1]["vehicle"]["unsupported"] = True
+    studies._write(studies._path(study["id"]), study)
+
+    def plan(base, vehicle):
+        if vehicle.get("unsupported"):
+            raise ValueError("Unsupported vehicle")
+
+    monkeypatch.setattr(compiled_studies, "sources", lambda: {"base": runtime / "LiteDirect.fmu"})
+    monkeypatch.setattr(compiled_studies.lite_setup, "plan", plan)
+    monkeypatch.setattr(compiled_studies.sys, "platform", "linux")
+    for kind in ("ymd", "lap-qss"):
+        study = studies.request(dict(action="add-analysis", id=study["id"], workflow_id=kind, vehicle_ids=[first]))
+    configs = {a["workflow_id"]: yaml.safe_load(a["config_text"]) for a in study["analyses"]}
+    for name in ("ggv", "ymd", "lap-qss"):
+        assert configs[name]["engine"] == "BobLib.LiteDirect"
+    assert configs["racing-line"]["gate_sampling"] == "track_rows"
+    assert {v["id"] for v, a in studies.planned_cases(study)} == {first}
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_study_publishes_batch_before_terminal_job_status(runtime, monkeypatch, failure):
+    study = create()
+    job = studies.actions.JOBS.create("study", "test", [])
+    batch = {"vehicles": study["vehicles"], "analyses": [], "cases": []}
+    study["batches"] = [batch]
+    observed = []
+    original = studies._write
+
+    def publish(path, document):
+        if document is study and "duration_s" in batch:
+            observed.append(studies.actions.JOBS.get(job["id"])["status"])
+            if failure:
+                raise OSError("Could not write study")
+        original(path, document)
+
+    monkeypatch.setattr(studies, "_write", publish)
+    studies.execution.reserve()
+    studies._run(study, batch, job["id"])
+    assert observed == ["running"]
+    assert not studies.execution.LOCK.locked()
+    assert studies.actions.JOBS.get(job["id"])["status"] == ("failed" if failure else "succeeded")
+    if not failure:
+        assert studies._read(study["id"])["batches"][-1]["duration_s"] >= 0
+
+
+def test_incompatible_compiled_cases_block_launch_before_any_job(runtime, monkeypatch):
+    from bobsim.analyses.envelope import lite_setup
+
+    study = create()
+    vehicle = study["vehicles"][0]
+    config = yaml.safe_dump({"engine": "BobLib.LiteDirect", "base": "auto"})
+    analysis = dict(id="map", name="Map", workflow_id="ggv", config_text=config)
+    study = studies._read(study["id"])
+    study["analyses"] = [analysis]
+    studies._write(studies._path(study["id"]), study)
+
+    def invalid(*_):
+        raise ValueError("Incompatible suspension")
+
+    monkeypatch.setattr(lite_setup, "inputs", invalid)
+    issues = studies._case_issues([(vehicle, analysis)])
+    assert "Incompatible suspension" in issues["map"]
+    with pytest.raises(ValueError, match="Incompatible suspension"):
+        studies.start(study["id"])
+    assert not studies._read(study["id"])["batches"]

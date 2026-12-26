@@ -17,14 +17,14 @@ from typing import Any
 import pytest
 import yaml
 
-from simulations.response.mbd import _modelica_runner
-from simulations.response.mbd._modelica_runner import (
+from bobsim.analyses.response.mbd import _modelica_runner
+from bobsim.analyses.response.mbd._modelica_runner import (
     ModelicaRunner,
     OverrideError,
     load_init_variables,
     plan_overrides,
 )
-from simulations.response.mbd.modelica_overrides import read_override_log
+from bobsim.analyses.response.mbd.modelica_overrides import read_override_log
 
 EXEC_NAME = "Model"
 
@@ -523,7 +523,7 @@ def test_an_override_error_survives_the_process_pool() -> None:
 def test_a_typo_in_ramp_steer_init_parameters_fails_before_any_case_runs(
     build_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from simulations.response.mbd.ramp_steer.ramp_steer_eval_sim import RampSteerEvalSim
+    from bobsim.analyses.response.mbd.ramp_steer.ramp_steer_eval_sim import RampSteerEvalSim
 
     monkeypatch.setattr(_modelica_runner.subprocess, "run", _never)
     monkeypatch.setattr(_modelica_runner, "ThreadPoolExecutor", _never)
@@ -548,7 +548,7 @@ def test_a_typo_in_ramp_steer_init_parameters_fails_before_any_case_runs(
 def test_transient_step_cases_set_the_driver_step_duration(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from simulations.response.mbd.transient.transient_eval_sim import TransientEvalSim
+    from bobsim.analyses.response.mbd.transient.transient_eval_sim import TransientEvalSim
 
     # BobLib StandardDriver has its own stepDuration. frRampSteerDuration no longer exists.
     init_xml = tmp_path / "VehicleSim_init.xml"
@@ -571,7 +571,7 @@ def test_transient_step_cases_set_the_driver_step_duration(
     )
     variables = load_init_variables(init_xml)
     monkeypatch.setattr(_modelica_runner.ModelicaRunner, "from_config", lambda config: None)
-    config = yaml.safe_load(Path("simulations/response/mbd/transient/transient_eval_config.yml").read_text())
+    config = yaml.safe_load(Path("bobsim/analyses/response/mbd/transient/transient_eval_config.yml").read_text())
 
     cases, metadata = TransientEvalSim(config).build_cases()
     step_cases = [case for case, meta in zip(cases, metadata) if meta["mode"] == "step"]
@@ -601,7 +601,7 @@ def test_the_removed_ramp_duration_name_fails_loudly(tmp_path: Path) -> None:
 
 def test_optsim_reads_the_init_xml_with_the_runner_loader(build_dir: Path) -> None:
     pytest.importorskip("scipy", reason="the OptSim pipeline package imports scipy")
-    from optimization.response.pipeline import overrides
+    from bobsim.optimization.response.pipeline import overrides
 
     init_xml = build_dir / f"{EXEC_NAME}_init.xml"
     parameters = overrides.load_init_parameters(init_xml)

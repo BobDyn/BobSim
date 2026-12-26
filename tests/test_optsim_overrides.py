@@ -16,9 +16,9 @@ import pytest
 
 pytest.importorskip("scipy", reason="the OptSim pipeline package imports scipy")
 
-from optimization.response import solve_setup  # noqa: E402
-from optimization.response.pipeline import evaluator, overrides  # noqa: E402
-from optimization.response.pipeline.generator import resolve_targets  # noqa: E402
+from bobsim.optimization.response import solve_setup  # noqa: E402
+from bobsim.optimization.response.pipeline import evaluator, overrides  # noqa: E402
+from bobsim.optimization.response.pipeline.generator import resolve_targets  # noqa: E402
 
 # (name, runtime-changeable, compiled-in start value or None for "has none")
 INIT_SCALARS = [
@@ -138,7 +138,7 @@ def test_runtime_safe_list_matches_the_pinned_boblib() -> None:
     variant would silently simulate the baseline car.
     """
     root = Path(__file__).resolve().parents[1]
-    if not (root / "engines/boblib/BobLib/package.mo").is_file():
+    if not (root / "external/BobLib/BobLib/package.mo").is_file():
         pytest.skip("BobLib submodule is not checked out")
     assert (root / overrides.RUNTIME_SETUP_MARKER).is_file(), (
         "RUNTIME_SAFE_PATHS lists toe, camber and frame-mass knobs, which need BobLib #71 or later"

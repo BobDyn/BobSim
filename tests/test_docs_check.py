@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import io
+import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -10,8 +12,9 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+import yaml
 
-from common import docs_check, skills_sync
+from bobsim.build import docs_check
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,8 +32,45 @@ def test_repo_docs_have_no_dead_references() -> None:
     assert not problems, "\n".join(f"{p.path}:{p.line}: {p.message}" for p in problems)
 
 
-def test_skill_stubs_are_in_sync() -> None:
-    assert skills_sync.problems(ROOT) == [], "Run `python3 common/skills_sync.py` and commit the stubs."
+def test_repository_skills() -> None:
+    index = (ROOT / "bobsim/README.md").read_text(encoding="utf-8")
+    for directory in (ROOT / ".agents/skills").iterdir():
+        if not directory.is_dir():
+            continue
+        skill = directory / "SKILL.md"
+        header, metadata, body = skill.read_text(encoding="utf-8").split("---\n", 2)
+        assert not header and body.strip(), skill
+        fields = yaml.safe_load(metadata)
+        assert fields["name"] == directory.name, skill
+        assert fields["description"].strip(), skill
+        assert f"](../{skill.relative_to(ROOT).as_posix()})" in index, skill
+
+@pytest.mark.parametrize("guide", [
+    "README.md", "app/README.md", "bobsim/visualization/README.md", "bobsim/architecture.md",
+    "bobsim/analyses/README.md", "bobsim/workflows.md", "bobsim/vehicle/README.md",
+    "bobsim/analyses/lap/README.md", "app/desktop/practice-ev.md",
+])
+def test_current_guides_exclude_retired_workflows(guide: str) -> None:
+    """Keep retired UI instructions out of the current guides, including folded details."""
+    text = " ".join((ROOT / guide).read_text().split())
+    retired = re.compile(
+        r"\b(?:3|6|10|14)[ -]?DOF\b|Write to MBD|Study → LiteDirect studies|"
+        r"Simulation → Captured scenes|YMD Setup offers Quick|automatic nine-speed grid|"
+        r"Simulations → YMD|use DynPy QSS|Build \+ run|Jounce \(mm\)", re.IGNORECASE,
+    )
+    assert not retired.search(text), f"{guide}: retired instructions {retired.findall(text)}"
+
+
+def test_study_guide_covers_the_practice_ev_catalog() -> None:
+    """Check the documented picker against the browser test for the packaged vehicle."""
+    guide = (ROOT / "bobsim/analyses/README.md").read_text()
+    catalog = guide.split("## App simulations", 1)[1].split("## CLI workflows", 1)[0]
+    entries = re.findall(r"^\| ([A-Za-z][^|]*?) \|", catalog, re.MULTILINE)[1:]
+    labels = json.loads((ROOT / "tests/fixtures/practice_ev_catalog.json").read_text())
+    assert len(labels) == 6 and sorted(entries) == sorted(labels.values())
+    for path in ["app/desktop/practice-ev.md", "app/README.md"]:
+        body = " ".join((ROOT / path).read_text().split())
+        assert "YMD (registered vehicle)" in body and "Michigan driver & advanced studies" in body
 
 
 class DocsCheckTest(unittest.TestCase):
@@ -42,7 +82,7 @@ class DocsCheckTest(unittest.TestCase):
         self.submodules: list[str] = []
         self.complete = True
         self.write("makefile", "ci: lint test\nlint:\n\techo\nstandard-%:\n\techo\n")
-        self.write("common/vehicle_io.py", "")
+        self.write("bobsim/vehicle/vehicle_io.py", "")
         self.write("docs/guide.md", "")
 
     def tearDown(self):
@@ -62,7 +102,7 @@ class DocsCheckTest(unittest.TestCase):
     def test_existing_references_pass(self):
         text = "\n".join(
             [
-                "See [the guide](docs/guide.md#start) and `common/vehicle_io.py`.",
+                "See [the guide](docs/guide.md#start) and `bobsim/vehicle/vehicle_io.py`.",
                 "Run `make ci` or `make standard-eval-skidpad`.",
                 "```bash",
                 "make lint",
@@ -79,38 +119,37 @@ class DocsCheckTest(unittest.TestCase):
 
     def test_link_relative_to_the_doc(self):
         self.write("docs/other.md", "")
-        self.write("docs/index.md", "[ok](other.md) [up](../common/vehicle_io.py) [bad](missing.md)")
+        self.write("docs/index.md", "[ok](other.md) [up](../bobsim/vehicle/vehicle_io.py) [bad](missing.md)")
         repo = docs_check.Repo(self.root, sorted(self.files), [], [])
         found = [(p.path, p.message) for p in docs_check.check(repo)]
         self.assertEqual(found, [("docs/index.md", "link to `missing.md`: no such file")])
 
     def test_renamed_top_level_folder(self):
-        # The case that left bobdyn.com describing a removed layout for two months.
         found = self.problems("Edit `_3_StandardSim/build_vehicle_sim.mos`.")
         self.assertEqual(found, [(1, "`_3_StandardSim/build_vehicle_sim.mos`: no such file or folder")])
 
     def test_removed_file_under_existing_top_level_folder(self):
-        found = self.problems("Use `common/old_helper.py`.")
-        self.assertEqual(found, [(1, "`common/old_helper.py`: no such file or folder")])
+        found = self.problems("Use `bobsim/old_helper.py`.")
+        self.assertEqual(found, [(1, "`bobsim/old_helper.py`: no such file or folder")])
 
     def test_path_given_from_inside_a_package(self):
-        self.write("optimization/response/pipeline/generator.py", "")
+        self.write("bobsim/optimization/response/pipeline/generator.py", "")
         self.assertEqual(self.problems("See `pipeline/generator.py`."), [])
 
     def test_bare_output_folder_is_not_flagged(self):
         self.assertEqual(self.problems("Results land in `overlays/`."), [])
 
     def test_gitignored_output_is_not_flagged(self):
-        self.write(".gitignore", "simulations/mbd/BuildBobLib/\nresults/**\n")
+        self.write(".gitignore", "bobsim/analyses/mbd/BuildBobLib/\nresults/**\n")
         self.assertEqual(self.problems("Delete `BuildBobLib/VehicleSim/` and `results/run1/x.csv`."), [])
 
     def test_output_root_folder_is_not_flagged(self):
-        # simulations/mbd/ holds only ignored outputs, so git tracks nothing in it.
-        self.write(".gitignore", "simulations/mbd/Build/\nsimulations/mbd/results/**\n")
-        self.assertEqual(self.problems("Outputs go under `simulations/mbd/`."), [])
+        # bobsim/analyses/mbd/ holds only ignored outputs, so git tracks nothing in it.
+        self.write(".gitignore", "bobsim/analyses/mbd/Build/\nsimulations/mbd/results/**\n")
+        self.assertEqual(self.problems("Outputs go under `bobsim/analyses/mbd/`."), [])
         self.assertEqual(
-            self.problems("`simulations/gone/`"),
-            [(1, "`simulations/gone/`: no such file or folder")],
+            self.problems("`bobsim/analyses/gone/`"),
+            [(1, "`bobsim/analyses/gone/`: no such file or folder")],
         )
 
     def test_placeholders_and_patterns_are_skipped(self):
@@ -167,26 +206,27 @@ class DocsCheckTest(unittest.TestCase):
         self.assertEqual(self.problems("Run `make anything`."), [])
 
     def test_path_into_checked_out_submodule(self):
-        self.submodules = ["engines/boblib"]
-        self.nested = ["engines/boblib/BobLib/package.mo"]
-        self.assertEqual(self.problems("`engines/boblib/BobLib/package.mo` and `BobLib/package.mo`"), [])
+        self.submodules = ["external/BobLib"]
+        self.nested = ["external/BobLib/BobLib/package.mo"]
+        self.assertEqual(self.problems("`external/BobLib/BobLib/package.mo` and `BobLib/package.mo`"), [])
         self.assertEqual(
-            self.problems("`engines/boblib/BobLib/gone.mo`"), []
+            self.problems("`external/BobLib/BobLib/gone.mo`"), []
         )  # a path under a submodule root is the submodule's to check
 
     def test_missing_submodule_relaxes_unknown_folder_rule(self):
-        self.submodules = ["engines/boblib"]
+        self.submodules = ["external/BobLib"]
         self.complete = False
         self.assertEqual(self.problems("`BobLib/Experiments/VehicleSim.mo`"), [])
         # A path from a top-level folder of this repo is still checked.
-        self.assertEqual(self.problems("`common/gone.py`"), [(1, "`common/gone.py`: no such file or folder")])
+        self.assertEqual(self.problems("`bobsim/gone.py`"), [(1, "`bobsim/gone.py`: no such file or folder")])
 
     def test_dot_folder_path_is_checked_without_submodules(self):
         self.write(".github/workflows/ci.yml", "")
-        self.submodules = ["engines/boblib"]
+        self.submodules = ["external/BobLib"]
         self.complete = False
         self.assertEqual(
-            self.problems("`.github/workflows/ci.yml` `./common/vehicle_io.py` `../common/vehicle_io.py`"),
+            self.problems("`.github/workflows/ci.yml` `./bobsim/vehicle/vehicle_io.py` "
+                          "`../bobsim/vehicle/vehicle_io.py`"),
             [],
         )
         self.assertEqual(
@@ -199,12 +239,12 @@ class DocsCheckTest(unittest.TestCase):
         self.assertEqual(self.problems("[x](docs/my%20doc.md)"), [])
 
     def test_mixed_fences(self):
-        text = "~~~text\n```\n~~~\n`gone/x.py`\n````md\n```\n````\n`common/gone.py`"
+        text = "~~~text\n```\n~~~\n`gone/x.py`\n````md\n```\n````\n`bobsim/gone.py`"
         self.assertEqual(
             self.problems(text),
             [
                 (4, "`gone/x.py`: no such file or folder"),
-                (8, "`common/gone.py`: no such file or folder"),
+                (8, "`bobsim/gone.py`: no such file or folder"),
             ],
         )
 

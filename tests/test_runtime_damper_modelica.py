@@ -11,9 +11,9 @@ import numpy as np
 import pytest
 import yaml
 
-from common.damper_curves import resolve_damper_curve
-from common.vehicle_io import load_yaml, repo_root
-from simulations.response.mbd import _modelica_runner as runner_module
+from bobsim.vehicle.damper_curves import resolve_damper_curve
+from bobsim.vehicle.vehicle_io import load_yaml, repo_root
+from bobsim.analyses.response.mbd import _modelica_runner as runner_module
 
 
 @pytest.mark.skipif(
@@ -26,7 +26,7 @@ def test_changed_yaml_changes_runtime_forces_without_recompiling(
     omc = shutil.which("omc")
     if omc is None:
         pytest.skip("OpenModelica is unavailable")
-    boblib = repo_root() / "engines/boblib"
+    boblib = repo_root() / "external/BobLib"
     model = "RuntimeTabularDamper"
     script = tmp_path / "build.mos"
     script.write_text(

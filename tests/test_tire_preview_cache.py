@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from app import tire_eval
+from app.server import tire_eval
 
 
 @pytest.fixture(autouse=True)

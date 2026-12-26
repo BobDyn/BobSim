@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from app import actions, data_services, execution, server
-from app.contracts import ActionSpec, WorkflowSpec
-from app.jobs import JobStore
+from app.server import actions, data_services, execution, server
+from app.server.contracts import ActionSpec, WorkflowSpec
+from app.server.jobs import JobStore
 
 
 def test_job_reserves_workspace_until_packaging_finishes(monkeypatch):
@@ -225,7 +225,7 @@ def test_cancel_requested_before_process_registration(monkeypatch):
 def test_windows_cancel_tolerates_process_exit_race(monkeypatch):
     import subprocess
     from types import SimpleNamespace
-    from app import jobs
+    from app.server import jobs
 
     monkeypatch.setattr(jobs, 'sys', SimpleNamespace(platform='win32'))
     monkeypatch.setattr(jobs.subprocess, 'CREATE_NO_WINDOW', 0, raising=False)

@@ -5,13 +5,13 @@ import math
 import numpy as np
 import pytest
 
-from app.tire_eval import _mf52_curves
-from common.vehicle_io import parse_tir, repo_root
-from engines.dynpy.tire import MF52Tire
+from app.server.tire_eval import _mf52_curves
+from bobsim.vehicle.vehicle_io import parse_tir, repo_root
+from bobsim.vehicle.mf52 import MF52Tire
 
 
 def test_preview_moments_match_dynamics_evaluator():
-    coefficients = parse_tir(repo_root() / "common/tire_templates/16x7p5_10_12psi.tir")
+    coefficients = parse_tir(repo_root() / "bobsim/vehicle/tires/16x7p5_10_12psi.tir")
     model = MF52Tire(coefficients)
     curves = _mf52_curves(coefficients, 600, 0.02)
     speed = curves["moment_speed_mps"]

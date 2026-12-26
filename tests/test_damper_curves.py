@@ -1,5 +1,4 @@
 from copy import deepcopy
-from dataclasses import replace
 import json
 from pathlib import Path
 
@@ -7,12 +6,11 @@ import numpy as np
 import pytest
 import yaml
 
-from common.damper_curves import (
+from bobsim.vehicle.damper_curves import (
     resolve_damper_curve, write_runtime_damper_file,
 )
-from engines.dynpy import create_model, load_reduced_vehicle_parameters
-from common.vehicle_io import load_yaml, repo_root
-from app.modelica_generator import plan_modelica_stack, _modelica_stack_signatures
+from bobsim.vehicle.vehicle_io import load_yaml, repo_root
+from bobsim.build.modelica_generator import plan_modelica_stack, _modelica_stack_signatures
 
 
 def ttx(ls=6, hs=4.3, rebound_ls=10):
@@ -76,8 +74,6 @@ def test_legacy_linear_table_and_extrapolation():
         assert curve.force(v) == pytest.approx(850 * v)
 
 
-
-
 def test_runtime_table_file_reflects_settings_without_modelica_record_edit(tmp_path):
     data = {
         axle: {"actuation": {"shock": deepcopy(ttx())}}
@@ -128,7 +124,7 @@ def test_yaml_generation_and_dataset_changes_invalidate_signature(tmp_path, monk
     expected = resolve_damper_curve(shock).force(.1)
     assert f"0.1, {expected:g}" in text
     original = _modelica_stack_signatures(plan)
-    dataset_path = repo_root() / "common/damper_data/ttx25_mkii_c12_r12_pdf_v1.json"
+    dataset_path = repo_root() / "bobsim/vehicle/dampers/ttx25_mkii_c12_r12_pdf_v1.json"
     raw = dataset_path.read_bytes()
     read_bytes = Path.read_bytes
 
@@ -142,29 +138,8 @@ def test_yaml_generation_and_dataset_changes_invalidate_signature(tmp_path, monk
     assert changed["vehicle"]["generated"] != original["vehicle"]["generated"]
 
 
-def test_reduced_model_evaluates_curve_with_power_preserving_motion_ratio(tmp_path):
-    data = load_yaml(repo_root() / "vehicle.yml")
-    for axle in ("front", "rear"):
-        data[axle]["actuation"]["shock"].pop("damper_table", None)
-        data[axle]["actuation"]["shock"].update(deepcopy(ttx()))
-    path = tmp_path / "vehicle.yml"
-    path.write_text(yaml.safe_dump(data), encoding="utf-8")
-    parameters = load_reduced_vehicle_parameters(path, kinematics_sample_count=5)
-    parameters = replace(parameters, damper_motion_ratios=(2., 2., 2., 2.))
-    model = create_model(6, parameters)
-    speeds = np.array([.2, -.2, .05, -.05])
-    actual = model._suspension_force_from_compression(np.zeros(4), speeds, np.zeros(4))
-    curve = resolve_damper_curve(ttx())
-    expected = np.array([curve.force(v / 2) / 2 for v in speeds])
-    np.testing.assert_allclose(actual, expected)
-    assert np.all(actual * speeds >= 0)
-    assert not np.isclose(actual[0], -actual[1])
-    # Interior shape matters even with unchanged endpoints.
-    assert not np.isclose(curve.force(.1), .1 * (curve.table[-1][1] - curve.table[0][1]) / .5)
-
-
 def test_dataset_has_reproducible_raw_samples():
-    root = repo_root() / "common/damper_data"
+    root = repo_root() / "bobsim/vehicle/dampers"
     dataset = json.loads((root / "ttx25_mkii_c12_r12_pdf_v1.json").read_text())
     samples = json.loads((root / "c12_r12_pixel_samples.json").read_text())
     assert len(dataset["curves"]) == 22
@@ -172,7 +147,7 @@ def test_dataset_has_reproducible_raw_samples():
 
 
 def test_app_architecture_defaults_preserve_named_damper_and_explicit_conflicts():
-    from app.data_services import _vehicle_with_architecture_defaults
+    from app.server.data_services import _vehicle_with_architecture_defaults
 
     data = load_yaml(repo_root() / "vehicle.yml")
     shock = data["front"]["actuation"]["shock"]
@@ -197,7 +172,7 @@ def test_high_speed_turns_tolerate_float_round_off():
 
 
 def test_active_damper_tables_follow_vehicle_sides():
-    from common.damper_curves import vehicle_damper_provenance
+    from bobsim.vehicle.damper_curves import vehicle_damper_provenance
     shared = ttx()
     front = {**shared, "damper_by_side": {"left": ttx(4), "right": ttx(8)}}
     vehicle = {"front": {"actuation": {"shock": front}}, "rear": {"actuation": {"shock": shared}}}

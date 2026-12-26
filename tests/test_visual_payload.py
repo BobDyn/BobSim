@@ -19,9 +19,9 @@ import numpy as np
 import pytest
 import yaml
 
-from visualization import demo
-from visualization.tire_state import MIN_LOAD_N, grip_usage
-from app import visual
+from bobsim.visualization import demo
+from bobsim.visualization.tire_state import MIN_LOAD_N, grip_usage
+from app.server import visual
 
 
 @pytest.fixture(scope="module")

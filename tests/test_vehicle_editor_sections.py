@@ -9,14 +9,14 @@ import subprocess
 import pytest
 import yaml
 
-from app import app
+from app.server import app
 
 
 def test_aero_and_powertrain_editors_preserve_fields() -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node is required for editor checks")
-    source = (Path(__file__).parents[1] / "app/static/app.js").read_text()
+    source = (Path(__file__).parents[1] / "app/ui/static/app.js").read_text()
     names = (
         "aeroSectionHtml", "aeroTableControl", "aeroSurfaceRowsFromTable", "aeroCellControl",
         "powertrainSubsystemFieldsHtml", "powertrainSubsystems", "powertrainFieldSubsystem",
@@ -31,7 +31,7 @@ def test_aero_and_powertrain_editors_preserve_fields() -> None:
     for name in ("AERO_MAPS", "POWERTRAIN_SUBSYSTEMS"):
         start = source.index(f"const {name} = [")
         helpers.append(source[start:source.index("\n];", start) + 3])
-    forms = (Path(__file__).parents[1] / "app/static/ui/forms.js").read_text()
+    forms = (Path(__file__).parents[1] / "app/ui/static/ui/forms.js").read_text()
     script = forms + "\n" + "\n".join(helpers) + r'''
 const assert = require('node:assert/strict');
 const localStorage = {getItem: () => null};
@@ -100,7 +100,7 @@ def test_suspension_preview_labels_shared_damper_fallback() -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node is required for editor checks")
-    source = (Path(__file__).parents[1] / "app/static/app.js").read_text(encoding="utf-8")
+    source = (Path(__file__).parents[1] / "app/ui/static/app.js").read_text(encoding="utf-8")
     helpers = []
     for name in ("nestedValue", "humanizeToken", "resolvedDamperTable", "drawSuspensionPreview"):
         start = source.index(f"function {name}(")
@@ -131,8 +131,9 @@ drawSuspensionPreview({}, 800, 600, data);
 state.suspensionAxle = 'front';
 state.suspensionComponent = 'spring';
 drawSuspensionPreview({}, 800, 600, data);
-assert.deepEqual(headings, ['Front damper (shared fallback)', 'Rear damper', 'Front spring']);
-assert.deepEqual(charts.slice(0, 2), headings.slice(0, 2).map(title => ({title, table: shared})));
+assert.deepEqual(headings, [], 'the plot title should appear only once');
+assert.deepEqual(charts.map(c => c.title), ['Front damper (shared fallback)', 'Rear damper', 'Front spring']);
+assert.deepEqual(charts.slice(0, 2).map(c => c.table), [shared, shared]);
 '''
     result = subprocess.run([node, "-"], input=script, encoding="utf-8", capture_output=True)
     assert result.returncode == 0, result.stderr
@@ -140,7 +141,7 @@ assert.deepEqual(charts.slice(0, 2), headings.slice(0, 2).map(title => ({title, 
 
 def test_vehicle_patch_updates_aero_cells_without_replacing_arrays(tmp_path, monkeypatch) -> None:
     from copy import deepcopy
-    from app import data_services
+    from app.server import data_services
 
     original = app.config_payload("vehicle")["data"]
     path = tmp_path / "vehicle.yml"
@@ -162,7 +163,7 @@ def test_vehicle_patch_updates_aero_cells_without_replacing_arrays(tmp_path, mon
 
 @pytest.mark.parametrize("index", [-1, 5, "0", True, 1.5])
 def test_vehicle_patch_rejects_invalid_array_indices_without_writing(tmp_path, monkeypatch, index) -> None:
-    from app import data_services
+    from app.server import data_services
 
     original = app.config_payload("vehicle")["data"]
     path = tmp_path / "vehicle.yml"

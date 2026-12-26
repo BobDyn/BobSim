@@ -8,12 +8,12 @@ import zipfile
 import pytest
 import yaml
 
-from app import packages, studies
+from app.server import packages, studies
 
 
 @pytest.fixture
 def source(tmp_path, monkeypatch):
-    from app import app, visual
+    from app.server import app, visual
     app._sync_data_services_runtime()
     root = tmp_path / 'sender'
     root.mkdir()
@@ -21,7 +21,7 @@ def source(tmp_path, monkeypatch):
     monkeypatch.setattr(visual, 'available_runs', lambda _: [])
     repo = Path(__file__).parents[1]
     vehicle = yaml.safe_load((repo / 'vehicle.yml').read_text())
-    tires = root / 'common/tire_templates'
+    tires = root / 'bobsim/vehicle/tires'
     tires.mkdir(parents=True)
     for axle in ('front', 'rear'):
         name = studies.data.tire_template_name(vehicle, vehicle[axle])
@@ -72,6 +72,7 @@ def test_study_roundtrip_tires_configs_results_and_layout(source, monkeypatch):
     assert loaded['analyses'][0]['config_text'] == study['analyses'][0]['config_text']
     assert loaded['analyses'][0]['vehicle_ids'] == [loaded['vehicles'][0]['id']]
     vehicle = loaded['vehicles'][0]['vehicle']
+    assert vehicle['paths']['boblib'] == 'external/BobLib/BobLib'
     tire_root = target / vehicle['paths']['tire_templates']
     assert list(tire_root.glob('*.tir'))
     saved = loaded['batches'][0]['cases'][0]['result']
@@ -151,7 +152,7 @@ def test_missing_dependency_fails_instead_of_exporting_incomplete_document(sourc
 
 
 def test_track_input_roundtrip_and_animation_pair(source, monkeypatch):
-    from app import visual
+    from app.server import visual
     track = source / 'custom-track.csv'
     track.write_text('x,y\n0,0\n1,0\n')
     builder = packages.Builder()
@@ -164,19 +165,19 @@ def test_track_input_roundtrip_and_animation_pair(source, monkeypatch):
     study['batches'] = [{'id': 'batch', 'status': 'succeeded', 'vehicles': copy.deepcopy(study['vehicles']),
                         'analyses': [], 'cases': [{'result': result, 'status': 'succeeded'}]}]
     studies._write(studies._path(study['id']), study)
-    scenes = source / 'visualization/results'
+    scenes = source / 'bobsim/visualization/results'
     scenes.mkdir(parents=True)
     (scenes / 'scene.yml').write_text('source:\n  result_id: original\n  simulation_id: line\n')
     (scenes / 'scene.npz').write_bytes(b'animation fixture')
     monkeypatch.setattr(visual, 'available_runs', lambda _: [{
-        'id': 'scene', 'result_id': 'original', 'config': 'visualization/results/scene.yml',
-        'data': 'visualization/results/scene.npz'}])
+        'id': 'scene', 'result_id': 'original', 'config': 'bobsim/visualization/results/scene.yml',
+        'data': 'bobsim/visualization/results/scene.npz'}])
     exported = packages.export_package('study', study['id'])
     target, imported = receive(monkeypatch, source, (source / exported['path']).read_bytes())
     loaded = studies._read(imported['id'])
     config = yaml.safe_load(loaded['analyses'][0]['config_text'])
     assert (target / config['track']['boundary_csv']).read_bytes() == track.read_bytes()
-    visual_config = next((target / 'visualization/results').glob('imported_*.yml'))
+    visual_config = next((target / 'bobsim/visualization/results').glob('imported_*.yml'))
     assert visual_config.with_suffix('.npz').read_bytes() == b'animation fixture'
 
 
@@ -214,7 +215,7 @@ def named_batch(source):
 
 
 def test_named_result_set_import_preserves_setup_and_rebases_results(source, monkeypatch):
-    from app import study_runs
+    from app.server import study_runs
     study = named_batch(source)
     original = copy.deepcopy(study['batches'][0])
     payload = dict(id=study['id'], run_id='batch', kind='batch', name='Soft front springs',
@@ -256,7 +257,7 @@ def test_named_result_set_import_preserves_setup_and_rebases_results(source, mon
 
 
 def test_native_result_set_roundtrip_captures_without_registering_code(source, monkeypatch):
-    from app import operating_points, study_runs
+    from app.server import operating_points, study_runs
     monkeypatch.setattr(operating_points, 'root', lambda: studies.data.ROOT / 'app/user_data/results/operating-points')
     study = studies.request({'action': 'create'})
     identity = 'a' * 32
@@ -314,8 +315,8 @@ def test_result_import_rejects_bad_archive_without_mutating_study(source):
 
 
 def test_metric_artifact_survives_result_package_roundtrip(source, monkeypatch):
-    from common.reporting.metrics import Metrics
-    from app.study_metrics import collect
+    from bobsim.reporting.metrics import Metrics
+    from bobsim.studies.study_metrics import collect
     study = studies.request({'action': 'create', 'name': 'Metric archive'})
     result = sample_result(source)
     metrics = Metrics('four-post')
@@ -324,7 +325,7 @@ def test_metric_artifact_survives_result_package_roundtrip(source, monkeypatch):
     path = source / result['workspace_result_path'] / 'files/study-metrics.json'
     path.write_text(json.dumps(document))
     result['files'].append(dict(label='Study Metrics', kind='json', path=path.relative_to(source).as_posix()))
-    from common.results.assemble import assemble
+    from bobsim.results.assemble import assemble
     results = assemble(document)
     result_path = path.with_name('study-results.json')
     result_path.write_text(json.dumps(results))
@@ -340,5 +341,5 @@ def test_metric_artifact_survives_result_package_roundtrip(source, monkeypatch):
     target, imported = receive(monkeypatch, source, payload)
     run = studies._read(imported['id'])['batches'][0]['cases'][0]['result']
     assert collect(run, lambda s: target / s) == document
-    from app.study_results import collect as collect_results
+    from bobsim.studies.study_results import collect as collect_results
     assert collect_results(run, lambda s: target / s) == results

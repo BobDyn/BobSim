@@ -1,6 +1,6 @@
 """Archive metrics retain definitions, textual statuses and distinct test groups."""
-from app import studies
-from app.study_metrics import definition
+from app.server import studies
+from bobsim.studies.study_metrics import definition
 
 
 def test_source_units_override_identifier_and_unknown_compounds_are_not_guessed():

@@ -1,7 +1,7 @@
-"""The browser camera must agree with ``visualization/navigation.py``.
+"""The browser camera must agree with ``bobsim/visualization/navigation.py``.
 
 The viewer moved to WebGL, but the arithmetic that decides how a drag feels did
-not change: ``app/static/visual.js`` is a port of ``navigation.py``, constant
+not change: ``app/ui/static/visual.js`` is a port of ``navigation.py``, constant
 for constant. That module and ``tests/test_visual_navigation.py`` stay as the
 reference, and this pins the port to them.
 
@@ -25,10 +25,10 @@ from typing import Any
 import numpy as np
 import pytest
 
-from visualization import navigation as nav
+from bobsim.visualization import navigation as nav
 
 ROOT = Path(__file__).resolve().parents[1]
-VISUAL_JS = ROOT / "app/static/visual.js"
+VISUAL_JS = ROOT / "app/ui/static/visual.js"
 
 pytestmark = pytest.mark.skipif(
     shutil.which("node") is None,
@@ -160,7 +160,7 @@ def test_browser_wheel_zoom_matches_one_mouse_notch() -> None:
 def test_follow_camera_and_home_views_preserve_geometry_conventions():
     result = _run_node("""
       globalThis.window=globalThis;
-      eval(require('fs').readFileSync('app/static/visual.js','utf8'));
+      eval(require('fs').readFileSync('app/ui/static/visual.js','utf8'));
       const camera=BobVis.camera;
       const pose={position:[1,0,2],focal:[0,0,0],up:[0,0,1],viewAngle:30};
       const moved=camera.followPose(pose,[0,0,0],[4,5,0],Math.PI/2);

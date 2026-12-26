@@ -2,10 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from app.runtime import _seed_runtime_root
+from app.server.runtime import _seed_runtime_root
 
 
-@pytest.mark.parametrize('relative', ['common/tire_templates', 'common/vehicle_templates'])
+@pytest.mark.parametrize('relative', ['bobsim/vehicle/tires', 'bobsim/vehicle/templates'])
 def test_template_seeding_preserves_edits_and_adds_missing_files(tmp_path, relative):
     package = tmp_path / 'package'
     runtime = tmp_path / 'runtime'
@@ -40,7 +40,7 @@ def test_template_seeding_preserves_edits_and_adds_missing_files(tmp_path, relat
 def test_template_seeding_preserves_existing_type_conflicts(tmp_path, conflict):
     package = tmp_path / 'package'
     runtime = tmp_path / 'runtime'
-    relative = Path('common/tire_templates')
+    relative = Path('bobsim/vehicle/tires')
     shipped = package / relative
     saved = runtime / relative
     shipped.mkdir(parents=True)
@@ -67,7 +67,7 @@ def test_template_seeding_preserves_existing_type_conflicts(tmp_path, conflict):
 def test_template_seeding_does_not_follow_existing_directory_links(tmp_path, link_at_root):
     package = tmp_path / 'package'
     runtime = tmp_path / 'runtime'
-    relative = Path('common/tire_templates')
+    relative = Path('bobsim/vehicle/tires')
     shipped = package / relative
     saved = runtime / relative
     outside = tmp_path / 'user-templates'
