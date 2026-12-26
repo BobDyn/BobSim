@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import re
 
 import pytest
@@ -29,7 +28,7 @@ def test_compiled_workflows_can_use_prepared_binaries(monkeypatch):
     assert app.workflow_available(next(w for w in app.WORKFLOWS if w.id == "transient"))
 
 
-@pytest.mark.parametrize("workflow_id", ("reduced-step-steer", "reduced-ramp-steer", "lap-qss", "lap-transient"))
+@pytest.mark.parametrize("workflow_id", ("lap-qss",))
 def test_model_label_and_archive_use_active_dof(tmp_path, monkeypatch, workflow_id):
     monkeypatch.setattr(app, "ROOT", tmp_path)
     workflow = next(item for item in app.WORKFLOWS if item.id == workflow_id)
@@ -47,26 +46,17 @@ def test_model_label_and_archive_use_active_dof(tmp_path, monkeypatch, workflow_
     assert seed.read_text() == "model_dof: 3\n"
 
 
-def test_invalid_dof_is_rejected_without_changing_config(tmp_path, monkeypatch):
-    monkeypatch.setattr(app, "ROOT", tmp_path)
-    seed = tmp_path / app.BASE_CONFIG_SPECS["reduced-step-steer"].path
-    seed.parent.mkdir(parents=True)
-    seed.write_text("model_dof: 6\n")
-    with pytest.raises(ValueError, match="Model DOF"):
-        app.patch_config("reduced-step-steer", {json.dumps(["model_dof"]): "7"})
-    active = config_io.active_config_path(seed, root=tmp_path)
-    assert yaml.safe_load(active.read_text())["model_dof"] == 6
-    with pytest.raises(ValueError, match="Model DOF"):
-        app.save_raw_config("reduced-step-steer", "model_dof: 6.5\n")
-    assert yaml.safe_load(active.read_text())["model_dof"] == 6
-    assert app.patch_config("reduced-step-steer", {json.dumps(["model_dof"]): "10"})["data"]["model_dof"] == 10
-
-
 @pytest.mark.parametrize("workflow", ("lap-transient", "reduced-step-steer", "reduced-ramp-steer", "maneuver"))
 def test_retired_simulations_preserve_archives_but_reject_execution(workflow):
     with pytest.raises(ValueError, match="Retired"):
         python_simulations.run(workflow)
-    assert not app.workflow_available(next(item for item in app.WORKFLOWS if item.id == workflow))
+    assert workflow not in app.BASE_CONFIG_SPECS
+    assert workflow not in {item.id for item in app.WORKFLOWS}
+    assert f"run-{workflow}" not in app.ACTION_SPECS
+    with pytest.raises(KeyError):
+        app.start_workflow(workflow)
+    with pytest.raises(KeyError):
+        app.start_job(f"run-{workflow}")
 
 
 @pytest.mark.parametrize("scenario", ("qss",))
@@ -156,39 +146,3 @@ def test_mbd_step_builds_only_step_cases(monkeypatch):
     assert all(case["useMode"] == 2 for case in cases)
     assert config["report"]["output_path"].endswith("/step_steer_report.pdf")
     assert "run-mbd-step-steer" not in app.MODELICA_RUN_TARGETS_BY_ACTION
-
-
-def test_legacy_ramp_keeps_its_end_when_simulation_duration_changes(tmp_path, monkeypatch):
-    monkeypatch.setattr(app, "ROOT", tmp_path)
-    seed = tmp_path / app.BASE_CONFIG_SPECS["reduced-ramp-steer"].path
-    seed.parent.mkdir(parents=True)
-    seed.write_text("model_dof: 14\nstart_time_s: 1\nstop_time_s: 5\n")
-    payload = app.config_payload("reduced-ramp-steer")
-    assert payload["data"]["ramp_end_time_s"] == 5
-    updated = app.patch_config("reduced-ramp-steer", {json.dumps(["stop_time_s"]): 20})
-    assert updated["data"]["ramp_end_time_s"] == 5
-    assert updated["data"]["stop_time_s"] == 20
-
-
-@pytest.mark.parametrize('workflow_id', ('reduced-step-steer', 'reduced-ramp-steer'))
-def test_app_kinematics_selection_is_automatic(tmp_path, monkeypatch, workflow_id):
-    monkeypatch.setattr(app, 'ROOT', tmp_path)
-    seed = tmp_path / app.BASE_CONFIG_SPECS[workflow_id].path
-    seed.parent.mkdir(parents=True)
-    seed.write_text('model_dof: 6\nstop_time_s: 1\nkinematics_mode: nonlinear\n')
-    payload = app.config_payload(workflow_id)
-    assert payload['data']['kinematics_mode'] == 'lookup'
-    assert all(field['path'] != ['kinematics_mode'] for field in payload['fields'])
-
-
-@pytest.mark.parametrize("workflow_id", ("maneuver", "reduced-step-steer", "reduced-ramp-steer"))
-def test_app_response_rejects_reduced_models_even_with_modelica_available(monkeypatch, workflow_id):
-    monkeypatch.setattr(app, "external_toolchain_available", lambda: True)
-    workflow = next(item for item in app.WORKFLOWS if item.id == workflow_id)
-    payload = app.workflow_payload(workflow)
-    assert not payload["available"]
-    assert "Modelica" in payload["unavailable_reason"]
-    with pytest.raises(RuntimeError, match="Modelica"):
-        app.start_workflow(workflow_id)
-    with pytest.raises(RuntimeError, match="Modelica"):
-        app.start_job(workflow.actions[-1])

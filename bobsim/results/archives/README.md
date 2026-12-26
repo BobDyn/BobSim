@@ -1,9 +1,8 @@
 # DynPy and KinPy retirement
 
-The last source snapshot with both Python engines is the annotated BobSim tag
-`legacy-python-2026.12.20` at `7792c3d`, paired with BobLib `7870671`.
-The snapshot includes the old equations, tests, numerical settings and original
-version of this document. The tag and recovery bundles are local release artifacts.
+[BobSim 12c824b](https://github.com/BobDyn/BobSim/tree/12c824b8d430394afe444ac4b3c133052e568e37)
+contains both retired engines and pins BobLib at `7870671`.
+Current vehicle studies use BobLib Full MBD or Lite.
 
 | Historical workflow | Current study |
 | --- | --- |
@@ -32,16 +31,12 @@ inputs such as sprung mass and center of mass position.
 
 ## Reproducing a historical study
 
-The recovery directory contains the two Git bundles and checksums. From
-that directory, these commands create an independent checkout.
+A separate checkout keeps historical dependencies and results apart from active studies.
 
 ```sh
-sha256sum -c SHA256SUMS
-git clone --branch legacy-python-2026.12.20 BobSim-legacy-python-2026.12.20.bundle historical
-git clone BobLib-7870671.bundle historical/engines/boblib
-git -C historical/engines/boblib checkout 7870671
-git -C historical submodule init
-git -C historical submodule status
+git clone https://github.com/BobDyn/BobSim.git historical
+git -C historical checkout --detach 12c824b8d430394afe444ac4b3c133052e568e37
+git -C historical submodule update --init --recursive
 ```
 
 The checkout contains its own installation instructions. Reproduction

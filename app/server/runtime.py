@@ -36,8 +36,6 @@ APP_SEED_RUNTIME_PATHS = (
     "bobsim/vehicle/tires",
     "bobsim/vehicle/templates",
     "bobsim/visualization/visual_templates",
-    "bobsim/results/archives/reduced_order_eval_config.yml",
-    "bobsim/results/archives/ramp_steer_config.yml",
     "bobsim/analyses/lap/lap_time_eval_config.yml",
     "bobsim/analyses/racing_line/racing_line_config.yml",
     "bobsim/analyses/maneuver/maneuver_config.yml",

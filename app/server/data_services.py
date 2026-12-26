@@ -439,13 +439,6 @@ def _load_yaml_config(spec: ConfigSpec) -> tuple[Path, str, Any]:
                 data.pop(section, None)
             _write_yaml_config(path, data)
             raw = path.read_text(encoding="utf-8")
-    if spec.id in {"reduced-ramp-steer", "reduced-step-steer"} and isinstance(data, dict):
-        if data.get("kinematics_mode") != "lookup":
-            data["kinematics_mode"] = "lookup"
-            _write_yaml_config(path, data)
-            raw = path.read_text(encoding="utf-8")
-    if spec.id == "reduced-ramp-steer" and isinstance(data, dict):
-        data.setdefault("ramp_end_time_s", data["stop_time_s"])
     return path, raw, data
 
 
@@ -1596,7 +1589,8 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
         study_document = studies._read(str(payload["study_id"]))
         items = study_document["analyses"]
         for entry in items:
-            entry.setdefault("model", workflow_model(_workflow_by_id(entry["workflow_id"]), root=ROOT))
+            if "model" not in entry and entry["workflow_id"] not in app_registry.LEGACY_RESPONSE_WORKFLOWS:
+                entry["model"] = workflow_model(_workflow_by_id(entry["workflow_id"]), root=ROOT)
     outputs_migrated = False
     for entry in items:
         model = entry.get("model") or {}
@@ -1670,13 +1664,13 @@ def _simulation_workspace(action: str, payload: dict[str, Any]) -> dict[str, Any
         else:
             groups.add(group)
     elif action == "create":
+        if payload.get("workflow_id") in app_registry.LEGACY_RESPONSE_WORKFLOWS:
+            raise ValueError(app_registry.MODELICA_RESPONSE_REASON)
         workflow = _workflow_by_id(str(payload.get("workflow_id", "")))
         if study_document is not None:
             from app.server import studies
             if workflow.id not in studies.SUPPORTED:
                 raise ValueError("This simulation is not supported in studies yet.")
-        if workflow.id in app_registry.LEGACY_RESPONSE_WORKFLOWS:
-            raise ValueError(app_registry.MODELICA_RESPONSE_REASON)
         if workflow.group not in {"standard", "response", "envelope", "lap", "track"}:
             raise ValueError("Choose a simulation workflow.")
         spec = _sim_config_spec(workflow.id)
@@ -2428,7 +2422,6 @@ def workflow_model(workflow: WorkflowSpec, *, root: Path) -> dict[str, Any]:
     dict[str, Any]
         Engine, fidelity, runtime and configured reduced model DOFs.
     """
-    dofs: set[int] = set()
     if workflow.id in {"ggv", "ymd", "lap-qss"}:
         active = config_io.resolve(root / workflow.config, root=root)
         if active.is_file():
@@ -2438,24 +2431,8 @@ def workflow_model(workflow: WorkflowSpec, *, root: Path) -> dict[str, Any]:
                 dof = int(data.get("model_dof", data.get("generation", {}).get("model_dof")))
                 return dict(engine="DynPy", fidelity=f"{dof} DOF QSS", runtime="Python",
                             model_dofs=[dof], method="QSS")
-    if workflow.engine.startswith("DynPy"):
-        configs = [root / workflow.config] if workflow.config else []
-        if workflow.id == "vehicle-review":
-            configs = [root / f"bobsim/analyses/{name}/{name}_config.yml" for name in ("ggv", "ymd")]
-        for path in configs:
-            if workflow.id in {"maneuver", "reduced-step-steer", "reduced-ramp-steer", "lap-qss", "lap-transient"}:
-                path = config_io.resolve(path, root=root)
-            if not path.is_file():
-                continue
-            config = safe_load(path.read_text(encoding="utf-8")) or {}
-            if workflow.id in {"ggv", "ymd", "lap-qss"} and config.get("engine") == compiled_case.ENGINE:
-                return compiled_case.model()
-            dofs.add(int(config.get("model_dof", config.get("generation", {}).get("model_dof", 3))))
-    fidelity = workflow.fidelity
-    if dofs:
-        fidelity = f"{'/'.join(str(dof) for dof in sorted(dofs))} DOF {fidelity}"
-    return {"engine": workflow.engine, "fidelity": fidelity, "runtime": workflow.runtime,
-            "model_dofs": sorted(dofs), "method": workflow.fidelity}
+    return {"engine": workflow.engine, "fidelity": workflow.fidelity, "runtime": workflow.runtime,
+            "model_dofs": [], "method": workflow.fidelity}
 
 
 def capture_workflow_inputs(workflow_id: str) -> dict[str, Any]:
