@@ -7,11 +7,17 @@ from importlib.metadata import version
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from tempfile import NamedTemporaryFile
 
 
 LITE_LIBRARIES = ("libSimulationRuntimeC.so", "libOpenModelicaRuntimeC.so", "libomcgc.so", "libmoo.so")
+
+
+def shared_library(name: str) -> bool:
+    """Whether a packaged file is a runtime library. Its exact name depends on the OpenModelica build."""
+    return re.fullmatch(r"lib[\w+-]+\.so(\.\d+)*", name) is not None
 
 
 def digest(path: Path) -> str:
@@ -55,8 +61,9 @@ def identity(package: Path, boblib: Path, study: str) -> dict:
     if metadata.get("assembly") == "LiteDirect":
         files.remove("_build/System.mo")
         files.append("_build/model_JacLSJac1.bin")
-        files.extend("_build/" + lib for lib in LITE_LIBRARIES)
-        allowed = {"bridge.so", "model_init.xml", "model_info.json", "model_JacLSJac1.bin", *LITE_LIBRARIES}
+        libraries = [name for name in metadata["sha256"] if shared_library(name)]
+        files.extend("_build/" + lib for lib in libraries)
+        allowed = {"bridge.so", "model_init.xml", "model_info.json", "model_JacLSJac1.bin", *libraries}
     hashes = {name: digest(package / name) for name in files}
     expected = metadata.get("sha256", {})
     if not {"bridge.so", "model_init.xml"} <= expected.keys():

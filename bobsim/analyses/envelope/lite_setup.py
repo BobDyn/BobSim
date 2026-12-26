@@ -123,11 +123,21 @@ def plan(base: Path, vehicle: dict) -> tuple[dict, dict, dict]:
     return recipe, report, meta
 
 
+def packager() -> Path:
+    """Find BobLib's Lite packager, including pins from before it moved out of Tests."""
+    boblib = repo_root() / "external/BobLib"
+    for folder in ("Tools/lite", "Tests"):
+        path = boblib / folder / "build_lite_direct_fmu.py"
+        if path.is_file():
+            return path
+    raise ValueError("The pinned BobLib has no Lite packager. Initialize the submodule with make init")
+
+
 def setup_id(report: dict) -> str:
     """Separate calibrations, changed builders and base FMUs in the local cache."""
     return cache.key(dict(base=report["base_sha256"], fields=report["fields_sha256"],
                           builder=cache.digest(repo_root() / "bobsim/analyses/envelope/lite_setup.py"),
-                          packager=cache.digest(repo_root() / "external/BobLib/Tests/build_lite_direct_fmu.py")))
+                          packager=cache.digest(packager())))
 
 
 def cached_export(base: Path, root: Path, report: dict) -> Path | None:
@@ -168,7 +178,7 @@ def build(base: Path, vehicle: dict, output: Path, expected: str | None = None) 
     for name in ("model_init.xml", "model_info.json", "model_JacLSJac1.bin"):
         if cache.digest(direct / "_build" / name) != meta["packaged_sha256"]["resources/" + name]:
             raise ValueError(f"Local build differs from the supplied archive at {name}")
-    sys.path.insert(0, str(repo_root() / "external/BobLib/Tests"))
+    sys.path.insert(0, str(packager().parent))
     from build_lite_direct_fmu import build as package
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as tmp:
