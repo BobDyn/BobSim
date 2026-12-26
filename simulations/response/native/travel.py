@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import tempfile
 
-from app.native_calibration import vehicle_overrides
+from simulations.response.native.calibration import vehicle_overrides
 from common import native_artifacts as artifacts
 
 LIMITS = {"heave_mm": 38.1, "roll_deg": 1.25, "steer_deg": 90.0}

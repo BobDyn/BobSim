@@ -28,11 +28,11 @@ from common import config_io
 from common.damper_curves import resolve_damper_curve, vehicle_damper_provenance
 from common.vehicle_io import load_yaml, parse_tir, tire_template_name
 from app import registry as app_registry
-from app import storage as app_storage
+from common import storage as app_storage
 from app import tire_eval as tire_eval_core
 from app import visual as app_visual
 from app.contracts import BuildTargetSpec, ConfigSpec, FieldSpec, PathPart, WorkflowSpec
-from app.modelica_generator import DRIVELINE_UNBOUND, generate_modelica_stack, modelica_generation_payload
+from common.modelica_generator import DRIVELINE_UNBOUND, generate_modelica_stack, modelica_generation_payload
 from app.registry import (
     BASE_CONFIG_SPECS,
     POWERTRAIN_DEFAULTS,
@@ -809,7 +809,7 @@ def _config_fields(spec: ConfigSpec, data: Any) -> list[dict[str, Any]]:
         fields.append(field)
     payloads = [_field_payload(field, data) for field in fields]
     if spec.id == "four-post":
-        from app.native_four_post import force_settings, report_plots
+        from simulations.response.native.four_post import force_settings, report_plots
         vehicle_path = ROOT / "vehicle.yml"
         vehicle = safe_load(vehicle_path.read_text()) if vehicle_path.is_file() else {}
         shares = force_settings(vehicle, data)
@@ -1052,7 +1052,7 @@ def patch_config(config_id: str, values: dict[str, Any]) -> dict[str, Any]:
         from simulations.envelope.ymd.ymd_generation import config_to_ymd_config
         config_to_ymd_config(data)
     if config_id == "four-post":
-        from app.native_four_post import force_settings
+        from simulations.response.native.four_post import force_settings
         if not isinstance(data, dict):
             raise ValueError("Four Post settings must be a mapping.")
         force_settings({}, data)
@@ -1085,7 +1085,7 @@ def save_raw_config(config_id: str, text: str) -> dict[str, Any]:
         from simulations.envelope.ymd.ymd_generation import config_to_ymd_config
         config_to_ymd_config(data)
     if config_id == "four-post":
-        from app.native_four_post import force_settings
+        from simulations.response.native.four_post import force_settings
         if not isinstance(data, dict):
             raise ValueError("Four Post settings must be a mapping.")
         force_settings({}, data)
@@ -2112,7 +2112,7 @@ def _workflow_run_target(workflow: WorkflowSpec) -> BuildTargetSpec | None:
 
 
 def _workflow_run_roots(workflow: WorkflowSpec) -> tuple[Path, ...]:
-    from app.native_response import ACTIONS
+    from simulations.response.native.maneuver import ACTIONS
     if any(action in ACTIONS for action in workflow.actions):
         from common import native_artifacts
         from common.vehicle_io import load_yaml

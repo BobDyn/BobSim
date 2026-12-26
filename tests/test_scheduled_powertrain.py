@@ -4,8 +4,8 @@ import math
 import pytest
 import yaml
 
-from app.modelica_generator import plan_modelica_stack
-from app.native_calibration import vehicle_overrides
+from common.modelica_generator import plan_modelica_stack
+from simulations.response.native.calibration import vehicle_overrides
 from common.powertrain import gear_schedule, motor_curve
 from common.vehicle_io import load_yaml
 from simulations.envelope.ggv.ggv_generation import powertrain_force_limit

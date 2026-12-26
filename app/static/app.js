@@ -5334,7 +5334,7 @@ function simulationMethodGuide(workflowId) {
       "This rig sets world gravity to zero and uses configured spring preload and applied test forces. It is not a free-running vehicle simulation. Saved calibration is applied to the cached architecture binaries at runtime."
     ],
     "sources": [
-      "app/native_four_post.py",
+      "simulations/response/native/four_post.py",
       "simulations/response/mbd/four_post/four_post_eval_sim.py",
       "engines/boblib/BobLib/Experiments/Standards/BaseClasses/PartialKnC.mo",
       "engines/boblib/BobLib/Utilities/Mechanics/MultiBody/Actuators/ChassisActuator.mo",

@@ -47,7 +47,7 @@ def run(workflow_id: str) -> None:
             from common.reporting.report_engine import ReportEngine
             mbd_settings = mbd_config(data, load_yaml(
                 root / "simulations/response/mbd/transient/transient_eval_config.yml"))
-            from app.native_response import configure
+            from simulations.response.native.maneuver import configure
             mbd_settings = configure(mbd_settings)
             simulator = TransientEvalSim(mbd_settings)
             cases, metadata = simulator.build_cases()
@@ -61,7 +61,7 @@ def run(workflow_id: str) -> None:
             ReportEngine(mbd_settings).build(result_mbd)
             return
     if workflow_id == "mbd-step-steer":
-        from app.native_response import run as run_native_response
+        from simulations.response.native.maneuver import run as run_native_response
         config = config_io.resolve("simulations/response/mbd/transient/step_steer_config.yml", root=root)
         run_native_response("mbd-step-steer", config_path=config)
         return

@@ -381,10 +381,10 @@ shell-opt:
 # missing was any way to find out whether they still match vehicle.yml.
 # Host-side like app and deploy-*: pure Python, no omc.
 sync-vehicle:
-	$(PYTHON) -m app.modelica_generator
+	$(PYTHON) -m common.modelica_generator
 
 sync-vehicle-write:
-	$(PYTHON) -m app.modelica_generator --write
+	$(PYTHON) -m common.modelica_generator --write
 
 # common/model_cache.py keys each build on every BobLib file, the build script,
 # the C flags, omc and its C compiler, so a BobLib change anywhere rebuilds and a
@@ -404,7 +404,7 @@ MODEL_SOURCE := $(STAGED_BOBLIB)
 MODEL_SOURCE_DEPS := $(STAGED_BOBLIB_STAMP)
 .PHONY: stage-boblib
 stage-boblib:
-	$(RUN) $(PYTHON) -m app.modelica_generator "$(BOBSIM_VEHICLE)" --stage "$(call in_workspace,$(STAGED_BOBLIB))"
+	$(RUN) $(PYTHON) -m common.modelica_generator "$(BOBSIM_VEHICLE)" --stage "$(call in_workspace,$(STAGED_BOBLIB))"
 
 $(STAGED_BOBLIB_STAMP): stage-boblib ;
 else

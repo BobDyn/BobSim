@@ -5,6 +5,7 @@ import json
 
 from app import actions
 from app.contracts import ActionSpec
+from common.storage import USER_RESULTS_ROOT
 from common import native_artifacts
 
 
@@ -25,7 +26,7 @@ def start_build(vehicle: dict, kind: str) -> dict:
 def start_run(vehicle: dict, kind: str, settings: dict) -> dict:
     """Snapshot input data before launching an isolated native run."""
     import uuid
-    from app.native_calibration import vehicle_overrides
+    from simulations.response.native.calibration import vehicle_overrides
     selection = native_artifacts.architecture(vehicle)
     if kind not in native_artifacts.KINDS:
         raise ValueError("Unknown native experiment")
@@ -35,10 +36,10 @@ def start_run(vehicle: dict, kind: str, settings: dict) -> dict:
     except FileNotFoundError as exc:
         raise ValueError("Build this experiment in Architecture first") from exc
     vehicle_overrides(vehicle, manifest, native_artifacts.ROOT)
-    requests = native_artifacts.ROOT / "app/user_data/results/native/requests"
+    requests = native_artifacts.ROOT / USER_RESULTS_ROOT / "native/requests"
     requests.mkdir(parents=True, exist_ok=True)
     path = requests / (uuid.uuid4().hex + ".json")
     path.write_text(json.dumps({"vehicle": vehicle, "kind": kind, "settings": settings}))
     action = ActionSpec(id="native-run-" + kind, label="Run " + native_artifacts.KINDS[kind],
-                        argv=(actions.PYTHON, "-m", "app.native_runs", str(path)))
+                        argv=(actions.PYTHON, "-m", "simulations.response.native.runs", str(path)))
     return actions._launch_job((action,), action.id, action.label, list(action.argv))

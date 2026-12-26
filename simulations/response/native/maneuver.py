@@ -6,7 +6,7 @@ import copy
 from pathlib import Path
 from typing import Any
 
-from app.native_calibration import vehicle_overrides
+from simulations.response.native.calibration import vehicle_overrides
 from common import config_io, native_artifacts as artifacts
 from common.vehicle_io import load_yaml, vehicle_yaml_path
 
@@ -40,7 +40,7 @@ def configure(config: dict, vehicle: dict | None = None) -> dict:
     """Bind a report workflow to its binary and runtime calibration."""
     vehicle = vehicle if vehicle is not None else load_yaml(vehicle_yaml_path())
     bundle(vehicle)  # Fail readiness checks before running the neutral rigs.
-    from app.native_balance import calibrate
+    from simulations.response.native.balance import calibrate
     effective_vehicle, neutral_setup = calibrate(vehicle, artifacts.ROOT)
     directory, manifest, overrides = bundle(effective_vehicle)
     from simulations.response.mbd._modelica_runner import MODELICA_OVERRIDE_ALIASES

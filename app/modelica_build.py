@@ -10,9 +10,9 @@ from typing import Any
 import uuid
 
 from app.contracts import ActionSpec, BuildTargetSpec
-from app.modelica_generator import BobLibRootError, modelica_stack_status_payload
+from common.modelica_generator import BobLibRootError, modelica_stack_status_payload
 from app.registry import BUILD_METADATA_FILENAME
-from app import storage as app_storage
+from common import storage as app_storage
 
 
 ROOT = Path.cwd()

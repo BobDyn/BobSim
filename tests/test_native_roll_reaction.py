@@ -7,7 +7,7 @@ import os
 import pytest
 import yaml
 
-from app.native_runs import run
+from simulations.response.native.runs import run
 from common.native_artifacts import ROOT
 
 

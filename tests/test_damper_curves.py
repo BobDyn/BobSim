@@ -12,7 +12,7 @@ from common.damper_curves import (
 )
 from engines.dynpy import create_model, load_reduced_vehicle_parameters
 from common.vehicle_io import load_yaml, repo_root
-from app.modelica_generator import plan_modelica_stack, _modelica_stack_signatures
+from common.modelica_generator import plan_modelica_stack, _modelica_stack_signatures
 
 
 def ttx(ls=6, hs=4.3, rebound_ls=10):

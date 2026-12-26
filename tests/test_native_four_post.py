@@ -6,7 +6,8 @@ import os
 import numpy as np
 import pytest
 
-from app import app, native_four_post, native_preparation
+from app import app, native_preparation
+from simulations.response.native import four_post as native_four_post
 
 
 def test_four_post_uses_cached_binary_without_compiler_or_generated_record(monkeypatch):
@@ -18,7 +19,7 @@ def test_four_post_uses_cached_binary_without_compiler_or_generated_record(monke
     assert not payload["requires_mbd"]
     assert workflow.actions == ("run-four-post",)
     assert "run-four-post" not in app.MODELICA_RUN_TARGETS_BY_ACTION
-    assert app.ACTION_SPECS["run-four-post"].argv[-1] == "app.native_four_post"
+    assert app.ACTION_SPECS["run-four-post"].argv[-1] == "simulations.response.native.four_post"
     monkeypatch.setattr(native_preparation, "missing", lambda vehicle, action: [{"label":"Front KnC"}])
     assert not app.workflow_payload(workflow)["available"]
     with pytest.raises(RuntimeError, match="Front KnC"):

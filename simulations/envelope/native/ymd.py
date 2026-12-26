@@ -11,9 +11,19 @@ import threading
 import time
 
 
+def runner_path(boblib: Path) -> Path:
+    """Resolve the public runner or its location in older BobLib checkouts."""
+    for relative in ("Tools/native/native_ymd.py", "Tests/native_ymd.py"):
+        runner = boblib / relative
+        if runner.is_file():
+            return runner
+    raise ValueError("BobLib checkout does not contain the native YMD runner")
+
+
 def generate(source: dict, directory: Path, speeds: list[float], workers: int,
              cancel: threading.Event, update) -> list[dict]:
     """Stream solver events and retain diagnostics while bounding concurrency."""
+    runner = runner_path(Path(source['boblib']))
     signals = directory / 'capture-signals.json'
     signals.write_text(json.dumps(source['capture']['signals']))
     env = dict(os.environ, OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1')
@@ -22,7 +32,7 @@ def generate(source: dict, directory: Path, speeds: list[float], workers: int,
         output = directory / f'v{speed:g}'
         if cancel.is_set():
             return dict(speed=speed, status='cancelled')
-        command = [sys.executable, (Path(source['boblib']) / 'Tests/native_ymd.py').as_posix(),
+        command = [sys.executable, runner.as_posix(),
                    source['package'], output.as_posix(), '--speed', str(speed), '--jacobian-cache',
                    '--capture-signals', signals.as_posix()]
         started = time.monotonic()

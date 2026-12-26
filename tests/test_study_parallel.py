@@ -94,7 +94,7 @@ def test_cancellation_does_not_dispatch_queued_cases(tmp_path, monkeypatch):
 
 
 def test_neutral_axles_do_not_share_mutable_calibration(tmp_path, monkeypatch):
-    from app import native_balance
+    from simulations.response.native import balance as native_balance
     vehicle = {'front': {'actuation': {'shock': {'free_length_m': .2}}},
                'rear': {'actuation': {'shock': {'free_length_m': .3}}}}
     original = copy.deepcopy(vehicle)

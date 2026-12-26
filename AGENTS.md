@@ -17,7 +17,7 @@ On Git Bash, use `MSYS_NO_PATHCONV=1` if it rewrites Docker paths.
 - Python reads `vehicle.yml`. Modelica entry points use generated records.
   Check for drift with `make sync-vehicle`. For an intentional update, use
   `make sync-vehicle-write` and review the diff. Change record generation in
-  `app/modelica_generator.py`. Never hand-edit the generated records.
+  `common/modelica_generator.py`. Never hand-edit the generated records.
 - Submit library changes to BobLib first, following its own instructions.
   Update the submodule pin in a separate BobSim PR. Rebuild and run
   `python -m optimization.response.pipeline.vet_runtime --check` on a new pin.

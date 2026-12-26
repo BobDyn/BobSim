@@ -14,7 +14,7 @@ from typing import Callable
 
 import numpy as np
 
-from app import native_runs
+from simulations.response.native import runs as native_runs
 from common import native_artifacts
 from common.compute_budget import worker_budget
 from simulations.response.mbd.four_post.four_post_eval_sim import _sprung_corner_loads

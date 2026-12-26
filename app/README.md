@@ -34,7 +34,7 @@ The rear drive selector retains the existing powertrain implementation binding.
 ## Data
 
 Development data lives under `app/user_data`. Packaged builds use the user's
-BobSim runtime directory. `storage.py` defines these paths:
+BobSim runtime directory. `common/storage.py` defines these paths:
 
 | Path under `user_data/` | Contents |
 | --- | --- |
@@ -128,11 +128,11 @@ that starting equilibrium for arbitrary geometry or calibration changes.
   archives, processing workflows, and CSV result exploration.
 - `jobs.py`: thread-safe job log/state store.
 - `http_utils.py`: small HTTP parsing helpers.
-- `storage.py`: canonical folder layout for shipped app assets and mutable user
+- `common/storage.py`: canonical folder layout for shipped app assets and mutable user
   data.
 - `tracks.py`: track CSV import and boundary previews.
 - `tire_eval.py`: MF52 tire-load and curve payload generation for the UI.
-- `modelica_generator.py`: vehicle YAML to BobLib Modelica generation.
+- `common/modelica_generator.py`: vehicle YAML to BobLib Modelica generation.
   `plan_modelica_stack` plans the files without writing. `write_modelica_plan`
   writes a plan into BobLib, or into a staged copy of BobLib so a consumer
   such as an FMU export can build without touching the submodule.
@@ -267,14 +267,13 @@ the new BobLib record layout; their regression gate is separate from native runs
 The legacy record writer is blocked on this revision to prevent overwriting the
 new architecture models with incompatible generated files.
 
-Ownership: `common/native_artifacts.py` builds and verifies bundles;
-`native_calibration.py` translates setup inputs; `native_runs.py` executes and
-converts results; `native_four_post.py` adapts axle runs to the four-corner report;
-`native_service.py` exposes native build/run jobs.
+[Native study modules](../simulations/response/native/) handle calibration,
+execution and result conversion. [App jobs](native_service.py) launch the
+[builder](../common/native_artifacts.py) and study processes.
 
 Geometry's **Travel** button opens heave, roll and front pinion sliders. They
 impose simultaneous displacements on the cached native KnC axle binaries through
-`native_travel.py`, using an unloaded initialization solve rather than the full
+[travel.py](../simulations/response/native/travel.py), using an unloaded initialization solve rather than the full
 plot protocol. Positions come from solved multibody frames; rear steering stays
 locked and stabilizer rate is zero. Positive heave raises the chassis, and roll
 is about +X. Travel never writes setup coordinates; hardpoint dragging is disabled
@@ -461,13 +460,13 @@ for axis, binning and validity conventions.
 
 All app vehicle-response workflows (ramp steer, steady state, transient, step steer
 and configurable maneuver) run the cached Architecture maneuver executable through
-`native_response.py`. Four Post uses the cached axle rigs. Simulation resolves its required bundles within the run job, using the same
+[maneuver.py](../simulations/response/native/maneuver.py). Four Post uses the cached axle rigs. Simulation resolves its required bundles within the run job, using the same
 preparation path as Study. Missing, stale or damaged bundles are built with the
 configured OpenModelica toolchain; compilation failures or cancellation stop the
 run before simulation. Setup-only changes reuse compatible binaries, while
 structural changes select a different cache entry. Runtime execution does not require the OpenModelica compiler.
 
-Before each app MBD setup runs, `native_balance.py` performs fresh, short neutral
+Before each app MBD setup runs, [balance.py](../simulations/response/native/balance.py) performs fresh, short neutral
 checks with the front and rear KnC binaries. It solves for effective spring free
 lengths using measured fixture reactions, with a per-corner tolerance of 2 N or
 0.5% of supported load (whichever is larger). Nonlinear curves are evaluated by
@@ -837,8 +836,8 @@ python -m app.operating_points --package /path/to/ymd_package \
   --boblib /path/to/BobLib --label "My compiled vehicle"
 ```
 
-The BobLib checkout must include `Tests/native_ymd.py` with `--speed`,
-`--jacobian-cache` and `--capture-signals` support. Each slice runs in a separate
+The BobLib checkout must include `Tools/native/native_ymd.py` with `--speed`,
+`--jacobian-cache` and `--capture-signals` support. Older checkouts use the runner under `Tests/`. Each slice runs in a separate
 native process with one numerical thread. The UI permits 1–4 workers and 1–16
 speeds, defaults to two workers, and limits each slice to 300 seconds. No FMU or
 reduced model substitutes for the registered DAE. Preparing an export for an

@@ -37,7 +37,7 @@ def unavailable_reason(vehicle: dict, action_id: str, compiler_available: bool) 
         names = ", ".join(item["label"] for item in pending)
         return f"This configuration needs {names}. Configure OpenModelica to build them automatically."
     if action_id in RESPONSE_ACTIONS:
-        from app.native_response import unavailable_reason as response_reason
+        from simulations.response.native.maneuver import unavailable_reason as response_reason
         return response_reason(vehicle)
     return ""
 

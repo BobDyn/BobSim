@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from app import data_services, native_calibration
+from app import data_services
+from simulations.response.native import calibration as native_calibration
 from common import native_artifacts as native
 
 

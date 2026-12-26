@@ -136,7 +136,7 @@ def test_snapshot_handles_numpy_missing_values_and_raw_signals(tmp_path: Path):
 
 
 def test_custom_four_post_pages_are_not_replaced_by_default_migrations():
-    from app.native_four_post import report_plots
+    from simulations.response.native.four_post import report_plots
     from simulations.response.mbd.four_post.four_post_eval_sim import _normalize_four_post_report_config
     plots = {"jacking_roll": definition()["response"]}
     cfg = {"report": {"custom_plots": True}, "plots": copy.deepcopy(plots)}

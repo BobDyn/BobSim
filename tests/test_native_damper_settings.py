@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from app import native_calibration
+from simulations.response.native import calibration as native_calibration
 from common.damper_curves import resolve_damper_curve
 
 

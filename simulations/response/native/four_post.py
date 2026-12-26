@@ -10,7 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
-from app import native_runs
+from simulations.response.native import runs as native_runs
+from common.storage import USER_RESULTS_ROOT
 from common.compute_budget import worker_budget
 from common import config_io, native_artifacts
 from common.vehicle_io import load_yaml, repo_root
@@ -129,7 +130,7 @@ class AxleRunner:
                     values = np.where(time < 60, np.interp(
                         time, traction["time"], traction["knc." + suffix]), values)
                 output[signal] = values
-            directory = self.root / "app/user_data/results/four-post"
+            directory = self.root / USER_RESULTS_ROOT / "four-post"
             directory.mkdir(parents=True, exist_ok=True)
             path = directory / "signals.csv"
             with path.open("w", newline="") as stream:
@@ -197,7 +198,7 @@ def run(vehicle: dict, config: dict, root: Path) -> dict:
         vehicle[side]["actuation"]["shock"]["spring_table"]["table"] = setup[side + "_spring_table"].tolist()
         if "stabar" in vehicle[side]["actuation"]:
             vehicle[side]["actuation"]["stabar"]["rate_n_m_per_rad"] = setup[side + "_stabar_rate"]
-    from app.native_balance import calibrate
+    from simulations.response.native.balance import calibrate
     vehicle, neutral_setup = calibrate(vehicle, root)
     suspension = config.setdefault("model_overrides", {}).setdefault("suspension", {})
     for side in ("front", "rear"):
@@ -211,7 +212,7 @@ def run(vehicle: dict, config: dict, root: Path) -> dict:
     result = simulation.run(runner=runner)
     apply_force_results(result, runner.runs[-1], shares)
     write_metrics_csv(result["summary"], result["metrics_csv_path"])
-    provenance = root / "app/user_data/results/four-post/provenance.json"
+    provenance = root / USER_RESULTS_ROOT / "four-post/provenance.json"
     provenance.write_text(json.dumps({"force_based": shares, "iterations": runner.runs,
                                       "neutral_setup": neutral_setup}, indent=2))
     plots = simulation.config.get("plots", {})

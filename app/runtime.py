@@ -10,7 +10,7 @@ import sys
 import time
 from typing import Any, Iterable
 
-from app import storage as app_storage
+from common import storage as app_storage
 from common.vehicle_io import (
     APP_NAME as APP_NAME,
     PROJECT_NAME as PROJECT_NAME,
