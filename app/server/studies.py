@@ -499,9 +499,7 @@ def request(payload: dict) -> dict:
                 if isinstance(old, (list, dict, str)) and not isinstance(value, type(old)):
                     raise ValueError("Simulation setting type cannot change")
                 data._set_nested(config, tuple(field["path"]), value)
-            data._validate_model_dof(config)
-            if analysis["workflow_id"] in {"ggv", "ymd", "lap-qss"}:
-                data.compiled_case.require_current(analysis["workflow_id"], config)
+            data._validate_study_config(analysis["workflow_id"], config)
             analysis["config_text"] = yaml.safe_dump(config, sort_keys=False)
             analysis["name"] = str(payload.get("name") or analysis["name"])[:120]
         elif action == "add-operating-analysis":

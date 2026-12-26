@@ -13,6 +13,8 @@ def validate_maneuver(data: dict[str, Any]) -> None:
     data : dict
         Steering waveform, timing and simulation settings.
     """
+    if "model_dof" in data or "kinematics_mode" in data:
+        raise ValueError("Archived maneuver settings. Create a new maneuver with handwheel angles.")
     if data.get("maneuver") not in {"ramp", "step", "sine"}:
         raise ValueError("Choose ramp, step or sine steering.")
     for key in ("amplitude_deg", "start_time_s", "stop_time_s", "sample_period_s", "speed_mps"):

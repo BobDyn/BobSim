@@ -611,8 +611,9 @@ BASE_CONFIG_SPECS: dict[str, ConfigSpec] = {
         path="bobsim/analyses/ggv/ggv_config.yml",
         workflow_id="ggv",
         fields=(
-            _field("report.reference_speed_mps", "Reference speed", kind="number", group="Summary", unit="m/s",
-                   help_text="Speed for reference metrics; does not change the automatic speed grid."),
+            _field("generation.speeds_mps", "Speeds", kind="list", group="Simulation", unit="m/s"),
+            _field("generation.directions", "Directions", kind="integer", group="Simulation",
+                   help_text="Uniform directions per speed in multiples of four."),
         ),
     ),
     "ymd": ConfigSpec(
@@ -622,22 +623,7 @@ BASE_CONFIG_SPECS: dict[str, ConfigSpec] = {
         path="bobsim/analyses/ymd/ymd_config.yml",
         workflow_id="ymd",
         fields=(
-            _field("generation.resolution", "Resolution", kind="select", group="Simulation",
-                   choices=("quick", "standard", "fine", "custom"),
-                   help_text="Full velocity range in every mode. Quick: 21 × 21; standard: 31 × 31; "
-                             "fine: 61 × 61 angular samples per speed. Finer grids better resolve narrow features."),
-            _field("generation.beta_min_deg", "Minimum sideslip", kind="number", group="Numerics", unit="deg"),
-            _field("generation.beta_max_deg", "Maximum sideslip", kind="number", group="Numerics", unit="deg"),
-            _field("generation.hwa_min_deg", "Minimum roadwheel steer", kind="number", group="Numerics", unit="deg"),
-            _field("generation.hwa_max_deg", "Maximum roadwheel steer", kind="number", group="Numerics", unit="deg"),
-            _field("generation.beta_points", "Custom sideslip samples", kind="integer", group="Numerics",
-                   help_text="Used only with Custom resolution."),
-            _field("generation.hwa_points", "Custom steering samples", kind="integer", group="Numerics",
-                   help_text="Used only with Custom resolution."),
-            _field("generation.speed_mps", "Report reference speed", kind="number", group="Report", unit="m/s",
-                   help_text="Nearest solved slice in the PDF. Explore every speed with the Results slider."),
-            _field("report.enabled", "Export report", kind="boolean", group="Report"),
-            _field("report.title", "Title", kind="string", group="Report"),
+            _field("generation.speeds_mps", "Speeds", kind="list", group="Simulation", unit="m/s"),
         ),
     ),
     "vehicle-review": ConfigSpec(
