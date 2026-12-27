@@ -3,7 +3,7 @@ engine: BobLib.LiteDirect
 base: auto
 vehicle_template: ../../../vehicle.yml
 generation:
-  speeds_mps: [6, 10, 13, 14, 15, 30, 35]
+  speeds_mps: [5, 6, 10, 13, 14, 15, 30, 35]
   directions: 8
 report:
   enabled: true

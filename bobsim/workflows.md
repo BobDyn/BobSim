@@ -378,7 +378,7 @@ With OpenModelica, GCC and the Python dependencies installed locally,
 packages can be selected with `DAE=/path/to/package`. They must match the
 49-state trim layout. A custom lap also needs `NATIVE_WIDTH` in metres.
 
-The quick preview solves four axial directions at 6, 10, 13, 14, 30 and
+The quick preview solves four axial directions at 5, 6, 10, 13, 14, 30 and
 35 m/s. Straight segments join the computed drive, braking and cornering
 limits. This coarse polygon leaves combined-load behavior unresolved.
 YMD defaults to a 117-point grid at 15 m/s. The steering coordinate is
@@ -430,7 +430,7 @@ three angular momentum equations in body coordinates.
 The standard envelope and QSS targets use the compiled solvers by default.
 The GGV default is 321 lateral samples from −14.4 to 14.4 m/s² at 15 m/s.
 `DIRECTIONS=8` selects a radial map instead. The FMU lap uses eight directions
-per speed at 6, 10, 13, 14, 15, 30 and 35 m/s. Four diagonal directions
+per speed at 5, 6, 10, 13, 14, 15, 30 and 35 m/s. Four diagonal directions
 capture combined drive and braking in both turns. Four directions
 provide an axial preview. Finer grids can expose additional local extrema
 and solver failures. Unresolved rays stop publication. Setup and Study vehicles supply the

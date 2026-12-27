@@ -13,7 +13,7 @@ import pytest
 @pytest.mark.parametrize("kind,options", [
     ("ggv", ["--speeds", "15", "--ay-max", "10", "--ay-points", "31"]),
     ("ymd", ["--speeds", "15"]),
-    ("lap", ["--speeds", "6", "10", "13", "14", "15", "30", "35", "--directions", "8"]),
+    ("lap", ["--speeds", "5", "6", "10", "13", "14", "15", "30", "35", "--directions", "8"]),
 ])
 def test_qualified_setup_without_legacy_engines(tmp_path, kind, options):
     """Check the actual solver subprocesses, publication and deterministic reuse."""
@@ -108,7 +108,7 @@ def _linked_batch():
     from bobsim.analyses.envelope.vehicle_review.vehicle_review_sim import _summarize_ggv, _summarize_ymd
     review = _summarize_ymd(files["ymd"]["Raw CSV"], {})
     assert review["speed_center_mps"] == 15 and review["max_abs_mz_nm"] > 0
-    assert _summarize_ggv(files["ggv"]["Raw CSV"], ())["speed_min_mps"] == 6
+    assert _summarize_ggv(files["ggv"]["Raw CSV"], ())["speed_min_mps"] == 5
     assert files["ggv"]["Raw CSV"].read_bytes() == files["lap-qss"]["GGV used"].read_bytes()
     summary = json.loads(files["lap-qss"]["Summary"].read_bytes())
     assert summary["qss_converged"] and summary["line_mode"] == "linked"

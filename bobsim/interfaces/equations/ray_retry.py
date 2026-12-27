@@ -72,8 +72,8 @@ def velocity_peak(system, initial, package, anchor, speed, angle, guess, *, live
     return None
 
 
-def slip_peak(trim, seed, radius, unit, package, *, steering=False, first=0.005):
-    """Resolve a sliding-branch peak using differential slip or steering as the coordinate.
+def slip_peak(trim, seed, radius, unit, package, *, steering=False, first=0.005, gauge=41):
+    """Resolve a peak in one clutch mode with differential slip, steering or a wheel speed as the coordinate.
 
     Successive parabolic vertices only suggest the next coordinate.
     Each accepted radius comes from the original trim equations. At the
@@ -81,16 +81,17 @@ def slip_peak(trim, seed, radius, unit, package, *, steering=False, first=0.005)
     """
     eq = RayEquations(trim, seed, radius, unit)
     if not steering:
-        eq.gauge = 41
+        eq.gauge = gauge
     index = eq.gauge
+    locked = trim.locked
     checkpoint = trim.s.frozen_checkpoint()
 
     def check(y):
         trim.s.restore_frozen(checkpoint)
         physical = y * eq.scale
         other, state, row = solve_with_modes(trim, physical[:-1], *(physical[-1] * unit), package)
-        if not row["accepted"] or other.locked or np.max(abs((state - physical[:-1]) / eq.scale[:-1])) > 1e-5:
-            raise ValueError("Slip branch changed")
+        if not row["accepted"] or other.locked != locked or np.max(abs((state - physical[:-1]) / eq.scale[:-1])) > 1e-5:
+            raise ValueError("Clutch mode or branch changed")
         return dict(row, radius=float(physical[-1]))
 
     y = eq.center
@@ -101,7 +102,7 @@ def slip_peak(trim, seed, radius, unit, package, *, steering=False, first=0.005)
         right, _ = eq.section(y, y[index] + step)
         curvature = left[-1] + right[-1] - 2 * y[-1]
         if curvature >= 0:
-            raise ValueError("No maximum on slip branch")
+            raise ValueError("No maximum on this branch")
         offset = 0.5 * step * (left[-1] - right[-1]) / curvature
         if abs(offset) >= step:
             raise ValueError("Unbracketed maximum")
@@ -190,13 +191,17 @@ def continue_peak(system, initial, package, result):
         return None
     checkpoint = system.frozen_checkpoint()
     radius = np.hypot(ax, best["ay"])
-    if not trim.locked:
+    # When the tires limit the drive, the pedal has its maximum at the same point
+    # as the acceleration, so it cannot be the coordinate of the peak there. The
+    # speed of a driven wheel still changes. Coordinate 29 is the rear left wheel.
+    gauge = 41 if not trim.locked else 29 if unit[0] > 0.9 else None
+    if gauge:
         # Newton can stall on roundoff just above its tolerance. Another first
         # step takes a different path to the same peak and the same final check.
         for first in (0.005, 0.004, 0.003):
             system.restore_frozen(checkpoint)
             try:
-                peak = slip_peak(trim, seed, radius, unit, package, first=first)
+                peak = slip_peak(trim, seed, radius, unit, package, first=first, gauge=gauge)
                 if peak["radius"] >= radius:
                     return peak
             except (ValueError, RuntimeError):
@@ -233,7 +238,7 @@ def continue_peak(system, initial, package, result):
 def adjacent_peak(system, initial, package, speed, angle, lower):
     """Bypass a failed mode transition using a nearby, independently audited fold."""
     if angle % 90:
-        for offset in (1.0, -1.0, -2.0, 2.0, -5.0, 5.0):
+        for offset in (1.0, -1.0, -2.0, 2.0, -5.0, 5.0, 15.0, -15.0):
             anchor = angle + offset
             if not 0 < anchor < 360 or int(anchor // 90) != int(angle // 90):
                 continue

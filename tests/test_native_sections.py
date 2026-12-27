@@ -123,16 +123,16 @@ def test_section_cli_rejects_invalid_or_truncated_lap_inputs(monkeypatch, args):
     assert exc.value.code == 2
 
 
-def test_adjacent_peak_rechecks_the_requested_direction(monkeypatch):
-    import numpy as np
-
+@pytest.mark.parametrize("anchor", [46, 60, 30])
+def test_adjacent_peak_rechecks_the_requested_direction(monkeypatch, anchor):
+    """The only ray with a verified peak can be far away. It must still lead back to the requested one."""
     monkeypatch.syspath_prepend(str(sections.WORKER.parent))
     from bobsim.interfaces.equations import ray_retry
 
     solved = []
 
     def ray(package, speed, angle, *args, **kwargs):
-        if angle == 46:
+        if angle == anchor:
             return {"status": "verified_local_peak", "boundary": {"ay": 8.0}}
         return {"status": "unresolved_solver_limit"}
 
@@ -144,7 +144,8 @@ def test_adjacent_peak_rechecks_the_requested_direction(monkeypatch):
     monkeypatch.setattr(ray_retry, "start", lambda *args, **kwargs: (None, None, 6.0))
     monkeypatch.setattr(ray_retry, "audited_peak", peak)
     result = ray_retry.adjacent_peak(None, None, None, 10.0, 45.0, 9.5)
-    assert solved == pytest.approx([45.5, 45.0])
+    assert solved[-1] == pytest.approx(45.0)
+    assert max(abs(np.diff([anchor, *solved]))) <= 1, "walk back in small steps"
     assert result["ay"] == pytest.approx(10 / np.sqrt(2))
     assert ray_retry.adjacent_peak(None, None, None, 10.0, 45.0, 10.1) is None
 
@@ -222,7 +223,8 @@ def test_sliding_peak_tries_another_first_step_after_a_stall(monkeypatch, stalls
     car = Car()
     steps = []
 
-    def slip_peak(trim, seed, radius, unit, package, *, first):
+    def slip_peak(trim, seed, radius, unit, package, *, first, gauge):
+        assert gauge == 41
         steps.append(first)
         assert car.checkpoints == len(steps), "each try starts from the same equilibrium"
         if len(steps) <= stalls:
@@ -243,3 +245,60 @@ def test_sliding_peak_tries_another_first_step_after_a_stall(monkeypatch, stalls
     else:
         with pytest.raises(RuntimeError, match="Only the sliding search"):
             ray_retry.continue_peak(car, None, None, result)
+
+
+@pytest.mark.parametrize("neighbor_locked", [True, False])
+def test_traction_limit_is_found_with_the_driven_wheel_speed(monkeypatch, neighbor_locked):
+    """At a drive-force peak the pedal is stationary too, so it cannot be the coordinate."""
+    monkeypatch.syspath_prepend(str(sections.WORKER.parent))
+    from bobsim.interfaces.equations import ray_retry
+
+    peak_wheel, peak_radius = 1.02, 6.66
+
+    class Car:
+        locked = True
+
+        def frozen_checkpoint(self):
+            return None
+
+        def restore_frozen(self, checkpoint):
+            pass
+
+    car = Car()
+    car.s = car
+
+    class Equations:
+        """Acceleration and pedal both have their maximum at one speed of the driven wheel."""
+
+        def __init__(self, trim, seed, radius, unit):
+            self.n = len(seed) + 1
+            self.scale = np.ones(self.n)
+            self.center = np.r_[seed, radius]
+            self.gauge = self.n - 4
+
+        def section(self, y, target):
+            if self.gauge != 29:
+                raise RuntimeError("Singular coordinate")
+            y = y.copy()
+            y[29] = target
+            y[-1] = peak_radius - 5 * (target - peak_wheel) ** 2
+            y[self.n - 4] = 0.55 - (target - peak_wheel) ** 2
+            return y, 1
+
+    def solve(trim, state, ax, ay, package):
+        other = Car()
+        other.locked = neighbor_locked
+        return other, state, {"accepted": True, "ax": ax}
+
+    seed = np.zeros(60)
+    seed[29] = peak_wheel - 0.002
+    monkeypatch.setattr(ray_retry, "start", lambda *args: (car, seed, peak_radius - 2e-5))
+    monkeypatch.setattr(ray_retry, "RayEquations", Equations)
+    monkeypatch.setattr(ray_retry, "solve_with_modes", solve)
+    monkeypatch.setattr(ray_retry, "audited_peak", None)
+    result = dict(speed=10.0, angle=0.0, best_feasible=dict(ay=0.0))
+    peak = ray_retry.continue_peak(car, None, None, result)
+    if neighbor_locked:
+        assert peak["radius"] == pytest.approx(peak_radius, abs=1e-9)
+    else:
+        assert peak is None, "a peak in another clutch mode is not this car's limit"

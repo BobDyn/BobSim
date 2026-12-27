@@ -188,7 +188,7 @@ exec "$PWD/desktop/BobSim" "$@"
     (root / "study-results.json").write_text(result.stdout)
     subprocess.run([launcher, "--run-module", "app.server.lite_setup", "--base", "Build/driving",
                     "--cache", str(RESULTS), "--study", "lap", "--out", str(RESULTS),
-                    "--speeds", "6", "10", "13", "14", "15", "30", "35", "--directions", "8",
+                    "--speeds", "5", "6", "10", "13", "14", "15", "30", "35", "--directions", "8",
                     "--workers", "2", "--validation", "qualified"], cwd=root, check=True)
     subprocess.run([launcher, "--driver"], cwd=root, check=True)
 
