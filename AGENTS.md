@@ -1,5 +1,10 @@
 # BobSim
 
+Before starting work, pulling or pushing, run `python3 .github/scripts/bobdyn_migrate.py`
+from the repository root. Repeat after switching branches. On failure, stop work, preserve
+local changes and follow [checkout recovery](.github/checkout.md). Never merge
+a superseded branch into a fresh checkout.
+
 Start with the [developer index](bobsim/README.md), [architecture](bobsim/architecture.md)
 and [workflows](bobsim/workflows.md). Run `make init` for a new checkout and
 `git submodule status` to verify the BobLib pin. Use `make help` for commands.
