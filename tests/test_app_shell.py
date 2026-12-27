@@ -1313,7 +1313,8 @@ def test_app_evaluates_active_tire_template_for_ui_curves() -> None:
     assert front["fz_n"] == pytest.approx(payload["load_summary"]["per_tire_loads_n"]["front"])
     assert rear["fz_n"] == pytest.approx(payload["load_summary"]["per_tire_loads_n"]["rear"])
     assert front["metadata"]["fznom_n"] > 0
-    assert front["metadata"]["camber_thrust"]["enabled"] is False
+    assert front["metadata"]["camber_thrust"]["enabled"] is True
+    assert front["metadata"]["camber_thrust"]["phy3"] == pytest.approx(0.03)
     assert front["metadata"]["camber_thrust"]["pvy3"] == pytest.approx(0.0)
     assert front["metadata"]["camber_thrust"]["pdy3"] > 0
     assert len(front["curves"]["longitudinal"]) == 61

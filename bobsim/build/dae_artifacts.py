@@ -21,7 +21,7 @@ EXPORT_FILES = ("Tools/export_dae_system.py", "Tools/native/dae_bridge.c", "Tool
 
 
 def yaw_exporter(boblib: Path) -> str:
-    """Use the shipped yaw fixture or its location in the pinned 7870671 checkout."""
+    """Use the shipped yaw fixture or its location in the pinned 6152838 checkout."""
     tool = "Tools/export_native_ymd.py"
     return tool if (boblib / tool).is_file() else "Tests/export_native_ymd.py"
 

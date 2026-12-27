@@ -20,6 +20,35 @@ Reference for the `boblib.vehicle.v1` schema (`vehicle.yml`). Everything here wa
 - **Roll**: sampled in radians from Modelica; four-post report scales to degrees by 57.2958.
 - **Heave**: negated from raw signal, so positive heave = chassis moves *up* relative to contacts.
 
+## Dry asphalt tire
+
+The [example tire](tires/16x7p5_10_12psi.tir) uses a 16 × 7.5 inch tire
+on a 10 × 7 inch rim at 12 psi to illustrate typical Formula SAE packaging.
+Its synthetic MF5.2 coefficients describe a generic dry road. They do not
+predict the performance of a specific tire. The vehicle configuration
+sets wheel radius, vertical stiffness and damping separately.
+
+The [F1TENTH dynamics example](https://github.com/f1tenth/f1tenth_gym/blob/main/gym/f110_gym/envs/dynamic_models.py)
+provides a friction reference of 1.0489 and a normalized front cornering
+stiffness of 21.92 per radian. Here we round the nominal friction target to
+1.05. For the PAC2002 parameter conventions, see the
+[Project Chrono implementation](https://github.com/projectchrono/chrono/blob/main/src/chrono_vehicle/wheeled_vehicle/tire/ChPac02Tire.cpp).
+Both references use BSD-style licenses. Neither measures this tire.
+
+At 650 N and zero camber, zero curvature gives a pure-slip peak at
+`tan(pi / (2 C)) / B`. For drive slip, choose C = 1.65 and a peak at 0.12.
+For lateral slip, choose C = 1.45 and PKY2 = 2, giving PKY1 = −21.92 / 0.8
+and a peak near 7.5 degrees. Load sensitivity, combined slip, camber effects
+and moments are illustrative assumptions. The model has no measured
+temperature, pressure or wear response.
+
+To use a private model, set `paths.tire_templates` in your local vehicle
+YAML to an absolute directory outside the repository. Set
+`front.tire.template` and `rear.tire.template` to the filenames without
+`.tir`. Mount the directory in your container if you use Docker. Keep
+generated vehicle records, compiled models and study archives private
+when they include restricted inputs.
+
 ## TTX25 MkII damper settings
 
 Under either `front.actuation.shock` or `rear.actuation.shock`, replace the entire

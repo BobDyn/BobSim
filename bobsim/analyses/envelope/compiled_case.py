@@ -56,7 +56,7 @@ def require_current(kind: str, config: dict) -> None:
         raise ValueError("Study settings and generation settings must be mappings.")
     if (config.get("engine") != ENGINE or "model_dof" in config or "kinematics_mode" in config
             or "model_dof" in config.get("generation", {})):
-        raise ValueError("Archived DynPy settings. Create a new Lite study or use BobSim revision 12c824b.")
+        raise ValueError("Archived DynPy settings. Create a new Lite study or use BobSim revision 80d06c0.")
     if kind in {"ggv", "ymd"}:
         settings(kind, config)
 
