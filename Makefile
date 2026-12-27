@@ -231,7 +231,7 @@ help:
 		'  lap-eval-transient         Run the repeat-checked Michigan driver with Lite (DRIVER_YEAR=2019|2022)' \
 		'' \
 		'  native-ggv                BobLib boundary map, four directions for a quick preview' \
-		'    AY_MAX=14.4 AY_POINTS=321 for fixed lateral sections in m/s^2 at selected speeds' \
+		'    AY_MAX=8 AY_POINTS=321 for fixed lateral sections in m/s^2 at selected speeds' \
 		'  native-ymd                BobLib restrained-yaw grid' \
 		'  native-lap                QSS lap from the native GGV map' \
 		'    DAE=reference or a compiled package, SPEEDS="5 6 10 13 14 30 35", DIRECTIONS=4, WORKERS=6' \
@@ -498,7 +498,7 @@ native-ggv native-ymd native-lap:
 		$(if $(filter 1,$(ALLOW_INNER)),--allow-inner) $(if $(filter 1,$(REFRESH)),--refresh) $(if $(filter 1,$(WIDE_FRONT_FIT)),--wide-front-fit)
 
 envelope-ggv: SPEEDS = 15
-envelope-ggv: AY_MAX ?= $(if $(filter command,$(origin DIRECTIONS)),,14.4)
+envelope-ggv: AY_MAX ?= $(if $(filter command,$(origin DIRECTIONS)),,8)
 envelope-ggv: native-ggv
 envelope-ymd: native-ymd
 

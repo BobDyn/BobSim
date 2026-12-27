@@ -302,3 +302,62 @@ def test_traction_limit_is_found_with_the_driven_wheel_speed(monkeypatch, neighb
         assert peak["radius"] == pytest.approx(peak_radius, abs=1e-9)
     else:
         assert peak is None, "a peak in another clutch mode is not this car's limit"
+
+
+@pytest.mark.parametrize("pedal,kind", [(0.6, "stationary"), (1.0, "pedal")])
+def test_drive_sections_start_from_the_limit_that_applies(monkeypatch, pedal, kind):
+    """Without grip for full pedal, the drive limit is a fold. One lost branch restarts from an earlier point."""
+    monkeypatch.syspath_prepend(str(sections.WORKER.parent))
+    monkeypatch.syspath_prepend(str(sections.WORKER.parents[3] / "external/BobLib/Tools/native"))
+    from bobsim.interfaces.equations import section_worker as worker
+
+    curves = []
+
+    class System:
+        def frozen_checkpoint(self):
+            return None
+
+        def restore_frozen(self, checkpoint):
+            pass
+
+    class Trim:
+        s, locked = System(), True
+
+        def solve(self, state, ax, ay):
+            return self, dict(accepted=True, residual_max=0.0, controls=[pedal, 0, 0], state=[], outputs={})
+
+    class Curve:
+        def __init__(self, trim, seed, ax, ay, active=False):
+            self.trim, self.ay, self.active = trim, ay, active
+            self.checkpoint, self.history, self.n, self.post = None, [], len(seed) + 1, 0.0
+            self.drive = ax > 0
+            curves.append(self)
+
+        def take(self, ay):
+            if self.drive and len(curves) == 1 and abs(ay) > 1:
+                raise ValueError("Line search failed")
+            self.history = [(ay, np.zeros(self.n))]
+            return np.r_[np.zeros(self.n - 1), 6.0 if self.drive else -7.0], 1
+
+    def ray(package, speed, angle, *args, **kwargs):
+        if angle not in (0.0, 180.0):
+            return dict(status="unresolved_solver_limit", boundary=None)
+        point = dict(ax=6.0 if angle == 0 else -7.0, ay=0.0)
+        if angle == 0 and pedal < 1:
+            return dict(status="unresolved_solver_limit", boundary=None, best_feasible=point)
+        return dict(status="verified_local_peak", boundary=point)
+
+    def start(system, speed, result, package, **kwargs):
+        ax = result["boundary"]["ax"]
+        return Trim(), np.r_[np.zeros(49), pedal if ax > 0 else -0.3, 0, 0], ax
+
+    monkeypatch.setattr(worker, "load_system", lambda *args: System())
+    monkeypatch.setattr(worker, "Curve", Curve)
+    monkeypatch.setattr(worker, "ray", ray)
+    monkeypatch.setattr(worker, "start", start)
+    monkeypatch.setattr(worker, "audit", lambda eq, p, direction: ("stationary", -float(direction)))
+    rows = worker.sweep(None, 15.0, 1, 0.5, 4)
+    assert curves[0].active is (kind == "pedal")
+    assert sorted(rows[1]) == sorted(rows[-1]) == [0, 1, 2, 3, 4]
+    assert [rows[1][k]["kind"] for k in range(3)] == [kind] * 3
+    assert rows[1][4]["kind"] == "stationary", "the restart after the lost branch is always a fold"

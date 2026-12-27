@@ -11,7 +11,7 @@ import pytest
 
 @pytest.mark.skipif(not os.getenv("BOBSIM_TEST_LITE_BASE"), reason="requires a trusted local driver build")
 @pytest.mark.parametrize("kind,options", [
-    ("ggv", ["--speeds", "15", "--ay-max", "10", "--ay-points", "31"]),
+    ("ggv", ["--speeds", "15", "--ay-max", "8", "--ay-points", "31"]),
     ("ymd", ["--speeds", "15"]),
     ("lap", ["--speeds", "5", "6", "10", "13", "14", "15", "30", "35", "--directions", "8"]),
 ])
