@@ -47,7 +47,7 @@ ifeq ($(strip $(FMU)),)
 $(error FMU= requested a retired workflow. Use FMU=setup or an explicit LiteDirect archive)
 endif
 ifneq ($(strip $(LAP_DOF) $(LAP_CONFIG) $(REDUCED_DOF)),)
-$(error Legacy settings require BobSim revision 12c824b. Use TRACK and NATIVE_WIDTH for QSS)
+$(error Legacy settings require BobSim revision 80d06c0. Use TRACK and NATIVE_WIDTH for QSS)
 endif
 endif
 DRIVER_YEAR ?= 2019

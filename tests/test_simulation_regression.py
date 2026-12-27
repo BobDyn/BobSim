@@ -116,6 +116,12 @@ def simulation_inputs_digest() -> str:
     payload["damper_tables"] = {
         name: curve["table"] for name, curve in vehicle_damper_provenance(payload["vehicle"]).items()
     }
+    vehicle = payload["vehicle"]
+    tire_root = ROOT / vehicle["paths"]["tire_templates"]
+    payload["tires"] = {
+        side: vehicle_io.parse_tir(tire_root / f"{vehicle_io.tire_template_name(vehicle, vehicle[side])}.tir")
+        for side in ("front", "rear")
+    }
     blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
@@ -662,4 +668,11 @@ def test_provenance_tracks_resolved_damper_data(monkeypatch: pytest.MonkeyPatch)
     curve = next(row for row in dataset["curves"] if row["id"] == "C12_LS6_HS4.3")
     curve["force_n"][1] += 1
     replacement = json.dumps(dataset).encode("utf-8")
+    assert simulation_inputs_digest() != original
+
+
+def test_provenance_tracks_tire_coefficients(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = simulation_inputs_digest()
+    parse = vehicle_io.parse_tir
+    monkeypatch.setattr(vehicle_io, "parse_tir", lambda path: {**parse(path), "PDX1": 0.5})
     assert simulation_inputs_digest() != original

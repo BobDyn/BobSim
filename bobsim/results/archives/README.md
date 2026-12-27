@@ -1,7 +1,7 @@
 # DynPy and KinPy retirement
 
-[BobSim 12c824b](https://github.com/BobDyn/BobSim/tree/12c824b8d430394afe444ac4b3c133052e568e37)
-contains both retired engines and pins BobLib at `7870671`.
+[BobSim 80d06c0](https://github.com/BobDyn/BobSim/tree/80d06c08aaeba4a4eee74935cae47873c1a507f7)
+contains both retired engines and pins BobLib at `6152838`.
 Current vehicle studies use BobLib Full MBD or Lite.
 
 | Historical workflow | Current study |
@@ -35,7 +35,7 @@ A separate checkout keeps historical dependencies and results apart from active 
 
 ```sh
 git clone https://github.com/BobDyn/BobSim.git historical
-git -C historical checkout --detach 12c824b8d430394afe444ac4b3c133052e568e37
+git -C historical checkout --detach 80d06c08aaeba4a4eee74935cae47873c1a507f7
 git -C historical submodule update --init --recursive
 ```
 

@@ -207,12 +207,14 @@ def test_slip_fit_bounds_are_inclusive_and_tire_specific(coefficients):
 
 
 def test_algebraic_slip_brackets_from_zero_when_force_curve_reverses(coefficients):
-    tire = MF52Tire(coefficients)
+    # Force a reversal at large angles independently of the packaged tire.
+    tire = MF52Tire({**coefficients, "RCX1": 1.6})
     load, alpha, camber = 7943.49860211, -0.60235989, -0.02546611
     demand = np.array([0.0, 100.0, -100.0])
     slip = tire.slip_for_force(load, alpha, camber, demand)
     np.testing.assert_allclose(tire.forces(load, alpha, slip, camber)[0], demand, atol=1e-7)
     assert slip[0] == 0.0
+    assert slip[1] < 0 < slip[2]
     assert np.all(np.abs(slip) < 0.01)
 
 
@@ -235,3 +237,31 @@ def test_wrench_shares_force_evaluation_and_fades_low_load_once(coefficients, mo
     np.testing.assert_allclose(actual[:2], expected_forces, rtol=1e-13, atol=1e-12)
     np.testing.assert_allclose(actual[3], expected_my, rtol=1e-13, atol=1e-12)
     np.testing.assert_array_equal(np.asarray(actual)[:, :3], 0.)
+
+
+def test_synthetic_road_tire_targets(coefficients):
+    tire = MF52Tire(coefficients)
+    slip = np.linspace(0, 0.3, 301)
+    angle = np.linspace(0, 0.35, 351)
+    loads = np.array([100, 325, 650, 975, 1300, 1800])[:, None]
+    fx = tire.forces(loads, 0, slip)[0] / loads
+    fy = tire.forces(loads, angle, 0)[1] / loads
+    for curve in (fx, fy):
+        assert np.all(np.diff(curve.max(axis=1)) < 0)
+        assert curve[2].max() == pytest.approx(1.05, abs=1e-4)
+    assert slip[fx[2].argmax()] == pytest.approx(0.12, abs=0.001)
+    assert np.degrees(angle[fy[2].argmax()]) == pytest.approx(7.5, abs=0.1)
+    x, y = tire.forces(650, angle[:, None], slip)
+    assert np.hypot(x, y).max() < 1.07 * 650
+
+
+def test_road_tire_camber_trail_and_rolling(coefficients):
+    tire = MF52Tire(coefficients)
+    _, camber = tire.forces(650, 0, 0, [-0.04, 0, 0.04])
+    assert camber[0] < 0 < camber[2]
+    assert camber[0] == pytest.approx(-camber[2])
+    assert camber[1] == 0
+    _, fy, _, my, mz = tire.evaluate(650, [0.01, 0.1], 0, 0, 15)
+    trail = -mz / fy
+    assert 0 < trail[1] < trail[0] < 0.025
+    np.testing.assert_allclose(my, -0.015 * 650 * 0.2032)
