@@ -402,7 +402,7 @@ comparison uses scalar rotor inertias. The commands below use the saved Setup.
 ```bash
 make build-lite LITE_LOW_SPEED=1 LITE_OUTPUT_DIR=Build/driving
 make RUN= envelope-ymd FMU=setup SPEEDS=15
-make RUN= envelope-ggv FMU=setup SPEEDS=15 AY_MAX=8 AY_POINTS=321
+make RUN= envelope-ggv FMU=setup SPEEDS=15 AY_MAX=8.2 AY_POINTS=321
 make RUN= lap-eval-qss FMU=setup
 ```
 
@@ -428,7 +428,7 @@ with a world-vertical holding torque. In Lite the same torque enters the
 three angular momentum equations in body coordinates.
 
 The standard envelope and QSS targets use the compiled solvers by default.
-The GGV default is 321 lateral samples from −8 to 8 m/s² at 15 m/s. That is
+The GGV default is 321 lateral samples from −8.2 to 8.2 m/s² at 15 m/s. That is
 just inside the 8.4 m/s² lateral limit of the example tire. Every sample must
 have a limit, so set `AY_MAX` to suit your own tire.
 `DIRECTIONS=8` selects a radial map instead. The FMU lap uses eight directions
@@ -538,7 +538,7 @@ acceleration. The following grid covers nine speeds with 321 samples per
 speed and 0.09 m/s² between adjacent samples.
 
 ```bash
-make native-ggv SPEEDS="10 12 15 18 20 22 25 28 30" AY_MAX=8 AY_POINTS=321
+make native-ggv SPEEDS="10 12 15 18 20 22 25 28 30" AY_MAX=8.2 AY_POINTS=321
 ```
 
 `AY_MAX` sets the magnitude in m/s² on both sides of zero. `AY_POINTS` is
