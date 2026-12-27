@@ -3,6 +3,8 @@
 
 import argparse
 import hashlib
+import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -44,14 +46,20 @@ def check(revision="HEAD", *, recovery=False):
                 "Preserve this checkout, clone the official repository separately and transfer "
                 "only reviewed edits. Do not pull, merge or push this branch."
             )
-        if revision != "HEAD":
-            sys.exit("Blocked a branch containing withdrawn history. Run bobdyn-migrate on that branch first.")
+        portable = (
+            "uv run --no-project --script "
+            "https://raw.githubusercontent.com/BobDyn/BobSim/main/.github/scripts/bobdyn_migrate.py"
+        )
+        title = "BobDyn checkout migration required"
+        command = "bobdyn-migrate" if shutil.which("bobdyn-migrate") else portable
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            command = portable
+            print(f"::error title={title}::Run this from the source branch checkout before retrying: {command}")
         sys.exit(
-            "Migration required. Stop before editing, pulling or pushing. "
-            "Run bobdyn-migrate from the repository root. If it is not installed, "
-            "see the checkout guide in the upstream main branch. If migration cannot "
-            "verify this branch, keep this checkout and transfer only reviewed changes "
-            "to a fresh clone. Never merge a superseded branch."
+            f"{title}. Stop before pulling or pushing.\n"
+            f"Run from the affected branch's repository root:\n  {command}\n"
+            "If migration stops, preserve local work and transfer reviewed edits to a fresh clone. "
+            "Do not merge the old branch."
         )
 
 
@@ -282,6 +290,12 @@ def install_hooks():
     hooks = Path(git("rev-parse", "--git-common-dir").decode().strip()) / "hooks"
     hooks.mkdir(exist_ok=True)
     bodies = {"bobdyn_migrate.py": Path(__file__).read_bytes()}
+    previous = hooks / "bobdyn_migrate.py"
+    if previous.is_file() and not previous.is_symlink():
+        prior = previous.read_bytes()
+        if hashlib.sha256(prior).hexdigest() == "3683b8e5aeceae8b3b08bdeabda0a9d8d6cecc6da2a15d593be9a3d92ac1ae48":
+            # The first release guards the same objects. Preserve its working hooks.
+            bodies["bobdyn_migrate.py"] = prior
     for event in HOOKS:
         bodies[event] = (
             '#!/bin/sh\nexec python3 -I "$(dirname "$0")/bobdyn_migrate.py" --hook ' + event + "\n"
