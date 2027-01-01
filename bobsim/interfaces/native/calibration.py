@@ -77,7 +77,7 @@ def calibration_fields(vehicle: dict, kind: str, root: Path) -> dict:
         if kind == "maneuver":
             requested.update(assignments(prefix + ".masses", generator._axle_mass_assignments(side, data)))
             requested.update(assignments(prefix + ".tire.wheel.rotation", generator._tire_y_assignments(side, data)))
-            tire_path = root / "bobsim/vehicle/tires" / (generator.tire_template_name(vehicle, data) + ".tir")
+            tire_path = generator._tire_root(vehicle, root) / f"{generator.tire_template_name(vehicle, data)}.tir"
             tire_values = generator.parse_tir(tire_path)
             for group, value in generator._tire_model_assignments(tire_values, "radius", tire_path):
                 requested.update(assignments(prefix + ".tire.force." + group,
