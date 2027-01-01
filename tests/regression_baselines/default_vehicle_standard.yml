@@ -2,7 +2,7 @@ schema: bobsim.regression.baseline.v1
 name: default_vehicle_standard
 description: Default vehicle StandardSim baseline metrics from fresh OpenModelica reports for the synthetic dry asphalt tire.
 provenance:
-  boblib_commit: 6152838d47bce58acd94093f0e190f0102f82d97
+  boblib_commit: 9568ab8b695d087307cc00e3fdf9fe345ef9d5fe
   simulation_inputs_digest: 3685266f285da1bfc2b926684b95b1fcd39bd2f49a6fef805c6c47908b14bcd3
 refresh:
   make_targets:
@@ -202,7 +202,7 @@ workflows:
         value: -0.09088658572395629
         abs_tol: 0.05
       sideslip_gradient_velocity_slope_deg_per_g_per_mps:
-        value: -0.29036197984299944
+        value: -0.2165892664377042
         abs_tol: 0.05
       roll_gradient_velocity_slope_deg_per_g_per_mps:
         value: 0.001799992013472439

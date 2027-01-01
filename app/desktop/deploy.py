@@ -37,7 +37,6 @@ DATA_PATHS = (
     "bobsim/analyses/envelope/lite_setup.py",
     "bobsim/interfaces/equations",
     "bobsim/analyses/lap/core",
-    "external/BobLib/development/prototypes",
     "bobsim/interfaces/native/runs.py",
     "bobsim/analyses/knc/native.py",
     "vehicle.yml",

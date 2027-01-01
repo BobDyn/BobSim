@@ -17,7 +17,7 @@ from bobsim.vehicle.vehicle_io import load_yaml, output_path, repo_root
 from bobsim.interfaces.equations import cache
 
 ENGINE = "BobLib.LiteDirect"
-SPEEDS = [6, 10, 13, 14, 15, 30, 35]
+SPEEDS = [5, 6, 10, 13, 14, 15, 30, 35]
 
 
 def model() -> dict:

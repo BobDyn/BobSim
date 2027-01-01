@@ -108,12 +108,17 @@ def test_results_track_compiled_calibration_and_runner_bytes(tmp_path):
         cache.identity(base, lib, "ymd")
 
 
-def test_ymd_reuses_complete_grid_and_restores_captured_points(tmp_path):
-    tests = tmp_path / "lib/Tests"
-    tests.mkdir(parents=True)
-    (tests / "native_ymd.py").write_text("""
+@pytest.mark.parametrize("folder", ["Tests", "Tools/native"])
+def test_ymd_reuses_complete_grid_and_restores_captured_points(tmp_path, folder):
+    runner = tmp_path / "lib" / folder / "native_ymd.py"
+    adapter = tmp_path / "lib/Tools/native/dae_system.py"
+    for path in (runner, adapter):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    adapter.write_text("System = object\n")
+    runner.write_text("""
 from pathlib import Path
 import json, sys
+from native.dae_system import System  # The packaged model's runtime imports this.
 output = Path(sys.argv[2])
 output.mkdir()
 speed = float(sys.argv[4])
@@ -126,7 +131,7 @@ for b in range(-4, 5):
         (output / f'b{b}_d{d}.json').write_text(json.dumps(dict(row=row)))
 (output / 'report.json').write_text(json.dumps(dict(cases=cases, speed=speed)))
 """)
-    source = dict(package=str(tmp_path), boblib=str(tests.parent), capture=dict(signals=[]), fingerprint="model")
+    source = dict(package=str(tmp_path), boblib=str(tmp_path / "lib"), capture=dict(signals=[]), fingerprint="model")
     events = []
 
     def sweep(name, speeds):

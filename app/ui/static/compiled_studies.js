@@ -220,7 +220,7 @@
   };
   field('method').onchange = field('validation').onchange = configure;
   field('study').onchange = () => {
-    field('speeds').value = value('study') === 'lap' ? '6 10 13 14 15 30 35' : '15';
+    field('speeds').value = value('study') === 'lap' ? '5 6 10 13 14 15 30 35' : '15';
     configure();
     results();
   };

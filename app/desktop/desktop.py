@@ -211,7 +211,8 @@ def _run_worker(script: Path) -> None:
                 and script.parent in {bundle / folder, repo_root() / folder}):
             source = bundle / folder / script.name
             sys.argv = [str(source), *sys.argv[2:]]
-            sys.path.insert(0, str(source.parent))
+            # The packaged model imports native.dae_system from Tools.
+            sys.path[:0] = [str(source.parent), str(bundle / "external/BobLib/Tools")]
             runpy.run_path(str(source), run_name="__main__")
             return
     raise SystemExit("Unknown compiled study worker")

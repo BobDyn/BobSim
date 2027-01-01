@@ -231,10 +231,10 @@ help:
 		'  lap-eval-transient         Run the repeat-checked Michigan driver with Lite (DRIVER_YEAR=2019|2022)' \
 		'' \
 		'  native-ggv                BobLib boundary map, four directions for a quick preview' \
-		'    AY_MAX=14.4 AY_POINTS=321 for fixed lateral sections in m/s^2 at selected speeds' \
+		'    AY_MAX=8.2 AY_POINTS=321 for fixed lateral sections in m/s^2 at selected speeds' \
 		'  native-ymd                BobLib restrained-yaw grid' \
 		'  native-lap                QSS lap from the native GGV map' \
-		'    DAE=reference or a compiled package, SPEEDS="6 10 13 14 30 35", DIRECTIONS=4, WORKERS=6' \
+		'    DAE=reference or a compiled package, SPEEDS="5 6 10 13 14 30 35", DIRECTIONS=4, WORKERS=6' \
 		'  envelope-ggv              Generate GGV (FMU selects the compiled vehicle)' \
 		'  envelope-ymd              Generate the YMD envelope' \
 		'  envelope-all              Generate all envelope outputs' \
@@ -484,8 +484,8 @@ STUDY_ENGINE = app.server.lite_setup --base "$(LITE_BASE)" --cache "$(LITE_CACHE
 else
 STUDY_ENGINE = bobsim.interfaces.equations $(patsubst native-%,%,$@) "$(if $(FMU),$(FMU),$(DAE))"
 endif
-LITE_LAP_SPEEDS := 6 10 13 14 15 30 35
-SPEEDS ?= $(if $(filter native-ymd,$@),15,$(if $(and $(FMU),$(filter native-lap,$@)),$(LITE_LAP_SPEEDS),6 10 13 14 30 35))
+LITE_LAP_SPEEDS := 5 6 10 13 14 15 30 35
+SPEEDS ?= $(if $(filter native-ymd,$@),15,$(if $(and $(FMU),$(filter native-lap,$@)),$(LITE_LAP_SPEEDS),5 6 10 13 14 30 35))
 DIRECTIONS ?= $(if $(and $(FMU),$(filter native-lap,$@)),8,4)
 WORKERS ?= 6
 NATIVE_WIDTH ?= $(if $(FMU),,$(if $(filter reference,$(DAE)),1.42,))
@@ -498,7 +498,7 @@ native-ggv native-ymd native-lap:
 		$(if $(filter 1,$(ALLOW_INNER)),--allow-inner) $(if $(filter 1,$(REFRESH)),--refresh) $(if $(filter 1,$(WIDE_FRONT_FIT)),--wide-front-fit)
 
 envelope-ggv: SPEEDS = 15
-envelope-ggv: AY_MAX ?= $(if $(filter command,$(origin DIRECTIONS)),,14.4)
+envelope-ggv: AY_MAX ?= $(if $(filter command,$(origin DIRECTIONS)),,8.2)
 envelope-ggv: native-ggv
 envelope-ymd: native-ymd
 

@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -146,7 +147,7 @@ def test_standard_targets_prefer_installed_setup(tmp_path):
 
     studies = dry_run("envelope-all", "lap-eval-qss", "NATIVE_WIDTH=1.42")
     assert studies.count("app.server.lite_setup") == 3
-    assert "--speeds 6 10 13 14 15 30 35 --workers" in studies
+    assert "--speeds 5 6 10 13 14 15 30 35 --workers" in studies
     for kind in ("ggv", "ymd", "lap"):
         assert f"--study {kind}" in studies
     for goal in (("FMU=", "envelope-ggv"), ("lap-eval-qss", "LAP_DOF=6"), ("reduced-eval",)):
@@ -159,6 +160,20 @@ def test_standard_targets_prefer_installed_setup(tmp_path):
     both = dry_run("lap-eval", "LAP_SCENARIO=both")
     assert "--study lap" in both and "driver.compiled" in both
     assert "app.server.lite_setup" in dry_run("lap-eval-qss", f"LITE_BASE={tmp_path}/missing")
+
+
+@pytest.mark.parametrize("path,pattern", [
+    ("Makefile", r"LITE_LAP_SPEEDS := ([\d ]+)"),
+    ("bobsim/analyses/ggv/ggv_config.yml", r"speeds_mps: \[([\d, ]+)\]"),
+    ("app/desktop/example.py", r'"--speeds", ([\d", ]+), "--directions"'),
+    ("app/ui/static/compiled_studies.js", r"value\('study'\) === 'lap' \? '([\d ]+)'"),
+])
+def test_every_default_lap_uses_the_same_speed_grid(path, pattern):
+    """The lap needs a grid speed below its slowest corner, so one stale copy breaks that entry point."""
+    from bobsim.analyses.envelope.compiled_case import SPEEDS
+
+    text = (Path(__file__).resolve().parents[1] / path).read_text()
+    assert [int(v) for v in re.findall(r"\d+", re.search(pattern, text).group(1))] == SPEEDS
 
 
 def test_driver_selection_and_repeat_evidence(export, monkeypatch):

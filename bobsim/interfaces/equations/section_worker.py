@@ -241,7 +241,7 @@ def sweep(pkg, v, side, step, n):
     """Solve one signed slice, including separate sliding and sticking branches."""
     s = load_system(pkg, min(v, 15))
     cp = s.frozen_checkpoint()
-    pedal_seeds = {}
+    drive_seeds = {}
     rows = {1: {}, -1: {}}
 
     def trace(eq, indices, direction):
@@ -295,8 +295,8 @@ def sweep(pkg, v, side, step, n):
                         state=row["state"],
                         outputs=row["outputs"],
                     )
-                if eq.active:
-                    pedal_seeds[k] = p.copy()
+                if direction == 1:
+                    drive_seeds[k] = p.copy()
                 if final:
                     return k
             except (ValueError, RuntimeError) as exc:
@@ -304,9 +304,12 @@ def sweep(pkg, v, side, step, n):
                 return k
         return None
 
-    def get(ang, seed_speed=v):
+    def get(ang, seed_speed=v, *, feasible=False):
         r = ray(pkg, seed_speed, ang, float("inf"), 0.01, system=s, checkpoint=cp)
         print("init", v, ang, r["status"], flush=True)
+        if feasible and not r["boundary"]:
+            # The fold solve only needs a guess close to the limit.
+            r = dict(r, boundary=r.get("best_feasible"))
         if not r["boundary"]:
             raise ValueError("No verified starting point")
         tr, seed, ax = start(s, seed_speed, r, pkg, from_ray=True)
@@ -340,8 +343,10 @@ def sweep(pkg, v, side, step, n):
                 print("combined", exc, flush=True)
 
     try:
-        tr, seed, ax, ay = get(0.0)
-        eq = Curve(tr, seed, ax, ay, True)
+        tr, seed, ax, ay = get(0.0, feasible=True)
+        # The tires can limit the car before full pedal. The drive limit is then
+        # a stationary point from straight ahead, like the brake limit.
+        eq = Curve(tr, seed, ax, ay, bool(seed[-3] > 1 - 1e-6))
         end = trace(eq, range(n + 1), 1)
         if end:
             # A nearly unloaded tire can place the final full-pedal point
@@ -349,8 +354,9 @@ def sweep(pkg, v, side, step, n):
             # Retrace from earlier seeds, retaining the strongest valid limit.
             for k in range(end - 1, max(-1, end - 9), -1):
                 tr.s.restore_frozen(eq.checkpoint)
-                p = pedal_seeds[k]
-                p[-4] = 0.99
+                p = drive_seeds[k]
+                if eq.active:
+                    p[-4] = 0.99
                 try:
                     fold = Curve(tr, p[:-1], p[-1], rows[1][k]["ay"])
                 except (ValueError, RuntimeError):
