@@ -50,3 +50,30 @@ def test_axles_use_independent_fits_and_load_domains(mixed_vehicle):
     assert front.fz_min_n != rear.fz_min_n
     for a, b in zip(front.forces(650., .1, .02), rear.forces(650., .1, .02)):
         assert abs(a) > abs(b)
+
+
+@pytest.mark.parametrize("absolute", [True, False])
+def test_compiled_calibration_reads_the_configured_tire_folder(tmp_path, absolute):
+    """A private fit must win even when it shares its file name with the bundled tire."""
+    from bobsim.interfaces.native.calibration import calibration_fields
+    from bobsim.vehicle.mf52 import axle_tire
+
+    vehicle = load_yaml(vehicle_yaml_path())
+    folder = tmp_path / "private"
+    folder.mkdir()
+    name = tire_template_name(vehicle, vehicle["front"])
+    assert tire_template_name(vehicle, vehicle["rear"]) == name
+    bundled = (repo_root() / f"bobsim/vehicle/tires/{name}.tir").read_text()
+    (folder / f"{name}.tir").write_text(bundled + "\nPDY1 = -1.9\n")
+    (tmp_path / "bobsim/vehicle/tires").mkdir(parents=True)
+    (tmp_path / f"bobsim/vehicle/tires/{name}.tir").write_text(bundled)
+
+    def peak_grip(root):
+        fields = calibration_fields(vehicle, "maneuver", root)
+        return [next(value for key, value in fields.items()
+                     if key.startswith(f"pVehicle.chassis.{axle}Axle.tire.force.") and key.endswith(".PDY1"))
+                for axle in ("front", "rear")]
+
+    assert peak_grip(repo_root()) == [axle_tire(vehicle, axle).coefficients["PDY1"] for axle in ("front", "rear")]
+    vehicle["paths"]["tire_templates"] = str(folder) if absolute else "private"
+    assert peak_grip(tmp_path) == [-1.9, -1.9]
